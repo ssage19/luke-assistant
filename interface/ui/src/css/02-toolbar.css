@@ -1,0 +1,37 @@
+/* -----------------------------------------------------------------------------------------------------
+   FRAME AND HEADER. Wide (>= 900 px): the header on top, the conversation in the main column, the sessions
+   pane beside it when one is open, the side panel (Work in progress) on the right.
+   The header is ONE row (2026-12-19): [logo] ── his voice line ── date · Away · Voice · Clear · Alerts · Settings.
+   ----------------------------------------------------------------------------------------------------- */
+.app{position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--desk-w); grid-template-rows:auto minmax(0,1fr);
+  height:100vh; height:100dvh; background:var(--bg)}
+
+.top{grid-column:1 / -1; position:relative; z-index:10; background:var(--glass-bg); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px)}
+.toprow{display:flex; align-items:center; gap:var(--s4); height:var(--top-h); padding:0 var(--s4) 0 var(--s5)}
+
+/* the logo only; the expansion is the heading's accessible name and its tooltip */
+h1.mark{display:flex; align-items:center; margin:0; flex:none}
+.mark .logo{display:block; flex:none; width:52px; height:38px; background:var(--label); -webkit-mask:url(/logo-mark.png) center/contain no-repeat; mask:url(/logo-mark.png) center/contain no-repeat}
+
+/* his voice line: the signature, filling the middle of the row, vertically centred. The state word sits at its left
+   end only when it says something (Listening, Thinking, Speaking, Offline, Asleep…); at rest ("Ready") it is
+   visually hidden but stays in the DOM for the code and for screen readers. */
+.voice{position:relative; flex:1 1 auto; min-width:60px; height:40px; display:flex; align-items:center; gap:var(--s3)}
+canvas#viz{display:block; flex:1 1 auto; min-width:0; width:100%; height:100%; pointer-events:none}
+.status{flex:none; display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:40%; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); white-space:nowrap}
+.status #statetext{overflow:hidden; text-overflow:ellipsis}
+.status.rest{position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0}
+.focustag{display:none !important}               /* the focus is shown in Work in progress and on the session tab */
+/* a small dot only for the states that are not his voice (waiting for your yes, offline, asleep) */
+.dot{width:7px; height:7px; flex:none; border-radius:50%; background:var(--label-3)}
+.dot.on{display:none}
+.dot.off{background:var(--red)}
+.dot.wait{background:var(--orange)}
+
+.tele{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); white-space:nowrap; font-variant-numeric:tabular-nums}
+.toggles{display:flex; align-items:center; gap:2px; flex:none}
+/* Away: shown only while away mode is on; one click turns it off */
+.tbtn.away{color:var(--orange-text); background:var(--orange-tint); font-weight:600; margin-right:var(--s1)}
+.tbtn.away:hover{background:var(--orange-tint); filter:brightness(1.06)}
+.tbtn.away[hidden]{display:none}
+.tbtn.away.pulse{animation:ring .35s ease-out}

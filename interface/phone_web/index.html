@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LUKE</title>
+<meta name="description" content="Luke on your phone: talk to him, see your projects, answer your Claude Code sessions.">
+<meta name="theme-color" content="#000000" id="themeColor">
+<meta name="color-scheme" content="dark light">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="LUKE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="app">
+  <header class="bar" id="bar">
+    <div class="bar-row">
+      <h1 class="mark" aria-label="LUKE"><span class="logo" aria-hidden="true"></span></h1>
+      <span id="actPlate" class="act sr" role="status"></span>
+      <span id="stAway" class="chip away" hidden>Away</span>
+      <span id="connPlate" class="conn" role="status">Connecting</span>
+    </div>
+    <canvas id="voiceLine" class="voice" aria-hidden="true"></canvas>
+  </header>
+  <div id="toast" class="banner" role="status" aria-live="polite" hidden></div>
+
+  <main id="main">
+    <!-- pair -->
+    <section id="v-pair" class="view" hidden aria-labelledby="h-pair">
+      <h2 class="large" id="h-pair">Pair This Phone</h2>
+      <p class="lede">Luke on your PC gives a one-time code. Pairing takes a minute.</p>
+      <div id="pairNote" class="notice warn" role="status" hidden></div>
+      <h3 class="group-title">On the PC</h3>
+      <ol class="list steps">
+        <li class="cell"><span class="step">1</span><span>Open Luke's <b>Settings</b>, then <b>Phones</b>.</span></li>
+        <li class="cell"><span class="step">2</span><span>Press <b>Pair a Phone</b>. Six digits appear for five minutes.</span></li>
+        <li class="cell"><span class="step">3</span><span>Type them below. The code works once.</span></li>
+      </ol>
+      <form id="pairForm" autocomplete="off" novalidate>
+        <h3 class="group-title">This phone</h3>
+        <div class="list">
+          <div class="cell stack otp-cell">
+            <span class="field-label" id="pairCodeLabel">Code</span>
+            <!-- (2026-12-19) six boxes: a digit moves on to the next, Backspace on an empty one goes back, a pasted or
+                 filled-in code (or the QR code's #pair= link) fills them all -->
+            <div id="pairCode" class="otp" role="group" aria-labelledby="pairCodeLabel" aria-describedby="pairCodeHint pairErr">
+              <input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" aria-label="Digit 1 of 6">
+              <input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" aria-label="Digit 2 of 6">
+              <input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" aria-label="Digit 3 of 6">
+              <input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" aria-label="Digit 4 of 6">
+              <input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" aria-label="Digit 5 of 6">
+              <input inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" aria-label="Digit 6 of 6">
+            </div>
+          </div>
+          <div class="cell flcell"><label class="fl"><input id="pairName" maxlength="40" placeholder=" " aria-describedby="pairNameHint"><span class="fl-l">Name</span></label></div>
+        </div>
+        <p id="pairCodeHint" class="hint">Six digits, from Luke's Settings on the PC.</p>
+        <p id="pairNameHint" class="sr">How this phone is listed on the PC.</p>
+        <p id="pairErr" class="err" role="alert"></p>
+        <button id="pairBtn" class="btn prominent block" type="submit">Pair</button>
+      </form>
+      <p class="footnote">This page talks only to Luke on your PC, through your own Tailscale address. Notifications go through
+        your phone's own push service (Apple, Google or Mozilla), encrypted so that only this phone can read them.</p>
+    </section>
+
+    <!-- Luke -->
+    <section id="v-luke" class="view" hidden aria-label="Conversation with Luke">
+      <div id="cards" class="cards" role="region" aria-label="Waiting on you" hidden></div>
+      <div id="convo" class="convo"></div>
+      <div id="live" class="live" aria-live="polite"></div>
+      <div class="dock">
+        <form id="composer" class="composer" autocomplete="off">
+          <label class="sr" for="sayText">Write to Luke</label>
+          <textarea id="sayText" rows="1" maxlength="2000" placeholder="Message Luke"></textarea>
+          <button id="sayBtn" class="send" type="submit" aria-label="Send" data-icon="arrow-up" hidden></button>
+          <button id="talkBtn" class="talk" type="button"><span class="swap" id="talkIcon"><span data-icon="mic"></span><span data-icon="square"></span></span><span id="talkLabel" class="sr">Hold to Talk</span></button>
+        </form>
+      </div>
+    </section>
+
+    <!-- projects (the board) -->
+    <section id="v-board" class="view" hidden aria-labelledby="h-board">
+      <h2 class="large" id="h-board">Projects</h2>
+      <div id="boardList" class="list"></div>
+    </section>
+
+    <!-- sessions -->
+    <section id="v-sessions" class="view" hidden aria-labelledby="h-sessions">
+      <h2 class="large" id="h-sessions">Sessions</h2>
+      <div id="sessSearchWrap" class="search" hidden>
+        <span data-icon="search" aria-hidden="true"></span>
+        <label class="sr" for="sessSearch">Search sessions</label>
+        <input id="sessSearch" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search">
+      </div>
+      <div id="recentWrap" hidden>
+        <h3 class="group-title">Recent</h3>
+        <div id="recentList" class="list"></div>
+      </div>
+      <h3 class="group-title" id="sessTitle" hidden>Open on the PC</h3>
+      <div id="sessList" class="list"></div>
+    </section>
+
+    <!-- one session -->
+    <section id="v-session" class="view" hidden aria-labelledby="sessName">
+      <div class="navrow">
+        <button id="sessBack" class="nav-back" type="button"><span data-icon="chevron-left" aria-hidden="true"></span>Sessions</button>
+        <button id="sessStop" class="btn plain danger" type="button" hidden><span data-icon="square" aria-hidden="true"></span>Stop</button>
+      </div>
+      <div id="sessHead" class="sesshead"><h2 id="sessName"></h2></div>
+      <p id="sessSum" class="sum" role="status"></p>
+      <div id="msgs" class="msgs"></div>
+      <div id="promptBox"></div>
+      <p id="sessErr" class="err" role="alert"></p>
+      <div class="dock">
+        <form id="sessForm" class="composer" autocomplete="off">
+          <label class="sr" for="sessText">Write to this session</label>
+          <textarea id="sessText" rows="1" maxlength="2000" placeholder="Write to this session" aria-describedby="sessCost"></textarea>
+          <button id="sessSend" class="btn small prominent" type="submit">Send</button>
+        </form>
+        <p id="sessCost" class="cost"></p>
+      </div>
+    </section>
+
+    <!-- settings -->
+    <section id="v-settings" class="view" hidden aria-labelledby="h-set">
+      <h2 class="large" id="h-set">Settings</h2>
+
+      <h3 class="group-title" id="h-look">Appearance</h3>
+      <div class="list">
+        <div class="cell stack">
+          <div class="segmented" role="radiogroup" aria-labelledby="h-look">
+            <button type="button" role="radio" data-appearance="dark">Dark</button>
+            <button type="button" role="radio" data-appearance="system">System</button>
+            <button type="button" role="radio" data-appearance="light">Light</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="list everyday">
+        <div class="cell">
+          <span class="cell-main"><span class="cell-title" id="pushLabel">Notifications</span><span id="pushNote" class="cell-sub"></span></span>
+          <button id="pushBtn" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="pushLabel"></button>
+          <span id="pushMeta" class="sr"></span>
+        </div>
+        <div class="cell">
+          <span class="cell-title" id="voiceLabel">Speak Replies</span>
+          <button id="voiceBtn" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="voiceLabel"></button>
+        </div>
+        <div class="cell">
+          <span class="cell-main"><span class="cell-title" id="awayLabel">Away Mode</span><span class="cell-sub">Risky commands ask you first.</span></span>
+          <button id="awayBtn" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="awayLabel"></button>
+        </div>
+      </div>
+
+      <details id="setMore" class="more">
+        <summary class="more-sum"><span>More</span><span class="chev" data-icon="chevron-down" aria-hidden="true"></span></summary>
+
+        <div id="prefWrap" hidden>
+          <h3 class="group-title">Notify Me When</h3>
+          <div class="list"><div id="prefRows"></div></div>
+        </div>
+
+        <h3 class="group-title">Model</h3>
+        <div class="list">
+          <div class="cell"><span class="cell-title">Luke Thinks With</span><span id="setProv" class="cell-value">—</span></div>
+          <div class="cell"><span class="cell-title">Model</span><span id="setModel" class="cell-value">—</span></div>
+        </div>
+        <p class="footnote">Change it on the PC, in Luke's Settings, then Model.</p>
+
+        <h3 class="group-title">Connection</h3>
+        <div class="list">
+          <div class="cell"><span class="cell-title">Status</span><span id="setConn" class="cell-value"></span></div>
+          <div class="cell"><span class="cell-title">Address</span><span id="setAddr" class="cell-value mono"></span></div>
+          <div class="cell"><span class="cell-title">This Phone</span><span id="setDev" class="cell-value mono"></span></div>
+          <button id="checkBtn" class="cell action" type="button">Check Connection</button>
+        </div>
+
+        <h3 class="group-title">Pairing</h3>
+        <div class="list">
+          <button id="unpairBtn" class="cell action danger" type="button">Unpair This Phone</button>
+          <div id="unpairAsk" class="cell stack" hidden>
+            <span class="cell-sub">Luke forgets this phone, here and on the PC. You can pair it again with a new code.</span>
+            <div class="row">
+              <button id="unpairNo" class="btn plain" type="button">Cancel</button>
+              <button id="unpairYes" class="btn plain danger" type="button">Unpair</button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <div id="answerPanel" class="sheet-wrap" hidden></div>
+
+  <nav id="tabs" class="tabbar" aria-label="Screens">
+    <span id="tabMark" class="tabmark" aria-hidden="true"></span>
+    <button type="button" data-tab="luke"><span data-icon="message-circle" aria-hidden="true"></span><span>Luke</span></button>
+    <button type="button" data-tab="board"><span data-icon="layout-list" aria-hidden="true"></span><span>Projects</span><span class="badge" id="boardCount" hidden></span></button>
+    <button type="button" data-tab="sessions"><span data-icon="terminal" aria-hidden="true"></span><span>Sessions</span><span class="badge" id="sessCount" hidden></span></button>
+    <button type="button" data-tab="settings"><span data-icon="settings" aria-hidden="true"></span><span>Settings</span></button>
+  </nav>
+</div>
+<noscript><p class="err">LUKE needs JavaScript.</p></noscript>
+</body>
+</html>

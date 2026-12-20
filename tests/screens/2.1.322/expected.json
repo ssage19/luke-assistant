@@ -1,0 +1,41 @@
+{
+ "ask_question": {
+  "state": "prompt",
+  "kind": "ask",
+  "sure": true,
+  "command": "",
+  "options": [
+   "Red Red",
+   "Green Green",
+   "Blue Blue",
+   "Type something.",
+   "Chat about this"
+  ]
+ },
+ "bash_permission": {
+  "state": "prompt",
+  "kind": "permission",
+  "sure": true,
+  "command": "mkdir probe-dir",
+  "options": [
+   "Yes",
+   "Yes, and always allow access to <project> from this project",
+   "Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "No"
+  ]
+ },
+ "input": {
+  "state": "input"
+ },
+ "write_permission": {
+  "state": "prompt",
+  "kind": "permission",
+  "sure": true,
+  "command": "1 hi",
+  "options": [
+   "Yes",
+   "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+   "No"
+  ]
+ }
+}

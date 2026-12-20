@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is allowed because a direct Tailscale address (http://100.x.y.z:8755) is already encrypted by
+     WireGuard, and the emulator reaches the mock server on http://10.0.2.2. The app warns when an http address is
+     neither a Tailscale address nor the emulator's. https://<pc>.<tailnet>.ts.net (tailscale serve) is preferred. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

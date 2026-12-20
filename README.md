@@ -1,0 +1,209 @@
+# LUKE
+
+**LUKE** (*Local Unified Knowledge Executive*) is a voice assistant that runs on your PC and works alongside your
+[Claude Code](https://code.claude.com/docs) sessions. You say what you want done and he passes it to the right
+session. When a session asks a question or wants permission, he tells you and takes your answer by voice, in his
+window or from your phone. When the work is finished, he says what happened. Speech recognition and his voice run on
+your PC; the thinking is done by the model you choose.
+
+- *"Luke, tell Kestrel Forge to rerun the migration tests."* The message goes to that project's session, which is
+  reopened with its history if it was closed.
+- *"Is there anything I need to do for Heron Yard?"* A short spoken answer, or he asks the session and reads back its
+  reply.
+- *"Give Heron Yard permission, whatever it's asking for."* He answers its permission prompt.
+
+![LUKE answering a question, passing an instruction to a session and taking a permission prompt](docs/demo.gif)
+
+<sub>Made with made-up projects and stand-in data; the terminal panes imitate Claude Code. This recording shows an
+earlier look of the window. Also as [MP4](docs/demo.mp4).</sub>
+
+## Features
+
+- **Voice, kept on your PC.** Speech recognition (NVIDIA Parakeet), a wake phrase ("Luke, wake up"), hold-to-talk and
+  natural voices (Kokoro, Piper) all run locally. The recogniser is primed with your project names. The microphone is
+  optional: typing works the same way.
+- **Claude Code sessions inside Luke.** Sessions run as real terminals in a pane of his window, one tab each, and keep
+  running when Luke restarts. Permission prompts and Claude's questions become cards you answer with a click, by voice
+  or from your phone.
+- **A project board.** Every project with a session: what it is for, what it is doing, and what is waiting on you.
+  "Brief me" gives a short spoken summary.
+- **Instructions in your own words.** "Tell it to proceed", "stop Heron Yard", "when Kestrel Forge finishes, tell Heron
+  Yard to pull its changes". By default he asks once before sending, opening or pressing anything; Settings › General ›
+  Hands-free turns those questions off.
+- **A phone app over Tailscale.** A web app (iPhone and Android) and an Android app: talk to Luke, see the board, read
+  and type into sessions, answer prompts from notifications. Nothing is opened to the internet.
+- **Your choice of model.** Your Claude account through Claude Code's own sign-in, an Anthropic, OpenAI or Gemini API
+  key, OpenRouter, Ollama, LM Studio, or a GGUF model running on your PC.
+- **Automatic memory.** He notes lasting facts from your own words ("Dan reviews the layouts") and shows each one with
+  Undo. You can switch this off.
+- **Automatic updates.** New releases are downloaded, checked and installed while you are not using him, with a
+  one-click roll back.
+
+## Requirements
+
+- **Windows 11 or 10** is the main platform. **Linux** (x86_64) and **macOS** (Apple silicon) are supported, with
+  these limits: no global hotkeys or desktop shortcut, sessions open only inside Luke's own window, and macOS has not
+  yet been tried on a real Mac (CI runs the offline tests there).
+- **Python 3.11.** The installer offers to install it for you (winget on Windows, Homebrew on macOS, apt or dnf on Linux).
+- **Claude Code**, which runs the sessions Luke manages. The installer offers to install it with Anthropic's official
+  installer, and the first-run setup signs you in.
+- A few gigabytes of disk for the program and speech models (the models are about 1.2 GB), more for a local model.
+  A graphics card is not needed: speech runs on the processor.
+- Optional: a microphone; [Tailscale](https://tailscale.com) on the PC and phone for the phone app.
+
+## Install
+
+**One line.** It downloads the newest release, checks it against the SHA-256 published with it, unpacks it and runs
+the installer. The installer asks before it installs anything outside Luke's folder.
+
+```powershell
+# Windows (PowerShell). Installs into %LOCALAPPDATA%\LUKE
+irm https://raw.githubusercontent.com/ssage19/luke-assistant/main/install.ps1 | iex
+```
+
+```sh
+# Linux and macOS. Installs into ~/.local/share/luke
+curl -fsSL https://raw.githubusercontent.com/ssage19/luke-assistant/main/install.sh | bash
+```
+
+Options: another folder with `$env:LUKE_DIR="<folder>"` before the line (Windows) or `| bash -s -- --dir <folder>`;
+a git clone instead of the package with `LUKE_GIT=1` / `--git`; a preview that changes nothing with
+`LUKE_DRY_RUN=1` / `--dry-run`.
+
+**From a clone.**
+
+```powershell
+git clone https://github.com/ssage19/luke-assistant.git luke
+luke\install.bat                 # add --dry-run to see the plan first
+```
+
+```sh
+git clone https://github.com/ssage19/luke-assistant.git luke
+./luke/install.sh                # add --dry-run to see the plan first
+```
+
+The installer checks for Python 3.11 and Claude Code, runs `interface/setup.py` (a Python environment with pinned
+packages, and the speech models, each file checked against a recorded checksum), adds a desktop shortcut on Windows,
+then starts Luke and opens his window. Running it again is safe.
+
+**Starting and stopping later.** Windows: the Luke shortcut, or `interface\luke.ps1`; stop with
+`interface\stop_luke.ps1`. Linux and macOS: `interface/luke.sh` (`start`, `stop`, `status`). Both call
+`interface/luke_ctl.py`, which finds Luke's own processes by port and never stops other programs. His window is
+`http://127.0.0.1:8750`.
+
+## First run
+
+A setup wizard opens the first time:
+
+1. **Hello.** How he should address you.
+2. **Model.** Who answers for him (see below). He recommends one for your PC and helps you install, sign in or add a key.
+3. **Microphone.** A short test of your microphone and of what the recogniser hears. You can skip it.
+4. **Phone.** Pair a phone with a six-digit code or a QR code. You can skip it.
+5. **Done.** A summary, and Luke greets you.
+
+Settings › Model › Run Setup Again opens it later.
+
+## Choosing a model
+
+The model you choose answers for Luke himself. The sessions he manages are always Claude Code sessions, on the Claude
+account or key that Claude Code uses.
+
+| Provider | Cost | Where your words go |
+|---|---|---|
+| Your Claude account (through Claude Code's sign-in) | Your Claude Pro or Max plan; counts against its usage limits | Anthropic |
+| Anthropic API key | Pay per use | Anthropic |
+| OpenAI API key | Pay per use | OpenAI |
+| Gemini API key | Pay per use | Google |
+| OpenRouter | Pay per use | OpenRouter and the model's provider |
+| Ollama or LM Studio on this PC | Free | Stays on this PC |
+| A GGUF model on this PC (llama.cpp) | Free; needs disk space and ideally a graphics card | Stays on this PC |
+
+Luke never reads or copies your Claude login: with the Claude account he runs the unmodified `claude` program.
+API keys are kept in your system's credential store (Windows Credential Manager, macOS Keychain, the Secret Service on
+Linux) and never shown or logged. Using a ChatGPT plan through Codex CLI or a Google account through Gemini CLI is not
+offered, because their makers' terms do not clearly allow another application to use them.
+
+## Phone
+
+1. Install [Tailscale](https://tailscale.com/download) on the PC and the phone and sign in to the same account.
+2. In the Tailscale admin console, under DNS, turn on **MagicDNS** and **HTTPS certificates**.
+3. On the PC, with Luke running: `tailscale serve --bg --https=443 http://127.0.0.1:8755`
+   (never `tailscale funnel`, which would publish it to the internet; Luke refuses requests that come that way).
+4. In Luke, Settings › Phones › **Pair a Phone**. Scan the QR code with the phone's camera to open the web app, or type
+   the six digits. On iPhone, add the web app to the home screen to get notifications.
+
+The Android app is attached to each [release](https://github.com/ssage19/luke-assistant/releases) as an APK. Details,
+including Android push notifications, are in [interface/README.md](interface/README.md#phone) and
+[android/README.md](android/README.md).
+
+## Updates
+
+Luke checks his GitHub releases every six hours. When a new one is out he downloads it, checks its SHA-256, and
+installs it once he has not been used for five minutes. Your profile, settings, memories, keys and models are never
+touched, and anything that fails is put back. Settings › Updates has **Check Now**, **What's New**, **Roll Back** and
+the **Update automatically** switch (on by default). A git clone is fast-forwarded to the release tag only when it has
+no changes of its own.
+
+## Uninstall
+
+Run `uninstall.bat` (Windows) or `./uninstall.sh` in Luke's folder; add `--dry-run` to see each step first. It stops
+Luke, removes what he added outside his folder (his Claude Code hooks, shortcuts and PowerShell profile block), moves
+your data to a dated "LUKE backup" folder in your home folder unless you choose to delete it (`--delete-data`), and
+removes the program. In a git clone it keeps your source tree.
+
+## Troubleshooting
+
+- `python interface/doctor.py` (Linux and macOS: `python3`) checks everything Luke depends on and prints the fix for
+  anything wrong. `--verify` also re-checks the model files.
+- Settings › Advanced › **Copy Diagnostics** (or `python interface/doctor.py --report`) gives a report with your name,
+  folders, project names and addresses taken out. Paste it into a
+  [bug report](https://github.com/ssage19/luke-assistant/issues/new/choose).
+- Security problems: please report them privately, as [SECURITY.md](SECURITY.md) describes.
+
+## Privacy
+
+Stays on your PC:
+- Your voice. Audio is transcribed locally and not saved, apart from recordings you make yourself in Settings ›
+  Listening › Tune to my voice.
+- Your profile, notes, memories, settings, paired phones, logs and the record of turns, all in files that git ignores.
+- Everything, when you choose Ollama, LM Studio or a local GGUF model for Luke (the Claude Code sessions he manages still
+  talk to Anthropic, as they always do).
+
+Leaves your PC:
+- What you say to Luke and the context he builds (project names, their status, what session screens show) go to the
+  provider you chose. Your profile is sent to Claude only if you turn on "Share my profile with Claude".
+- With a Claude provider: short project summaries for the board and, when "Learn automatically" is on, your own recent
+  words for finding things to remember (Claude Haiku, on your Claude account or key).
+- The phone talks to Luke only through your own tailnet. The web app's notifications pass through your phone's push
+  service (Apple, Google, Mozilla or Microsoft), encrypted for that phone; the Android app's go through a Firebase
+  project of your own, if you set one up. With "Notifications show no text" in Settings › Phones a push carries only
+  its kind.
+- Update checks ask `api.github.com` for the latest release.
+
+Every listener is on 127.0.0.1. [SECURITY.md](SECURITY.md) lists what is checked and what is not protected.
+
+## Development
+
+- **Layout.** `interface/` is the server and the page, `interface/phone_web/` the web phone app, `android/` the Android
+  app, `tests/run.py` the test list, `eval/` the suites and benches beside the change each was written for.
+  [ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts fit together.
+- **The page** is built from `interface/ui/src` (`page.html`, `css/*.css`, `js/*.js`, joined in name order). Never edit
+  `interface/ui/index.html` by hand:
+  ```sh
+  python interface/ui/build_page.py           # writes ui/index.html
+  python interface/ui/build_page.py --check   # fails if index.html is out of date
+  ```
+- **Tests.**
+  ```sh
+  python tests/run.py           # offline suites: no running Luke, no Claude, no browser
+  python tests/run.py --all     # also the live suites (a running Luke, real Claude, Playwright)
+  python tests/run.py --list    # what each suite covers and needs
+  ```
+  CI runs the offline suites on Windows, Linux and macOS, plus `ruff check interface tests`, and the Android unit tests when the app changes.
+- [CONTRIBUTING.md](CONTRIBUTING.md) has the conventions; [docs/design.md](docs/design.md) is the design language.
+
+## License
+
+[MIT](LICENSE). Third-party parts keep their own licences; see [NOTICE.md](NOTICE.md).
+
+LUKE is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or Google.

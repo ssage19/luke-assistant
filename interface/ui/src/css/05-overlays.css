@@ -1,0 +1,91 @@
+/* -----------------------------------------------------------------------------------------------------
+   OVER THE PAGE — the asleep and standby screens, the voice check, the banner (toast), the alerts popover,
+   and staging the focus: when something needs you the rest dims and that one thing stays lit.
+   ----------------------------------------------------------------------------------------------------- */
+.standby{position:fixed; inset:0; z-index:200; display:none; place-items:center; background:var(--bg-2); text-align:center; padding:var(--s5)}
+.standby.show{display:grid}
+.standby > div{display:flex; flex-direction:column; align-items:center; gap:var(--s3); width:min(440px,100%); padding:var(--s8) var(--s6);
+  background:var(--bg-cell); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); animation:entrance var(--dur) var(--ease) both}
+.standby h3{font:700 var(--t-title3)/25px var(--font); color:var(--label)}
+.sleephint{font:400 var(--t-subhead)/20px var(--font); color:var(--label-2); margin-bottom:var(--s2)}
+.standby .askbtn{min-height:44px; padding:0 var(--s6); font-size:var(--t-headline); border-radius:var(--r-md)}
+
+/* the voice check: a sheet */
+.tune{position:fixed; inset:0; z-index:150; display:none; place-items:center; background:var(--scrim); padding:var(--s5)}
+.tune.show{display:grid}
+.tunebox{position:relative; width:min(720px,100%); max-height:100%; overflow:auto; padding:var(--s4) var(--s6) var(--s5); background:var(--bg-elevated);
+  border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); animation:entrance var(--dur) var(--ease) both}
+.tunehead{display:flex; align-items:center; gap:var(--s3); min-height:36px}
+.tunetitle{font:700 var(--t-title3)/25px var(--font)}
+.tunestep{margin-left:auto; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+.tunestep:empty{display:none}
+.tunex,.drawer .close{display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; border-radius:50%; background:var(--fill-2); color:var(--label); cursor:pointer}
+.tunex:hover{background:var(--fill); color:var(--label)}
+.tunex svg.i{width:16px; height:16px}
+.tunestep:empty + .tunex{margin-left:auto}
+.tuneprog{height:4px; margin:var(--s4) 0; border-radius:2px; background:var(--fill-2); overflow:hidden}
+.tuneprog i{display:block; height:100%; width:0; background:var(--accent); border-radius:2px; transition:width .3s var(--ease)}
+.tunehint{min-height:18px; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.tunehint.ok{color:var(--green-text)} .tunehint.warn{color:var(--orange-text)}
+.tuneline{min-height:112px; margin:var(--s3) 0 var(--s4); display:flex; align-items:center; font:600 28px/1.25 var(--font); color:var(--label); letter-spacing:-.01em}
+.tuneline.small{font:400 var(--t-headline)/1.45 var(--font); color:var(--label-2); letter-spacing:0}
+.tuneline.dim{color:var(--label-2)}
+.tunemeter{position:relative; height:8px; margin:0 0 var(--s5); border-radius:4px; background:var(--fill-2)}
+.tunemeter i{display:block; height:100%; width:0; border-radius:4px; background:var(--accent)}
+.tunemeter b{position:absolute; top:-4px; bottom:-4px; width:2px; border-radius:1px; background:var(--label)}
+.tunelist{display:none; margin:0 0 var(--s4)} .tunelist.show{display:block}
+.tuneitem{display:flex; gap:var(--s3); padding:var(--s3) 0; border-top:.5px solid var(--separator); font:400 var(--t-body)/22px var(--font); color:var(--label-2)}
+.tuneitem:first-child{border-top:0}
+.tuneitem.change{color:var(--label)}
+.tuneitem .mk{flex:none; width:14px; color:var(--label-2); font-weight:600}
+.tuneitem.change .mk{color:var(--accent-text)}
+.tuneitem small{display:none; margin-top:4px; font:400 12px/1.5 var(--mono); color:var(--label-2)}
+.tunelist.nums .tuneitem small{display:block}
+.tunerow{display:flex; gap:var(--s2) var(--s4); align-items:center; min-height:36px; flex-wrap:wrap}
+.tunerow .tlink,.tunedef{font:400 var(--t-footnote)/18px var(--font); color:var(--accent-text); cursor:pointer; text-align:left}
+.tunerow .tlink:hover,.tunedef:hover{text-decoration:underline; text-underline-offset:3px}
+.tunerow .sp{flex:1}
+.tunenote{margin-top:var(--s3); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.tunenote:empty{display:none}
+.tunedef{display:inline-block; margin-top:var(--s2)}
+.tunedef+.tunedef{margin-left:var(--s3)}
+
+/* the banner: a small strip at the top of the content, at most one action (Undo). Feedback lives here, not in alerts. */
+.toast{position:fixed; top:calc(var(--top-h) + var(--s3)); left:calc((100vw - var(--desk-w)) / 2); transform:translate(-50%,-6px); z-index:30;
+  width:max-content; max-width:min(600px, calc(100vw - var(--desk-w) - 48px)); display:flex; align-items:center; gap:var(--s3); min-height:40px; padding:8px 8px 8px 14px;
+  border-radius:var(--r-md); background:var(--bg-elevated); color:var(--label); font:400 var(--t-subhead)/20px var(--font); box-shadow:var(--shadow-sheet); border:.5px solid var(--separator);
+  opacity:0; pointer-events:none; transition:opacity var(--dur-fast) ease-out, transform var(--dur-fast) ease-out}
+.toast:not(:has(.tact)){padding-right:14px}
+.toast.show{opacity:1; transform:translate(-50%,0); pointer-events:auto}
+.toast::before{content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--label-3)}
+.toast.good::before{background:var(--green)}
+.toast.warn::before{background:var(--orange)}
+.toast.crit::before{background:var(--red)}
+.toast.info::before{background:var(--accent)}
+.toast .tact{flex:none; min-height:28px; display:inline-flex; align-items:center; padding:0 12px; border-radius:8px; background:var(--fill-2); color:var(--accent-text); font-weight:600; cursor:pointer}
+.toast .tact:hover{background:var(--fill)}
+
+/* the alerts popover, under its button: the inbox (what your sessions wait on) first, then system alerts */
+.alertdrop{position:fixed; top:calc(var(--top-h) - 4px); right:var(--s4); width:min(400px,92vw); max-height:70vh; z-index:31; display:none; overflow-y:auto;
+  border-radius:var(--r-md); background:var(--bg-elevated); box-shadow:var(--shadow-sheet)}
+.alertdrop.open{display:block; animation:fadein var(--dur-fast) ease-out both}
+.adhead{position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; min-height:44px; padding:0 var(--s4); background:var(--bg-elevated); font:600 var(--t-subhead)/20px var(--font)}
+#adclear{font:400 var(--t-footnote)/18px var(--font); color:var(--accent-text); cursor:pointer}
+.adlist{padding:4px 0}
+.adlist:empty{display:none}
+.aitem{display:flex; gap:var(--s3); padding:10px var(--s4)}
+.aitem + .aitem{border-top:.5px solid var(--separator)}
+.aitem .ic{width:8px; height:8px; margin-top:6px; flex:none; border-radius:50%; background:var(--label-3)}
+.aitem.good .ic{background:var(--green)} .aitem.warn .ic{background:var(--orange)} .aitem.crit .ic{background:var(--red)}
+.aitem .tx{flex:1; font:400 var(--t-subhead)/20px var(--font); color:var(--label)}
+.aitem .tm{font:400 var(--t-footnote)/20px var(--font); color:var(--label-2); white-space:nowrap}
+.adempty{padding:var(--s5); text-align:center; color:var(--label-2)}
+
+/* stage the focus: a permission card in the session pane, or his own open question. The rest dims under a
+   --bg scrim and the one thing stays lit; nothing is blocked, and it lifts the moment it is answered. */
+.conv::after,.desk::after,.term::after{content:""; position:absolute; inset:0; z-index:8; background:var(--stage); pointer-events:none; opacity:0;
+  transition:opacity .25s ease-out}
+.desk{position:relative}
+.app.stage-term .conv::after,.app.stage-term .desk::after{opacity:1}
+.app.stage-ask .desk::after,.app.stage-ask .term::after{opacity:1}
+.app.stage-ask .log > .msg:not(:last-child),.app.stage-ask .log > .brief,.app.stage-ask .log > .divider{opacity:.45; transition:opacity .25s ease-out}

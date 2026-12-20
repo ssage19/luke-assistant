@@ -1,0 +1,80 @@
+/* -----------------------------------------------------------------------------------------------------
+   WIDTHS. Wide (>= 900 px) is macOS-like; narrow (< 900 px) is iOS-like: one view at a time and a bottom
+   tab bar (Luke, Projects, Sessions, Settings). Tabs navigate, never act, and are never hidden or disabled.
+   ----------------------------------------------------------------------------------------------------- */
+.tabbar{display:none}
+.tempty{display:none}
+@media (max-width:1120px){ .tele{display:none} :root{--desk-w:320px} }
+
+@media (max-width:899px){
+  :root{--desk-w:0px; --top-h:52px}
+  body{font-size:17px}
+  .app{grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto}
+  .toprow{gap:var(--s2); padding:0 var(--s2) 0 var(--s4); padding-left:max(var(--s4), env(safe-area-inset-left))}
+  .mark .logo{width:44px; height:32px}
+  .tbtn .lbl{display:none}
+  .tbtn{width:44px; height:44px; padding:0; border-radius:22px}
+  .tbtn.away{width:auto; padding:0 14px}
+  .tbtn svg.i{width:22px; height:22px}
+  #clearBtn,#gearBtn,.seg{display:none !important}
+  .badge{left:24px; top:4px}
+
+  /* one view at a time */
+  .app .conv,.app .desk,.app .term,.app.withterm .desk,.app.withterm .term{grid-column:1; grid-row:2}
+  .app .desk,.app .term,.app.withterm .desk,.app.withterm .term{display:none}
+  .app[data-view="projects"] .conv,.app[data-view="sessions"] .conv{display:none}
+  .app[data-view="projects"] .desk,.app.withterm[data-view="projects"] .desk{display:flex; border-left:0; padding:var(--s4)}
+  .card.work{flex:none; min-height:0} .sess{flex:none; overflow:visible}
+  .app[data-view="sessions"] .term,.app.withterm[data-view="sessions"] .term{display:flex; flex-direction:column; min-width:0; min-height:0; border-left:0}
+  .app[data-view="sessions"]:not(.withterm) .tempty{display:block; padding:var(--s8) var(--s5); text-align:center; color:var(--label-2); font:400 var(--t-body)/22px var(--font)}
+  .app[data-view="sessions"]:not(.withterm) .thead,.app[data-view="sessions"]:not(.withterm) .tfoot{display:none}
+  .app.withterm,.app.withterm.tfold{grid-template-columns:minmax(0,1fr)}
+  .tsplit,.tctl #termFold,.trail{display:none !important}
+  .app.tfold .thead,.app.tfold .tcards,.app.tfold .tsince,.app.tfold .tbody,.app.tfold .tfoot{display:revert}
+  .app.tfold .thead{display:flex} .app.tfold .tbody{display:block}
+
+  /* the tab bar */
+  .tabbar{grid-column:1; grid-row:3; display:flex; justify-content:space-around; z-index:12; padding:4px 4px max(4px, env(safe-area-inset-bottom));
+    background:var(--glass-bg); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px); border-top:.5px solid var(--separator)}
+  .tab{position:relative; flex:1; min-height:48px; min-width:44px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    border-radius:var(--r-sm); color:var(--label-2); font:500 var(--t-caption2)/13px var(--font)}
+  .tab svg.i{width:24px; height:24px}
+  .tab[aria-current="page"]{color:var(--accent-text)}
+  .tabbadge{position:absolute; top:3px; left:calc(50% + 6px); min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--red-fill); color:#fff; font:600 12px/18px var(--font)}
+  .tabbadge[hidden]{display:none}
+
+  /* conversation */
+  .log{padding:var(--s4) var(--s4) var(--s3); gap:var(--s4)}
+  .composer{padding:var(--s2) var(--s4) var(--s2)}
+  .msg .body,.msg.assistant .body{font-size:17px; line-height:24px}
+  .tbtn.mic{width:44px; padding:0; border-radius:50%} .tbtn.mic .lbl{display:none}
+  .field{min-height:44px}
+  .send{width:36px; height:36px}
+  .scrollbtn{bottom:130px}
+  .brow{grid-template-columns:96px minmax(0,1fr)} .brow .bg{grid-column:1 / -1}
+
+  /* 44 px targets */
+  .askbtn,.pbtn,.reset,.prev,.ibbtn,.ibopt,.tunex,.drawer .close,.advtoggle,.setnav button,.palit,.dfile,.dcommit,.pxt,.tlmore{min-height:44px}
+  .set select,.addrow input,#inboxBar input{min-height:44px}
+  .pclose{position:relative} .pclose::before{content:""; position:absolute; inset:-12px}
+  .who .copy,.who .fix{opacity:1; min-height:44px; display:inline-flex; align-items:center; margin-top:-13px; margin-bottom:-13px}
+  .ttab{min-height:44px}
+  .ttab .tx{position:relative; opacity:1} .ttab .tx::before{content:""; position:absolute; inset:-12px}
+  .trow .askbtn,.trow .askbtn.deny{min-height:44px}
+  .pill.clear,.machine .more{min-height:44px; min-width:44px; justify-content:center; display:inline-flex; align-items:center}
+  .deskfoldbtn{display:none}                  /* the side panel folds only on wide windows */
+  #s-address{min-height:44px}
+  .prow.compact{padding-top:12px; padding-bottom:12px}
+  input[type=range]{height:44px}
+  .prow{padding-top:14px; padding-bottom:14px}
+
+  /* settings: a pushed screen above the tab bar */
+  .drawer{left:0; top:0; width:100%; height:calc(100% - var(--tab-h) - env(safe-area-inset-bottom)); border-radius:0; grid-template-columns:minmax(0,1fr);
+    transform:translateX(24px); box-shadow:none}
+  .drawer.open{transform:none}
+  .setnav{display:none}
+  .setbody{padding:var(--s4) var(--s4) var(--s8)}
+  .scrim{display:none}
+  .toast{left:50%; top:calc(var(--top-h) + var(--s2)); max-width:calc(100vw - 32px)}
+  .alertdrop{right:var(--s2)}
+}

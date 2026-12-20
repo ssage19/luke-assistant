@@ -1,0 +1,124 @@
+/* -----------------------------------------------------------------------------------------------------
+   THE INSPECTOR â€” Work in progress as a grouped list (one row per project), then This PC.
+   ----------------------------------------------------------------------------------------------------- */
+.desk{grid-column:2; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--s5); padding:var(--s4) var(--s4) var(--s5);
+  background:var(--bg-2)}          /* one shade apart from the conversation; no line between them */
+.card{flex:none}
+.card.work{flex:0 1 auto; min-height:120px; display:flex; flex-direction:column}
+.mhead{display:flex; align-items:baseline; gap:var(--s2); padding:0 var(--s1) var(--s2); flex-wrap:wrap}
+.mhead .ttl{font:600 var(--t-headline)/22px var(--font); color:var(--label); margin-right:auto}
+.pill.needs{color:var(--orange-text); font-weight:600}
+.pill.nominal::before,.pill.ok::before,.pill.elevated::before,.pill.critical::before{content:""; width:8px; height:8px; border-radius:50%; background:var(--green)}
+.pill.elevated{color:var(--orange-text)} .pill.elevated::before{background:var(--orange)}
+.pill.critical{color:var(--red-text); font-weight:600} .pill.critical::before{background:var(--red)}
+.pill.clear{cursor:pointer; color:var(--accent-text); font-weight:500; padding:2px 0}
+.pill.clear:hover{text-decoration:underline; text-underline-offset:3px}
+.pill.clear[hidden]{display:none}
+.sess{display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow-y:auto; background:var(--bg-cell); border-radius:var(--r-md); box-shadow:var(--shadow-1)}
+.sempty{font:400 var(--t-subhead)/20px var(--font); color:var(--label-2); padding:var(--s4)}
+.snote,#sessNote{flex:none; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); padding:var(--s2) var(--s1) 0}
+
+/* skeleton rows while the board loads (the words are there for a screen reader) */
+.skel{padding:14px var(--s4); display:flex; flex-direction:column; gap:8px}
+.skel + .skel{border-top:.5px solid var(--separator)}
+.skel i{display:block; height:12px; border-radius:6px; background:var(--fill-2)}
+.skel i:nth-child(1){width:45%; height:15px} .skel i:nth-child(2){width:30%} .skel i:nth-child(3){width:85%}
+
+/* a project row */
+.prow{position:relative; flex:none; display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--s2); align-items:baseline;
+  padding:12px var(--s4) 13px; cursor:pointer; outline:none; transition:background-color var(--dur-fast) ease-out}
+.prow + .prow::before{content:""; position:absolute; top:0; left:var(--s4); right:0; height:.5px; background:var(--separator)}
+.prow:hover{background:var(--fill-3)}
+.prow:focus-visible{outline:3px solid var(--ring); outline-offset:-3px; border-radius:var(--r-md)}
+.prow.open{background:var(--fill-3)}
+.prow.focus{background:var(--focus-tint); box-shadow:inset 3px 0 0 var(--accent)}          /* the project in focus: the accent's rail */
+.prow.focus .ptag::after{content:"· In focus"; font-weight:500; color:var(--accent-text)}
+.pmeta{display:contents}
+.pname{grid-column:1; grid-row:1; font:600 var(--t-headline)/22px var(--font); color:var(--label); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pright{grid-column:2; grid-row:1; display:flex; align-items:baseline; gap:var(--s2); white-space:nowrap}
+.ptag{grid-column:1 / -1; grid-row:2; display:inline-flex; align-items:center; gap:6px; margin-top:2px; font:500 var(--t-caption)/16px var(--font); color:var(--label-2); white-space:nowrap}
+.ptag::before{content:""; width:8px; height:8px; flex:none; border-radius:50%; background:var(--label-3)}
+.prow.done .ptag::before{background:var(--green)}
+.prow.needs_you .ptag{color:var(--orange-text); font-weight:600} .prow.needs_you .ptag::before{background:var(--orange)}
+.prow.running .ptag{color:var(--green-text)} .prow.running .ptag::before{background:var(--green)}
+.prow.stalled .ptag{color:var(--red-text)} .prow.stalled .ptag::before{background:var(--red)}
+.plink,.plive{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.plive{color:var(--green-text)} .plive[hidden],.plink[hidden]{display:none}
+.plink.off{color:var(--orange-text)}
+.pago{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+.ppurp,.pstand,.pq,.pwant,.pcost,.pacts,.pext,.ppre,.pusage{grid-column:1 / -1}
+.ppurp,.pstand,.pq{display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere}
+.ppurp{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); margin-top:4px; -webkit-line-clamp:1}
+.pstand{font:400 var(--t-subhead)/20px var(--font); color:var(--label); margin-top:4px; -webkit-line-clamp:2}
+.pq{font:500 var(--t-subhead)/20px var(--font); color:var(--label); margin-top:var(--s2); padding:6px 10px; border-radius:var(--r-sm); background:var(--orange-tint); -webkit-line-clamp:3}
+.pq.multi{display:block; overflow:visible; -webkit-line-clamp:unset}
+.pq.new{animation:wipe .25s var(--ease) both}
+.pqi{display:flex; align-items:baseline; gap:var(--s2)} .pqi+.pqi{margin-top:4px}
+.pqn{flex:none; min-width:12px; font:600 var(--t-caption)/16px var(--font); color:var(--orange-text); font-variant-numeric:tabular-nums}
+.pqt{flex:1; min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere}
+.prow.open .pqt{display:block; -webkit-line-clamp:unset}
+.prow.hasq:not(.open) .pstand{display:none}
+.prow.open .ppurp,.prow.open .pstand,.prow.open .pq{display:block; -webkit-line-clamp:unset}
+.prow.open .pname{white-space:normal}
+.prow .ppurp:empty,.prow .pstand:empty,.prow .pq:empty{display:none}
+.pwant{font:400 12px/18px var(--mono); color:var(--label); margin-top:6px; padding:4px 8px; background:var(--fill-2); border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pwant:empty{display:none} .prow.open .pwant{white-space:normal; overflow-wrap:anywhere}
+/* what a message would do, said before anything is sent */
+.pcost{display:none; margin-top:var(--s2); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.prow.open .pcost:not(:empty){display:block}
+.pacts{display:none; flex-wrap:wrap; gap:var(--s2); margin-top:var(--s3); align-items:center}
+.prow.open .pacts{display:flex}
+.pbtn.more{padding:4px 8px; color:var(--label)}
+.pbtn.more svg.i{width:16px; height:16px}
+.pmenu{position:absolute; z-index:40; min-width:200px; padding:6px; border-radius:var(--r-sm); background:var(--bg-elevated); box-shadow:var(--shadow-sheet);
+  border:.5px solid var(--separator); display:flex; flex-direction:column; animation:fadein var(--dur-fast) ease-out both}
+.pmenu button{display:flex; flex-direction:column; align-items:flex-start; gap:1px; text-align:left; padding:6px 10px; border-radius:6px; color:var(--label); font:400 var(--t-subhead)/20px var(--font)}
+.pmenu button small{font:400 var(--t-caption)/16px var(--font); color:var(--label-2); white-space:normal}
+.pmenu button:hover,.pmenu button:focus-visible{background:var(--accent-fill); color:var(--on-accent); outline:none}
+.pmenu button:hover small,.pmenu button:focus-visible small{color:var(--on-accent)}
+/* five or more projects: the quiet ones fold to one line (name, status, how long ago) */
+.prow.compact{padding:9px var(--s4)}
+.prow.compact .pname{font:500 var(--t-body)/20px var(--font)}
+.prow.compact .ptag{grid-row:1; grid-column:2; margin:0; justify-self:end}
+.prow.compact .pright{grid-column:3}
+.prow.compact{grid-template-columns:minmax(0,1fr) auto auto}
+.prow.compact .ppurp,.prow.compact .pstand,.prow.compact .pq,.prow.compact .pwant,.prow.compact .pacts,.prow.compact .plive,.prow.compact .plink,.prow.compact .ppre,.prow.compact .pcost{display:none}
+/* the âœ• on a finished row: small and apart (destructive things are never the big target) */
+.pclose{display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; color:var(--label); background:var(--fill-2); font:600 10px/1 var(--font); cursor:pointer}
+.pclose:hover{background:var(--fill); color:var(--label)}
+.pclose[hidden]{display:none}
+
+/* This PC: thin bars, values in text */
+.card.machine{background:var(--bg-cell); border-radius:var(--r-md); padding:var(--s3) var(--s4); box-shadow:var(--shadow-1)}
+.card.machine .mhead{padding:0 0 var(--s2)}
+.machine .more{font:400 var(--t-footnote)/18px var(--font); color:var(--accent-text); cursor:pointer}
+.machine .more:hover{text-decoration:underline; text-underline-offset:3px}
+.metric{display:grid; grid-template-columns:72px minmax(0,1fr) auto; align-items:center; gap:var(--s3); min-height:24px}
+.metric .lab{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.metric .val{font:400 var(--t-footnote)/18px var(--font); color:var(--label); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; min-width:76px}
+.track{height:4px; border-radius:2px; background:var(--fill-2); overflow:hidden}
+.fill{height:100%; width:100%; border-radius:2px; background:var(--accent); transform:scaleX(0); transform-origin:left center; transition:transform .5s var(--ease)}
+.metric:has(.fill[style*="--orange"]) .val{color:var(--orange-text)}
+.metric:has(.fill[style*="--orange"]) .val::after{content:" Â· high"}
+.metric:has(.fill[style*="--red"]) .val,.metric:has(.fill[style*="--red"]) .lab{color:var(--red-text); font-weight:600}
+.metric:has(.fill[style*="--red"]) .val::after{content:" Â· critical"}
+.reasons{font:500 var(--t-footnote)/18px var(--font); color:var(--orange-text); margin-top:4px}
+.reasons:empty{display:none}
+.machine .extra{display:none; margin-top:var(--s2); padding-top:var(--s2); border-top:.5px solid var(--separator)}
+.machine.open .extra{display:block}
+.gpuname{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); margin-bottom:var(--s2)}
+.spark{width:100%; height:44px; display:block}
+.sparklegend{display:flex; gap:var(--s3); font:400 var(--t-caption)/16px var(--font); color:var(--label-2); margin-top:4px}
+.sparklegend i{display:inline-block; width:10px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px}
+.sparklegend span:nth-child(1) i{background:var(--accent)}
+.sparklegend span:nth-child(2) i{background:var(--orange)}
+.sparklegend span:nth-child(3) i{background:var(--label-2); height:2px}
+.subgrid{display:grid; grid-template-columns:1fr 1fr; gap:4px var(--s4); margin-top:var(--s2); font:400 var(--t-footnote)/18px var(--font)}
+.subgrid div{display:flex; justify-content:space-between; gap:var(--s2); color:var(--label-2)}
+.subgrid b{color:var(--label); font-weight:400; font-variant-numeric:tabular-nums}
+
+/* no longer produced by the script; kept so nothing is unstyled if it returns */
+.srow{display:grid; grid-template-columns:8px minmax(0,1fr) auto; column-gap:var(--s3); align-items:baseline; padding:var(--s3) var(--s4); cursor:pointer}
+.sdot{width:8px; height:8px; border-radius:50%; background:var(--label-3)} .sdot.on{background:var(--green)}
+.sinfo .p{font:600 var(--t-body)/20px var(--font)} .sinfo .m{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.stag{font:500 var(--t-caption)/16px var(--font); color:var(--label-2)}

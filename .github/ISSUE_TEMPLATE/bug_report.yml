@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in LUKE doesn't work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please don't paste your profile, keys, or recordings here.
+        The diagnostics below already have your name, folders, project names and addresses taken out.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what LUKE did instead.
+      placeholder: "I said \"tell Heron Yard to run the tests\" and ..."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        In LUKE: Settings > Advanced > **Copy Diagnostics**, then paste here. Without LUKE's window:
+        `interface\server-venv\Scripts\python.exe interface\doctor.py --report` (Windows) or
+        `interface/server-venv/bin/python interface/doctor.py --report` (Linux, macOS). Read it before you post it.
+      render: markdown
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - The PC page
+        - Voice (speaking or hearing)
+        - Sessions in LUKE's window
+        - Phone (web app)
+        - Phone (Android app)
+        - Install, update or uninstall
+        - Something else
+    validations:
+      required: true

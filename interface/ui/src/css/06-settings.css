@@ -1,0 +1,67 @@
+/* -----------------------------------------------------------------------------------------------------
+   SETTINGS — a centred, window-like sheet with a sidebar of sections; grouped lists inside. Toggles are
+   switches, choices are pop-up menus; every row has a one-line footnote. Changes apply at once (no Save).
+   ----------------------------------------------------------------------------------------------------- */
+.scrim{position:fixed; inset:0; z-index:20; background:var(--scrim); opacity:0; pointer-events:none; transition:opacity .25s ease-out}
+.scrim.open{opacity:1; pointer-events:auto}
+.drawer{position:fixed; z-index:21; left:50%; top:50%; width:min(820px, calc(100vw - 48px)); height:min(680px, calc(100vh - 64px));
+  display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
+  background:var(--sheet); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); overflow:hidden;
+  opacity:0; visibility:hidden; transform:translate(-50%,-48%) scale(.98);
+  transition:opacity .25s ease-out, transform var(--dur) var(--ease), visibility 0s linear var(--dur)}
+.drawer.open{opacity:1; visibility:visible; transform:translate(-50%,-50%); transition:opacity .2s ease-out, transform var(--dur) var(--ease), visibility 0s}
+.sethead{grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:var(--s3); min-height:52px; padding:0 var(--s4) 0 var(--s5);
+  border-bottom:.5px solid var(--separator); background:var(--sheet)}
+.sethead h2{font:700 var(--t-headline)/22px var(--font)}
+.drawer .close{width:auto; min-width:0; height:32px; padding:0 14px; border-radius:8px; background:transparent; color:var(--accent-text); font:600 var(--t-body)/1 var(--font)}
+.drawer .close:hover{background:var(--fill-2)}
+.setnav{display:flex; flex-direction:column; gap:2px; padding:var(--s3) var(--s2); border-right:.5px solid var(--separator); overflow-y:auto}
+.setnav button{text-align:left; min-height:32px; padding:6px 12px; border-radius:8px; font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.setnav button:hover{background:var(--fill-2)}
+.setnav button.on{background:var(--fill); font-weight:600}
+.setbody{overflow-y:auto; padding:var(--s4) var(--s6) var(--s8); scroll-behavior:smooth}
+.group{margin-bottom:var(--s6); scroll-margin-top:var(--s3)}
+.ghead{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); padding:0 var(--s4) 6px}
+.list{background:var(--sheet-cell); border-radius:var(--r-md); overflow:hidden}
+.list:empty{display:none}
+
+/* rows: a switch row (.sw) or a field row (.set), separated by inset hairlines */
+.sw,.set,.listrow,.kv > div{position:relative}
+.list > .sw + *::before,.list > .set + *::before,.list > * + .sw::before,.list > * + .set::before,.listrow + .listrow::before,.kv > div + div::before{
+  content:""; position:absolute; top:0; left:var(--s4); right:0; height:.5px; background:var(--separator)}
+.sw{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:var(--s4); min-height:44px; padding:10px var(--s4)}
+.sw > span:first-child{font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.sw > .foot{grid-column:1; margin-top:2px}
+.sw > .toggle,.sw > .pillon,.sw > .pillsoon{grid-column:2; grid-row:1}
+.set{display:flex; flex-direction:column; gap:6px; padding:10px var(--s4) 12px}
+.set label{display:flex; justify-content:space-between; align-items:center; gap:var(--s3); min-height:22px; font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.set label .cur{color:var(--label-2); font:400 var(--t-subhead)/20px var(--font); font-variant-numeric:tabular-nums}
+.foot{display:block; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.foot:empty{display:none}
+.rangeends{display:flex; justify-content:space-between; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+#keysSet .rangeends{display:block; line-height:28px}
+#keysSet .rangeends b{display:inline-block; white-space:nowrap; min-height:20px; padding:0 6px; margin-right:2px; border-radius:5px; font:500 12px/20px var(--font); color:var(--label);
+  background:var(--fill-2); box-shadow:inset 0 -1px 0 var(--separator)}
+.advtoggle{display:flex; width:100%; align-items:center; min-height:44px; padding:0 var(--s4); color:var(--accent-text); font:400 var(--t-body)/20px var(--font); text-align:left}
+.adv{display:none; margin-top:var(--s4)} .adv.open{display:block}
+.advlbl{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); padding:var(--s4) var(--s4) 6px}
+.kv{display:flex; flex-direction:column}
+.kv div{display:flex; justify-content:space-between; gap:var(--s3); padding:8px var(--s4); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.kv b{color:var(--label); font-weight:400; text-align:right; word-break:break-word; max-width:64%}
+.advsys{margin-top:0; background:var(--sheet-cell)}
+#sysSave{margin-top:var(--s2)}
+.int span{font:400 var(--t-body)/20px var(--font)}
+.listrow{display:flex; align-items:center; gap:var(--s3); min-height:40px; padding:8px var(--s4); font:400 var(--t-subhead)/20px var(--font); color:var(--label)}
+.listrow span{flex:1; min-width:0; overflow-wrap:anywhere}
+.listrow i{font-style:normal; color:var(--label-2); font-size:var(--t-footnote); white-space:nowrap}
+.listrow i.memsrc{padding:1px 8px; border-radius:var(--r-pill); background:var(--fill-2)}   /* learned / you */
+.listrow i.memsrc.learned{color:var(--accent-text)}
+.listrow b{flex:none; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; cursor:pointer; color:var(--label); background:var(--fill-2); font:600 11px/1 var(--font)}
+.listrow b:hover{color:var(--red-text); background:var(--red-tint)}
+.listempty{font:400 var(--t-subhead)/20px var(--font); color:var(--label-2); padding:10px var(--s4)}
+.vlist{display:flex; flex-direction:column}
+.addrow{display:flex; gap:var(--s2); margin-top:var(--s2)}
+.addrow .askbtn{flex:none}
+.btnlist{margin-top:var(--s5); background:transparent; display:flex; flex-direction:column; gap:var(--s2)}
+.btnlist .reset{background:var(--sheet-cell)}
+#phoneSet select{margin-top:var(--s2)}

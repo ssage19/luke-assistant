@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUKE · session</title>
+<link rel="icon" href="/luke.ico">
+<meta name="color-scheme" content="dark light">
+<script>/* the same appearance as Luke's window: dark unless Settings says otherwise */
+try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||'dark'; if(A!=='system') document.documentElement.setAttribute('data-theme', A==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
+<link rel="stylesheet" href="/vendor/xterm-6.0.0.css" />
+<style>
+/* The pop-out session window, in the page's Apple-style tokens (2026-12-18; docs/design.md). */
+:root{color-scheme:light dark; --bg:#ffffff; --bg-2:#f2f2f7; --label:#000; --label-2:rgba(60,60,67,.73); --separator:rgba(60,60,67,.29); --fill-2:rgba(120,120,128,.12); --fill:rgba(120,120,128,.2);
+  --accent:#007aff; --accent-text:#0062ce; --green:#34c759; --term-bg:#ffffff;
+  --font:-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif; --mono:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace}
+:root[data-theme="dark"]{color-scheme:dark; --bg:#000; --bg-2:#1c1c1e; --label:#fff; --label-2:rgba(235,235,245,.6); --separator:rgba(84,84,88,.6); --fill-2:rgba(120,120,128,.24); --fill:rgba(120,120,128,.36);
+  --accent:#0a84ff; --accent-text:#3f9eff; --green:#30d158; --term-bg:#141416}
+:root[data-theme="light"]{color-scheme:light}
+@media (prefers-color-scheme: dark){ :root:not([data-theme]){--bg:#000; --bg-2:#1c1c1e; --label:#fff; --label-2:rgba(235,235,245,.6); --separator:rgba(84,84,88,.6); --fill-2:rgba(120,120,128,.24); --fill:rgba(120,120,128,.36);
+  --accent:#0a84ff; --accent-text:#3f9eff; --green:#30d158; --term-bg:#141416} }
+html,body{height:100%; margin:0; background:var(--bg); color:var(--label); overflow:hidden; font-family:var(--font)}
+.bar{display:flex; align-items:center; gap:12px; height:48px; padding:0 12px 0 16px; background:var(--bg-2); border-bottom:.5px solid var(--separator)}
+.bar b{font:600 15px/20px var(--font)}
+.bar b::before{content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--green); vertical-align:1px}
+.bar span{font:400 12px/18px var(--mono); color:var(--label-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.bar i{margin-left:auto; font:400 13px/18px var(--font); color:var(--label-2); font-style:normal}
+.bar u{text-decoration:none; font:500 13px/1 var(--font); color:var(--accent-text); background:var(--fill-2); border-radius:8px; padding:8px 12px; cursor:pointer}
+.bar u:hover{background:var(--fill)}
+.bar u:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+.box{position:absolute; inset:60px 12px 12px 12px; border:.5px solid var(--separator); border-radius:10px; overflow:hidden; background:var(--term-bg)}
+#t{position:absolute; inset:8px 2px 8px 12px}
+#t .xterm{height:100%}
+#t .xterm .xterm-viewport{background-color:var(--term-bg) !important}
+</style>
+</head>
+<body>
+<div class="bar"><b id="nm">Session</b><span id="fd"></span><i id="st" role="status">Connecting</i><u id="dock" role="button" tabindex="0" title="Put this session back into Luke's window">Dock</u></div>
+<div class="box"><div id="t"></div></div>
+<script src="/vendor/xterm-6.0.0.js"></script>
+<script src="/vendor/addon-fit-0.11.0.js"></script>
+<script>
+// One session of Luke's in a window of its own (POP OUT in his session pane). Same key, same WebSocket, same rules.
+const id=(new URLSearchParams(location.search).get('id')||'').replace(/[^0-9a-f]/g,'').slice(0,12);
+// The same light and dark terminal colours as the session pane in Luke's page (26-sessions-pane.js TERM_THEMES).
+const THEMES={
+  light:{background:'#ffffff', foreground:'#1d1d1f', cursor:'#0062ce', cursorAccent:'#ffffff', selectionBackground:'rgba(0,122,255,.22)',
+    black:'#1d1d1f', red:'#c4170c', green:'#1f7a35', yellow:'#8a5a00', blue:'#0062ce', magenta:'#8a2fb6', cyan:'#00718a', white:'#6e6e73',
+    brightBlack:'#6e6e73', brightRed:'#d70015', brightGreen:'#248a3d', brightYellow:'#a15c00', brightBlue:'#0071ec', brightMagenta:'#a040c8', brightCyan:'#007f99', brightWhite:'#1d1d1f'},
+  dark:{background:'#141416', foreground:'#e5e5ea', cursor:'#3f9eff', cursorAccent:'#141416', selectionBackground:'rgba(10,132,255,.35)',
+    black:'#1c1c1e', red:'#ff6961', green:'#30d158', yellow:'#ffd60a', blue:'#3f9eff', magenta:'#da8fff', cyan:'#64d2ff', white:'#d1d1d6',
+    brightBlack:'#8e8e93', brightRed:'#ff8a80', brightGreen:'#5ee07f', brightYellow:'#ffe36e', brightBlue:'#70b5ff', brightMagenta:'#e5b0ff', brightCyan:'#8fe0ff', brightWhite:'#ffffff'}};
+const darkQ=matchMedia('(prefers-color-scheme: dark)'), isDark=()=>{ const t=document.documentElement.getAttribute('data-theme'); return t?t==='dark':darkQ.matches; }, theme=THEMES[isDark()?'dark':'light'];
+const xt=new Terminal({fontFamily:'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace', fontSize:13, lineHeight:1.12, scrollback:4000, theme, windowsPty:{backend:'conpty', buildNumber:26200}, smoothScrollDuration:0});
+const fit=new FitAddon.FitAddon(); xt.loadAddon(fit); xt.open(document.getElementById('t')); fit.fit();
+try{ darkQ.addEventListener('change',()=>{ xt.options.theme=THEMES[isDark()?'dark':'light']; }); }catch(_){}
+xt.attachCustomKeyEventHandler(e=>{ if(e.type==='keydown'&&e.ctrlKey&&!e.shiftKey&&(e.key==='c'||e.key==='C')&&xt.hasSelection()){ navigator.clipboard.writeText(xt.getSelection()).catch(()=>{}); xt.clearSelection(); return false; } return true; });
+let key='', ws=null, retry=0;
+const st=t=>{ document.getElementById('st').textContent=t; };
+async function getKey(){ try{ key=(await (await fetch('/term/key',{cache:'no-store'})).json()).key||''; }catch(_){ key=''; } }
+let folder='';
+async function info(){ try{ const d=await (await fetch('/term/state',{headers:{'X-Luke-Key':key}, cache:'no-store'})).json(); const r=(d.sessions||[]).find(x=>x.id===id);
+  if(r){ document.getElementById('nm').textContent=r.name; document.getElementById('fd').textContent=r.folder; document.title='LUKE · '+r.name; folder=r.folder; } return r; }catch(_){ return null; } }
+// Luke's window knows this one is out here (it says so every two seconds), and where it sits on which screen, so a
+// reload of Luke's window keeps it out here and the next pop-out of this project opens in the same place.
+let bc=null; try{ bc=new BroadcastChannel('luke-term-pop'); }catch(_){}
+const here=()=>{ if(bc&&id) bc.postMessage({t:'here', id}); };
+const norm=f=>String(f||'').toLowerCase().replace(/\//g,'\\').replace(/\\+$/,'');      // as normPath() in Luke's page
+let geoK='';
+function saveGeo(){ if(!id) return; const g={x:screenX, y:screenY, w:outerWidth, h:outerHeight}; const k=JSON.stringify(g); if(k===geoK) return; geoK=k;
+  try{ const all=JSON.parse(localStorage.getItem('luke.popGeo')||'{}')||{}; all.byId=all.byId||{}; all.byFolder=all.byFolder||{};
+    all.byId[id]=g; if(folder) all.byFolder[norm(folder)]=g; const ids=Object.keys(all.byId); if(ids.length>30) delete all.byId[ids[0]];
+    localStorage.setItem('luke.popGeo',JSON.stringify(all)); }catch(_){} }
+function dock(){ saveGeo(); if(bc) bc.postMessage({t:'dock-me', id}); window.close(); }
+if(bc) bc.onmessage=e=>{ const m=e.data||{}; if(m.t==='who') here(); else if(m.id===id&&m.t==='dock'){ saveGeo(); window.close(); } else if(m.id===id&&m.t==='raise'){ try{ window.focus(); }catch(_){} } };
+document.getElementById('dock').onclick=dock;
+document.getElementById('dock').onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); dock(); } };
+addEventListener('beforeunload',()=>{ saveGeo(); if(bc) bc.postMessage({t:'gone', id}); });
+setInterval(()=>{ here(); saveGeo(); },2000); here();
+async function connect(){ if(!key) await getKey(); const r=await info(); if(!r||!r.alive){ st('Ended'); return; }
+  ws=new WebSocket(`ws://${location.host}/term/ws`);
+  ws.onopen=()=>{ ws.send(JSON.stringify({k:key, id, cols:xt.cols, rows:xt.rows})); st('Live'); };
+  ws.onmessage=e=>{ let m; try{ m=JSON.parse(e.data); }catch(_){ return; }
+    if(m.t==='o') xt.write(m.d); else if(m.t==='snap'){ retry=0; xt.reset(); xt.write(m.d||'',()=>fit.fit()); } else if(m.t==='x'){ st('Ended'); } else if(m.t==='err'&&m.error==='key') key=''; };
+  ws.onclose=()=>{ ws=null; st('Reconnecting…'); retry=Math.min(retry+1,6); setTimeout(connect, 400*Math.pow(2,retry-1)); }; }
+xt.onData(d=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({t:'i',d})); });
+xt.onResize(s=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({t:'r',c:s.cols,r:s.rows})); });
+let rt=null; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>{ try{ fit.fit(); }catch(_){} },80); });
+if(id) connect(); else st('No session');
+xt.focus();
+</script>
+</body>
+</html>

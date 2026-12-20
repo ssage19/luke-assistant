@@ -1,0 +1,96 @@
+/* -----------------------------------------------------------------------------------------------------
+   LIVE CARDS AND A QUIETER CONVERSATION (2026-12-18). What a session wants from you is a card in one strip
+   above the composer (one per project, changed in place, gone when it is over); the conversation keeps your
+   turns and his replies, with one quiet line where a card was resolved. Long things take one line with a
+   "More" control. The toolbar holds the one status area; each session's terminal has a summary line.
+   Kept before 11-layout.css (the narrow layout must come last).
+   ----------------------------------------------------------------------------------------------------- */
+.cards{display:flex; flex-direction:column; gap:var(--s2); margin:0 0 var(--s2); max-height:38vh; overflow-y:auto; overscroll-behavior:contain}
+.cards[hidden]{display:none}
+.lcard{display:flex; flex-direction:column; gap:6px; padding:var(--s3) var(--s4) var(--s3) calc(var(--s4) + 3px); border-radius:var(--r-md); background:var(--bg-2);
+  box-shadow:inset 3px 0 0 var(--orange); min-width:0}
+.lcard.k-usage{box-shadow:inset 3px 0 0 var(--red)}
+.lcard.k-done{box-shadow:inset 3px 0 0 var(--green)}
+.lcard.new{animation:wipe .25s var(--ease) both}
+.lcard.pulse,.stbtn.pulse{animation:ring .35s ease-out}
+.lcard.answered{box-shadow:inset 3px 0 0 var(--label-3)}
+.lch{display:flex; align-items:baseline; gap:var(--s2); min-width:0}
+.lcw{display:inline-flex; align-items:center; gap:6px; flex:none; font:500 var(--t-caption)/16px var(--font); color:var(--orange-text); white-space:nowrap}
+.lcw::before{content:""; width:7px; height:7px; border-radius:50%; background:var(--orange)}
+.k-usage .lcw{color:var(--red-text)} .k-usage .lcw::before{background:var(--red)}
+.k-done .lcw{color:var(--green-text)} .k-done .lcw::before{background:var(--green)}
+.answered .lcw{color:var(--label-2)} .answered .lcw::before{background:var(--label-3)}
+.lctitle{flex:1; min-width:0; font:600 var(--t-subhead)/20px var(--font); color:var(--label); overflow-wrap:anywhere}
+.lctm{flex:none; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+.lcx{flex:none; width:24px; height:24px; border-radius:6px; color:var(--label-2); font:400 13px/24px var(--font); text-align:center}
+.lcx:hover{background:var(--fill-2); color:var(--label)}
+.lccmds{margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:3px}
+.lccmds li{font:400 12.5px/18px var(--mono); color:var(--label); background:var(--fill-2); border-radius:6px; padding:3px 8px; min-width:0}
+.lcqs{margin:0; padding:0 0 0 20px; display:flex; flex-direction:column; gap:3px}
+div.lcqs{padding:0}
+.lcq{font:400 var(--t-body)/20px var(--font); color:var(--label); min-width:0}
+.lcnote{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.lcacts{display:flex; gap:var(--s2); flex-wrap:wrap}
+.cbtn{display:inline-flex; align-items:center; justify-content:center; min-height:28px; padding:4px 12px; border-radius:var(--r-sm); background:var(--fill-2);
+  color:var(--accent-text); font:500 13px/18px var(--font); cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.cbtn:hover{background:var(--fill)}
+.cbtn:active{opacity:.7}
+.cbtn.go{background:var(--accent-fill); color:var(--on-accent); font-weight:600}
+.cbtn.go:hover{filter:brightness(1.08)}
+.cbtn.deny{color:var(--red-text)}
+.cbtn:disabled{opacity:.45; cursor:default; filter:none}
+.cbtn:focus-visible,.lcx:focus-visible,.ltb:focus-visible,.stbtn:focus-visible,.showearlier:focus-visible,.tsbtn:focus-visible{outline:3px solid var(--ring); outline-offset:2px}
+.lcin{display:flex; gap:var(--s2)}
+.lcin input{flex:1; min-width:0; min-height:32px; padding:6px 12px; border-radius:var(--r-sm); border:0; background:var(--bg-cell); color:var(--label); font:400 var(--t-subhead)/20px var(--font);
+  box-shadow:inset 0 0 0 .5px var(--separator)}
+.lcin input:focus-visible{outline:none; box-shadow:inset 0 0 0 2px var(--ring)}
+
+/* long things: one line with "…", More / Less beside it */
+.lt{display:flex; align-items:baseline; gap:6px; min-width:0}
+.lt > .ltx{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.lt.open > .ltx{white-space:pre-wrap; overflow-wrap:anywhere}
+.ltb{flex:none; min-height:20px; padding:0 6px; border-radius:6px; background:transparent; color:var(--accent-text); font:500 var(--t-footnote)/20px var(--font); cursor:pointer}
+.ltb::before{content:"More"}
+.lt.open > .ltb::before{content:"Less"}
+.ltb:hover{background:var(--fill-2)}
+.prow .pq.lt,.prow.open .pq.lt,.prow .pwant.lt{display:flex}
+.prow.compact .pq.lt,.prow.compact .pwant.lt{display:none}
+
+/* the conversation: quiet lines, "Show earlier", the phone mark */
+.qline{display:flex; align-items:baseline; gap:var(--s2); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); animation:fadein var(--dur-fast) ease-out both}
+.qline::before{content:""; flex:none; width:6px; height:6px; border-radius:50%; background:var(--label-3); transform:translateY(-1px)}
+.qline .qtx{min-width:0; flex:1}
+.qline.qmem::before{background:var(--core)}           /* a memory he learned: Undo beside it (41-learn.js) */
+.qline .qundo{flex:none; min-height:28px; padding:2px 12px; border-radius:var(--r-pill); background:var(--fill-2); color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.qline .qundo:hover{background:var(--fill)}
+.qline .qundo:disabled{opacity:.6; cursor:default}
+.showearlier{align-self:center; min-height:28px; padding:4px 14px; border-radius:var(--r-pill); background:var(--fill-2); color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.showearlier:hover{background:var(--fill)}
+.earlier{display:flex; flex-direction:column; gap:var(--s5)}
+.earlier[hidden]{display:none}
+.phico{display:inline-flex; align-items:center; color:var(--label-2); align-self:center}
+.phico svg.i{width:14px; height:14px}
+
+.tele{font-size:12px}                     /* the date and time stay, quieter (label-2 keeps 4.5:1) */
+
+/* a line above each session's terminal */
+.tsum{display:flex; align-items:center; gap:var(--s2); padding:6px var(--s4); flex:none; min-width:0; font:400 var(--t-footnote)/18px var(--font); color:var(--label)}
+.tsum[hidden]{display:none}
+.tsdot{flex:none; width:8px; height:8px; border-radius:50%; background:var(--accent)}
+.tsum.run .tsdot{background:var(--green)}
+.tsum.need .tsdot{background:var(--orange)}
+.tsum.end .tsdot{background:var(--label-3)}
+.tsum .tstext{flex:1; min-width:0}
+.tsbtn{flex:none; min-height:24px; padding:2px 10px; border-radius:var(--r-sm); background:var(--fill-2); color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.tsbtn:hover{background:var(--fill)}
+.term.compact .tbody{display:none}
+.term.compact .tfoot{margin-top:auto}
+.app.tfold .tsum{display:none}
+
+@media (prefers-reduced-motion: reduce){ .lcard.new,.qline{animation:none} }
+/* phone width: every control on a card is a 44 px target */
+@media (max-width:899px){
+  .cbtn,.showearlier,.tsbtn{min-height:44px; min-width:44px; padding:8px 14px}
+  .ltb,.lcx{min-height:44px; min-width:44px}
+  .lt{align-items:center}
+}

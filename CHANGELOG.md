@@ -1,0 +1,105 @@
+# Changelog
+
+Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
+version from it.
+
+## 1.1.0 — 2026-12-20
+
+The first public release: easier to install, keeps itself up to date, and works with more models.
+
+**Installing, updating and removing**
+- One-line install: `irm …/install.ps1 | iex` on Windows, `curl -fsSL …/install.sh | bash` on Linux and macOS. It
+  downloads the newest release, checks its SHA-256 and runs the installer, which asks before installing Python 3.11
+  or Claude Code.
+- A first-run setup wizard in Luke's window: your name, the model, a microphone test, pairing a phone. Each step says
+  why it asks, recommends a choice for your PC, and has "How?" steps for sign-ins and keys.
+- Automatic updates from GitHub releases: checked every six hours, verified, installed while Luke is idle, and put back
+  on any error. Settings › Updates has Check Now, What's New, Roll Back and an off switch.
+- An uninstaller (`uninstall.bat` / `uninstall.sh`) that removes Luke's hooks and shortcuts and keeps your data in a
+  dated backup folder unless you ask otherwise.
+- Copy Diagnostics (Settings › Advanced) and `doctor.py --report`: a health report with your name, folders, projects
+  and addresses taken out, for bug reports.
+
+**Choose who answers for Luke**
+- Besides your Claude account through Claude Code: an Anthropic, OpenAI or Gemini API key, OpenRouter, Ollama,
+  LM Studio, any OpenAI-compatible server, or a GGUF model on your PC.
+- Local models: recommended models that fit your graphics card, any GGUF file on Hugging Face, or a folder of your own
+  (Ollama's included); `llama-server` is downloaded for your system, and every download is checksum-checked.
+- API keys are kept in the system's credential store and never shown or logged.
+
+**A calmer window**
+- A new look following one design language, dark by default (light or follow the system in Settings › General).
+- Live cards above the message box: one per project that needs you, with Allow / Deny, the question's options, or
+  Yes / No / Reply. When it is over, a card leaves one quiet line instead of a message.
+- A quieter conversation: session updates fold together, older history sits behind "Show earlier", long replies and
+  commands are shortened with More / Less.
+- A one-row header with Luke's voice line; small, purposeful motion that respects reduced-motion settings.
+- Every setting has a one-line description, and a search box finds any setting.
+- Close finished projects on the board (✕ or Clear Done).
+
+**Luke does more for you**
+- Automatic memory: lasting facts from your own words are kept and shown once with Undo; Settings › Memory lists them
+  and has the "Learn automatically" switch.
+- Always-allow rules: after you approve the same narrow command three times, Luke offers once to make it a rule for
+  that project.
+- Chained instructions: "When Kestrel Forge finishes, tell Heron Yard to pull its changes."
+- The first spoken word comes sooner after a pause.
+
+**Phone**
+- A web app for iPhone and Android, served by Luke over your tailnet, with push notifications that need no Firebase.
+- Pair by scanning a QR code.
+- Live cards, Yes / No answers and summary lines on the phone too, in a simpler layout with the PC's message style.
+
+**Linux and macOS**
+- Luke now runs on Linux and macOS: sessions inside his window, session events, notifications and keeping the machine
+  awake. Global hotkeys and the desktop shortcut remain Windows only.
+
+**Safety**
+- New installs ask before sending to a session, opening one or pressing a prompt; Settings › General › Hands-free
+  turns the questions off.
+- An action the model chooses that presses a prompt, ends a session, writes a rule or arms an instruction needs your
+  own words naming the project, checked by the page and again by the server.
+- Text that would switch a session into shell mode (`!`) or run a slash command is never typed for the model, and
+  control characters are removed.
+- Luke's pages cannot be shown in another site's frame, cross-site requests are refused on every route, and every key
+  file is made private before anything is written into it.
+
+## 1.0.0 — 2026-12-17
+
+The first release meant for other people to install.
+
+**Talk to your Claude Code sessions**
+- Say "tell X to …" and it goes to the right conversation. If that session is closed, Luke reopens it with its history;
+  if it's busy, the message is queued until it is free. No confirmation dialogs.
+- Sessions run in Luke's own window as real terminals, one tab each, and survive a restart of Luke. Each project has
+  presets (model, effort, permission mode).
+- Permission prompts, Claude's questions and folder-trust checks become cards you answer by voice, click or phone.
+  The screen is read again before any key is pressed.
+- A live board shows each project's purpose, what it's doing and what is waiting on you. "Brief me" gives a spoken summary.
+- Claude decides what each sentence means. It sees the projects, what every session's screen shows and Luke's own
+  open question, so "tell it to proceed" or a misheard name still work.
+
+**Voice, on your PC**
+- Parakeet TDT 0.6B speech recognition, primed with your project names spelled the way it spells them. A phrase that
+  only sounds like a project is flagged for Claude.
+- Wake phrase ("Luke, wake up"), hold-to-talk, Kokoro and Piper voices, and "Tune to my voice" for your microphone and room.
+
+**Phone (Android, over Tailscale)**
+- Talk to Luke, see the board, read and type into sessions, answer prompts from notifications, start new tasks, read
+  diffs, upload files, wake the PC. Includes away mode, an app lock and a home-screen widget.
+- Signed release builds. The version comes from `VERSION`.
+
+**Installing and running**
+- `interface\setup.py`: one command builds the environment, downloads every model at a fixed revision and checks
+  each file's checksum, and writes your profile.
+- `interface\doctor.py`: a read-only health report that gives the fix for each problem; `--json` for bug reports.
+- What sessions reported and the phone's conversation now survive a restart of Luke, so a phone message's answer
+  still arrives after one.
+- Session events from Claude Code's hooks need a key only your Windows user can read.
+- Every turn records how long Luke took from you stopping to his first sound, in parts, on the PC only.
+
+**For developers**
+- The page is built from `interface/ui/src` (`build_page.py`).
+- `python tests\run.py` runs about 1,000 offline checks; `--all` adds the live suites.
+- CI runs the tests on Windows, `ruff`, and the app's unit tests and build.
+- MIT licence.

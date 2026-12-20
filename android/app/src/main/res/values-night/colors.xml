@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark tokens of docs/design.md. -->
+<resources>
+    <color name="bg">#FF000000</color>
+    <color name="bg2">#FF1C1C1E</color>
+    <color name="label">#FFFFFFFF</color>
+    <color name="label2">#99EBEBF5</color>
+    <color name="accent">#FF0A84FF</color>
+    <color name="accent_fill">#FF0974DF</color>
+    <color name="accent_text">#FF3F9EFF</color>
+    <color name="orange_text">#FFFF9F0A</color>
+    <color name="widget_bg">#FF1C1C1E</color>
+    <color name="widget_edge">#99545458</color>
+</resources>

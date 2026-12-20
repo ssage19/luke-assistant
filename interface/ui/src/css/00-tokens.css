@@ -1,0 +1,132 @@
+/* =====================================================================================================
+   LUKE — the PC page in Apple's style (2026-12-18). The design brief is docs/design.md; the token values are
+   those of apple-design-skill (github.com/dickwu/apple-design-skill, MIT), credited in NOTICE.md.
+
+   THESIS     You speak; your Claude Code sessions do the work; he tells you only what needs you. The
+              conversation and the work list carry the page; everything else is quiet.
+   SIGNATURE  His voice line (canvas#viz, filling the middle of the one-row header, 2026-12-19): a calm thin line at
+              rest, a pulse while he thinks, your level (amber) while he listens, his voice while he speaks. The only
+              continuous animation, the only loud thing, and the only user of the cyan --core. Reduced motion: the
+              line holds still; the state word carries it.
+   ACCENT     One accent (2026-12-19): buttons, links, focus rings, the active tab and the row in focus are --accent
+              blue. Dark by default with Settings > Appearance (dark / system / light).
+   RULES      System type and system colours; no glows but the voice line's in dark mode, no hatching, chamfers or
+              all-caps; monospace only for commands, paths and words bound for a session.
+
+   Contrast (WCAG 2.x, computed with eval/redesign_build/contrast.py; every pair is listed in CLAUDE.md):
+   every text colour below reaches 4.5:1 on every surface it is used on, in both schemes.
+   ===================================================================================================== */
+
+:root{
+  color-scheme:light dark;
+  /* surfaces */
+  --bg:#ffffff; --bg-2:#f2f2f7; --bg-grouped:#f2f2f7; --bg-cell:#ffffff; --bg-elevated:#ffffff;
+  --sheet:#f2f2f7; --sheet-cell:#ffffff;
+  /* text */
+  --label:#000000; --label-2:rgba(60,60,67,.73); --label-3:rgba(60,60,67,.3); --placeholder:rgba(60,60,67,.76);
+  --separator:rgba(60,60,67,.29); --separator-soft:rgba(60,60,67,.14);
+  /* fills */
+  --fill:rgba(120,120,128,.2); --fill-2:rgba(120,120,128,.12); --fill-3:rgba(120,120,128,.08);
+  --switch-off:#e9e9eb; --segment-selected:#ffffff; --segment-track:rgba(118,118,128,.12);
+  /* system colours; the *-text variants are for coloured words (>= 4.5:1) */
+  --accent:#007aff; --accent-fill:#0071ec; --accent-text:#0062ce; --accent-tint:rgba(0,122,255,.12); --focus-tint:rgba(0,122,255,.07);
+  --green:#34c759; --green-text:#1f7a35;
+  --orange:#ff9500; --orange-text:#a15c00; --orange-tint:rgba(255,149,0,.14);
+  --red:#ff3b30; --red-text:#c4170c; --red-fill:#d70015; --red-tint:rgba(255,59,48,.12);
+  --purple:#af52de; --purple-text:#8a2fb6;
+  --on-accent:#ffffff; --term-bg:#ffffff;
+  /* the core: the voice line's own cyan, used by nothing else on the page (2026-12-19) */
+  --core:#0a8fa3; --core-glow:0; --listen:#b86e00;          /* listen = the line's amber while he listens (>= 3:1 as a graphic) */
+  --ring:var(--accent);          /* one accent; the keyboard ring, the active tab and the row in focus are the buttons' blue */
+  /* materials: only the toolbar, the tab bar and sheets float */
+  --glass-bg:rgba(255,255,255,.78); --scrim:rgba(0,0,0,.28); --stage:rgba(255,255,255,.42);
+  --shadow-1:0 1px 2px rgba(0,0,0,.06), 0 1px 1px rgba(0,0,0,.04);
+  --shadow-sheet:0 12px 48px rgba(0,0,0,.18), 0 2px 8px rgba(0,0,0,.08);
+  /* type */
+  --font:-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono:ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  /* scale (px/line): title2 22/28 · title3 20/25 · headline 17/22 · body 15/20 (desktop) · subhead 15/20 ·
+     footnote 13/18 · caption 12/16 · nothing below 11 */
+  --t-title2:22px; --t-title3:20px; --t-headline:17px; --t-body:15px; --t-subhead:15px; --t-callout:16px;
+  --t-footnote:13px; --t-caption:12px; --t-caption2:11px;
+  /* space, radii */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px;
+  --r-sm:10px; --r-md:14px; --r-lg:22px; --r-pill:999px;
+  /* motion */
+  --ease:cubic-bezier(.32,.72,0,1); --dur-fast:.15s; --dur:.35s;
+  /* layout */
+  --desk-w:360px; --top-h:52px; --strip-h:0px; --tab-h:56px;
+  /* aliases older script lines may name */
+  --crit:var(--red); --warn:var(--orange); --glow:var(--accent);
+}
+
+/* Dark is the default (a data-theme set before first paint, 01-state.js and page.html); "Follow the system" removes it. */
+:root[data-theme="dark"]{color-scheme:dark} :root[data-theme="light"]{color-scheme:light}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#000000; --bg-2:#1c1c1e; --bg-grouped:#000000; --bg-cell:#1c1c1e; --bg-elevated:#1c1c1e;
+    --sheet:#1c1c1e; --sheet-cell:#2c2c2e;
+    --label:#ffffff; --label-2:rgba(235,235,245,.6); --label-3:rgba(235,235,245,.3); --placeholder:rgba(235,235,245,.68);
+    --separator:rgba(84,84,88,.6); --separator-soft:rgba(84,84,88,.36);
+    --fill:rgba(120,120,128,.36); --fill-2:rgba(120,120,128,.24); --fill-3:rgba(120,120,128,.16);
+    --switch-off:#39393d; --segment-selected:#636366; --segment-track:rgba(118,118,128,.24);
+    --accent:#0a84ff; --accent-fill:#0974df; --accent-text:#3f9eff; --accent-tint:rgba(10,132,255,.2); --focus-tint:rgba(10,132,255,.2);
+    --green:#30d158; --green-text:#30d158;
+    --orange:#ff9f0a; --orange-text:#ff9f0a; --orange-tint:rgba(255,159,10,.18);
+    --red:#ff453a; --red-text:#ff6961; --red-fill:#d70015; --red-tint:rgba(255,69,58,.18);
+    --purple:#bf5af2; --purple-text:#bf5af2; --term-bg:#141416; --core:#45e0f5; --core-glow:1; --listen:#ff9f0a;
+    --glass-bg:rgba(22,22,24,.78); --scrim:rgba(0,0,0,.55); --stage:rgba(0,0,0,.45);
+    --shadow-1:none; --shadow-sheet:0 12px 48px rgba(0,0,0,.6);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#000000; --bg-2:#1c1c1e; --bg-grouped:#000000; --bg-cell:#1c1c1e; --bg-elevated:#1c1c1e;
+  --sheet:#1c1c1e; --sheet-cell:#2c2c2e;
+  --label:#ffffff; --label-2:rgba(235,235,245,.6); --label-3:rgba(235,235,245,.3); --placeholder:rgba(235,235,245,.68);
+  --separator:rgba(84,84,88,.6); --separator-soft:rgba(84,84,88,.36);
+  --fill:rgba(120,120,128,.36); --fill-2:rgba(120,120,128,.24); --fill-3:rgba(120,120,128,.16);
+  --switch-off:#39393d; --segment-selected:#636366; --segment-track:rgba(118,118,128,.24);
+  --accent:#0a84ff; --accent-fill:#0974df; --accent-text:#3f9eff; --accent-tint:rgba(10,132,255,.2); --focus-tint:rgba(10,132,255,.2);
+  --green:#30d158; --green-text:#30d158; --orange:#ff9f0a; --orange-text:#ff9f0a; --orange-tint:rgba(255,159,10,.18);
+  --red:#ff453a; --red-text:#ff6961; --red-fill:#d70015; --red-tint:rgba(255,69,58,.18);
+  --purple:#bf5af2; --purple-text:#bf5af2; --term-bg:#141416; --core:#45e0f5; --core-glow:1; --listen:#ff9f0a;
+  --glass-bg:rgba(22,22,24,.78); --scrim:rgba(0,0,0,.55); --stage:rgba(0,0,0,.45);
+  --shadow-1:none; --shadow-sheet:0 12px 48px rgba(0,0,0,.6);
+}
+
+/* increased contrast: secondary text and hairlines get stronger */
+@media (prefers-contrast: more){
+  :root{ --label-2:rgba(60,60,67,.86); --label-3:rgba(60,60,67,.7); --separator:rgba(60,60,67,.7); --placeholder:rgba(60,60,67,.86); --fill-2:rgba(120,120,128,.22) }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --label-2:rgba(235,235,245,.82); --label-3:rgba(235,235,245,.7); --separator:rgba(235,235,245,.5); --placeholder:rgba(235,235,245,.82); --fill-2:rgba(120,120,128,.4) }
+}
+@media (prefers-contrast: more){
+  :root[data-theme="dark"]{ --label-2:rgba(235,235,245,.82); --label-3:rgba(235,235,245,.7); --separator:rgba(235,235,245,.5); --placeholder:rgba(235,235,245,.82); --fill-2:rgba(120,120,128,.4) }
+}
+@media (prefers-reduced-transparency: reduce){
+  :root{ --glass-bg:var(--bg-elevated) }
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+html,body{height:100%}
+body{margin:0; background:var(--bg); color:var(--label); font:400 var(--t-body)/20px var(--font); overflow:hidden;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility}
+::selection{background:var(--accent-tint)}
+h1,h2,h3{margin:0; font-weight:inherit; font-size:inherit}
+button{font:inherit; color:inherit; background:none; border:0; padding:0; margin:0; cursor:pointer}
+code,kbd,pre,.mono{font-family:var(--mono)}
+svg.i{width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round}
+svg.i.big{width:40px; height:40px; stroke-width:1.5; color:var(--accent)}
+.visually-hidden{position:absolute !important; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0}
+
+/* keyboard focus, visible everywhere: one ring in the accent blue (>= 3:1 on every surface) */
+:focus{outline:none}
+:focus-visible{outline:3px solid var(--ring); outline-offset:2px; border-radius:6px}
+
+/* thin, quiet scrollbars */
+*{scrollbar-width:thin; scrollbar-color:var(--fill) transparent}
+::-webkit-scrollbar{width:10px; height:10px}
+::-webkit-scrollbar-thumb{background:var(--fill); border-radius:10px; border:3px solid transparent; background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--label-3); background-clip:content-box}

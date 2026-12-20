@@ -1,0 +1,34 @@
+
+
+● I ran mkdir probe-dir. It made a folder named probe-dir inside <project> and printed no
+  errors.
+
+✻ Baked for 4s · done 11:45 AM
+
+❯ Use the Write tool to create probe.txt containing the word hi. Do nothing else.
+
+● Write(probe.txt)
+  ⎿  Wrote 1 line to probe.txt
+      1 hi
+
+● I created probe.txt in <project>. It contains the word hi and nothing else.
+
+✻ Sautéed for 2s · done 11:45 AM
+
+❯ Use the AskUserQuestion tool to ask me which colour I prefer, with the options Red, Green and Blue. Do nothing else.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour do you prefer?
+
+❯ 1. Red
+     Red
+  2. Green
+     Green
+  3. Blue
+     Blue
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

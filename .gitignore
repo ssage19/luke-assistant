@@ -1,0 +1,107 @@
+# ---- never: personal, secret, or the isolated model evaluation ------------------------------------------------
+eval/container/
+eval/container/out/quarantine/
+*Assistant Profile*.md
+interface/*.json
+interface/*.key
+interface/channel/*.key
+interface/host/
+interface/phone/
+interface/logs/
+interface/voice_check/
+interface/claude_work/
+interface/update/
+**/firebase-service-account.json
+android/app/google-services.json
+android/local.properties
+*.keystore
+*.jks
+.env
+.env.*
+
+# ---- large: models, tools, environments, build output ----------------------------------------------------------
+models/
+tools/
+imagelab/
+interface/server-venv/
+interface/aider-venv/
+interface/voice/*
+!interface/voice/*.py
+interface/channel/node_modules/
+interface/workspace/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/tools/
+android/shots/
+*.apk
+*.gguf
+*.onnx
+*.npy
+*.flac
+**/*venv*/
+**/site-packages/
+__pycache__/
+*.pyc
+.playwright-mcp/
+node_modules/
+
+# ---- leftovers: old copies and logs ----------------------------------------------------------------------------
+interface/*.backup-*
+interface/ui/*.backup-*
+interface/ui/*.tmp
+*.log
+
+# ---- eval: code, tests and notes only (no backups, scratch, audio, screenshots or downloaded models) -------------
+eval/**
+!eval/**/
+!eval/**/*.py
+!eval/**/*.js
+!eval/**/*.mjs
+!eval/**/*.ps1
+!eval/**/*.sh
+!eval/**/*.md
+!eval/**/*.jsonl
+!eval/**/fixtures/*
+eval/container/
+eval/**/*venv*/
+eval/**/site-packages/
+eval/**/node_modules/
+eval/**/vendor_dl/
+eval/**/work/
+eval/**/page_check.js
+eval/**/backups/
+eval/**/scratch/
+eval/**/shots/
+eval/**/out/
+eval/**/wav/
+eval/**/venv/
+eval/**/models/
+eval/**/run/
+eval/**/before/
+eval/**/probe_screens/
+eval/stt_bench/librispeech/
+eval/refactor/*.before-*
+eval/refactor/index.before-refactor.html
+eval/stt_names/*.before-escapes
+
+# ---- written by Luke at start-up (it holds this PC's path)
+interface/channel/luke.mcp.json
+
+# ---- scratch projects the tests open (tests/screens/capture.py)
+tests/**/scratch/
+
+# ---- release output (scripts/release.py); Claude Code's own worktrees
+dist/
+.claude/worktrees/
+
+# ---- signing keys, last so that no re-include above can bring one back (the release key lives in ~/.luke/)
+.luke/
+*.jks
+*.keystore
+*.p12
+*.pfx
+signing.properties
+*signing*.properties
+interface/icon/sizes-preview.png

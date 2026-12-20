@@ -1,0 +1,76 @@
+/* -----------------------------------------------------------------------------------------------------
+   MOTION ON THE PC PAGE (2026-12-19; 42-motion.js). Last in the build so it can refine what came before.
+   Functional and short (0.15–0.38 s), nothing loops at rest, and with reduced motion none of it moves
+   (08-motion.css removes every animation and transition; the script's own glides check it too).
+   ----------------------------------------------------------------------------------------------------- */
+:root{--spring:cubic-bezier(.34,1.36,.64,1)}        /* a slight overshoot, then settle: sheets, popovers, toasts */
+
+/* 1. one indicator sweeps between the session tabs, and behind the Settings sidebar's selection */
+.ttabs.swept{position:relative}
+.ttabs.swept .ttab.on:not(.limit){box-shadow:none}
+.tind{position:absolute; left:0; bottom:0; width:100px; height:2px; background:var(--accent); transform-origin:0 0; pointer-events:none; opacity:0}
+.tind.show{opacity:1}
+.setnav.swept{position:relative}
+.setnav.swept button{position:relative; z-index:1}
+.setnav.swept button.on{background:transparent}
+.setnav.swept button.on:hover{background:transparent}
+.navind{position:absolute; left:0; top:0; border-radius:8px; background:var(--fill); pointer-events:none; opacity:0; z-index:0}
+.navind.show{opacity:1}
+
+/* 2. a count that goes up springs in once */
+@keyframes bpop{0%{transform:scale(.45)} 100%{transform:scale(1)}}
+.bpop{animation:bpop .34s var(--spring)}
+
+/* 3. folds glide (the script animates the height; this only keeps what is being cut tidy) */
+.gliding{contain:paint}
+
+/* 5. the pairing code: six boxes that come in one after another */
+#phoneSet .phdigits,.wzcode .phdigits{letter-spacing:0}
+.phdigits .dgs{display:inline-block; white-space:nowrap}
+.phdigits .dg{display:inline-block; min-width:1.15em; margin:0 .04em; padding:.04em .08em; border-radius:10px; background:var(--fill-2); text-align:center; font-variant-numeric:tabular-nums}
+@keyframes dgin{from{opacity:0; transform:translateY(8px) scale(.9)} to{opacity:1; transform:none}}
+.phdigits.enter .dg{animation:dgin .28s var(--spring) both}
+.phdigits.enter .dgs:first-child .dg:nth-child(2){animation-delay:60ms}
+.phdigits.enter .dgs:first-child .dg:nth-child(3){animation-delay:120ms}
+.phdigits.enter .dgs:last-child .dg:nth-child(1){animation-delay:180ms}
+.phdigits.enter .dgs:last-child .dg:nth-child(2){animation-delay:240ms}
+.phdigits.enter .dgs:last-child .dg:nth-child(3){animation-delay:300ms}
+.paircopy{margin-right:var(--s3)}
+
+/* 6. sheets and popovers open with a slight spring */
+.drawer.open{transition:opacity .2s ease-out, transform .38s var(--spring), visibility 0s}
+.toast{transform:translate(-50%,-8px) scale(.96); transition:opacity var(--dur-fast) ease-out, transform var(--dur-fast) ease-out}
+.toast.show{transform:translate(-50%,0); transition:opacity var(--dur-fast) ease-out, transform .36s var(--spring)}
+@keyframes sheetup{from{opacity:0; transform:translateY(12px) scale(.97)} to{opacity:1; transform:none}}
+@media (min-width:900px){
+  .app.pcopen .desk #machineCard{animation:sheetup .34s var(--spring) both; transform-origin:100% 100%}
+}
+.wiz.enter .wzframe{animation:entrance .45s var(--spring) both}
+.wiz.moving .wzstep.on{animation:wzstep .34s var(--spring) both}
+.wiz.moving.back .wzstep.on{animation-name:wzstepback}
+@keyframes panelin{from{opacity:0; transform:translateY(8px) scale(.98)} to{opacity:1; transform:none}}
+.wzpanel.reveal{animation:panelin .34s var(--spring) both}
+
+/* 7. floating labels: the label sits in the field and floats up on focus or once there is a value */
+.fl{position:relative; display:block; min-width:0}
+.wzrow > .fl,.addrow > .fl{flex:1 1 auto}
+.fl > input.fli,.wiz .fl > input.fli{display:block; width:100%; min-height:48px; margin:0; padding:20px 12px 6px; font:400 var(--t-body)/20px var(--font); color:var(--label);
+  background:var(--fill-2); border:0; border-radius:var(--r-sm); outline:none}
+.wiz .fl > input.fli{min-height:52px; padding:24px 12px 6px; font-size:var(--t-callout); line-height:22px}
+.wiz .fl > input.fli[type=password]{font-family:var(--mono)}
+.fl > input.fli:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+.fl > input.fli:not(:focus)::placeholder{color:transparent}
+.fl > label.flab,.set .fl > label.flab,.wzsteps .fl > label.flab{position:absolute; left:12px; top:14px; display:block; min-height:0; max-width:calc(100% - 24px); margin:0; padding:0;
+  font:400 var(--t-body)/20px var(--font); color:var(--placeholder); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  pointer-events:none; transform-origin:0 0; transition:transform .18s var(--ease), color .18s ease-out}
+.wiz .fl > label.flab{top:15px; font-size:var(--t-callout); line-height:22px}
+.fl > input.fli:focus ~ label.flab,.fl > input.fli:not(:placeholder-shown) ~ label.flab{transform:translateY(-9px) scale(.75)}
+.wiz .fl > input.fli:focus ~ label.flab,.wiz .fl > input.fli:not(:placeholder-shown) ~ label.flab{transform:translateY(-10px) scale(.75)}
+.fl > input.fli:focus ~ label.flab,.fl > input.fli:not(:placeholder-shown) ~ label.flab{color:var(--label)}     /* floated: a label, in full colour (4.5:1 on every field) */
+
+/* 8. first appearance only: a short stagger (played by the script, 42-motion.js stagger()) */
+
+@media (prefers-reduced-motion: reduce){
+  .tind,.navind,.fl > label.flab{transition:none !important}
+  .bpop,.phdigits.enter .dg{animation:none !important}
+}

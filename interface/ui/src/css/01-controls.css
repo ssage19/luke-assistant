@@ -1,0 +1,95 @@
+/* -----------------------------------------------------------------------------------------------------
+   CONTROLS — system buttons, segmented control, switch, fields. One filled (prominent) button per view;
+   everything else plain or tinted. Desktop targets 28 px (min 20); the narrow layout raises them to 44.
+   ----------------------------------------------------------------------------------------------------- */
+
+/* toolbar buttons: plain, icon with its word beside it (the word hides only where space forces it) */
+.tbtn{position:relative; display:inline-flex; align-items:center; justify-content:center; gap:6px; height:32px; min-width:32px; padding:0 10px;
+  border-radius:8px; color:var(--label); font:500 13px/1 var(--font); white-space:nowrap; user-select:none; cursor:pointer;
+  transition:background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out}
+.tbtn:hover{background:var(--fill-2)}
+.tbtn:active{background:var(--fill)}
+.tbtn svg.i{color:var(--accent)}
+.tbtn.active svg.i,.tbtn.on svg.i{color:var(--accent)}
+.tbtn.stop{display:none; color:var(--red-text)} .tbtn.stop svg.i{color:var(--red); fill:var(--red); stroke:var(--red)}
+.tbtn.stop.show{display:inline-flex; background:var(--red-tint)}
+.tbtn.stop:hover{background:var(--red-tint)}
+.iconbtn{position:relative}
+.badge{position:absolute; top:1px; left:20px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--red-fill); color:#fff;
+  font:600 11px/16px var(--font); text-align:center; display:none}
+.badge.show{display:block}
+.iconbtn.has svg.i{color:var(--orange)}
+
+/* an icon that changes (microphone ↔ listening, voice on ↔ off) cross-fades with a little blur, never a hard swap */
+.ic{position:relative; display:inline-grid; width:18px; height:18px; flex:none}
+.ic > svg{grid-area:1/1; transition:opacity .18s ease-out, filter .18s ease-out, transform .18s ease-out}
+.ic > .b{opacity:0; filter:blur(3px); transform:scale(.8)}
+.on > .ic > .a,.active > .ic > .a,.hold > .ic > .a{opacity:0; filter:blur(3px); transform:scale(.8)}
+.on > .ic > .b,.active > .ic > .b,.hold > .ic > .b{opacity:1; filter:none; transform:none}
+#voiceBtn > .ic > .a{opacity:0; filter:blur(3px); transform:scale(.8)} #voiceBtn > .ic > .b{opacity:1; filter:none; transform:none}
+#voiceBtn.active > .ic > .a{opacity:1; filter:none; transform:none} #voiceBtn.active > .ic > .b{opacity:0; filter:blur(3px); transform:scale(.8)}
+#voiceBtn:not(.active) svg.i{color:var(--label-2)}
+
+/* the segmented control (FAST / DEEP / CLAUDE; hidden while Luke is Claude only) */
+.seg{display:none; padding:2px; gap:2px; border-radius:9px; background:var(--segment-track); margin-right:var(--s2)}
+.seg.show{display:inline-flex}
+.seg div{display:flex; align-items:center; min-height:28px; padding:0 12px; border-radius:7px; font:500 13px/1 var(--font); color:var(--label); cursor:pointer}
+.seg div.on{background:var(--segment-selected); box-shadow:0 1px 2px rgba(0,0,0,.12), 0 3px 8px rgba(0,0,0,.06)}
+.seg div.cloud.on{color:var(--purple-text)}
+.seg.loading div.on{opacity:.7}
+
+/* buttons inside the content */
+.askbtn,.pbtn,.reset,.prev,.chip,.ibbtn,.ibopt{display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:28px; padding:4px 12px;
+  border-radius:8px; border:0; background:var(--fill-2); color:var(--accent-text); font:500 13px/18px var(--font); cursor:pointer; user-select:none;
+  white-space:nowrap; transition:background-color var(--dur-fast) ease-out, opacity var(--dur-fast) ease-out}
+.askbtn:hover,.pbtn:hover,.reset:hover,.prev:hover,.chip:hover,.ibbtn:hover,.ibopt:hover{background:var(--fill)}
+.askbtn:active,.pbtn:active,.reset:active,.prev:active,.ibbtn:active,.ibopt:active{opacity:.7}
+/* the one prominent button: filled accent */
+.askbtn.yes,.pbtn.go{background:var(--accent-fill); color:var(--on-accent); font-weight:600}
+.askbtn.yes:hover,.pbtn.go:hover{background:var(--accent-fill); filter:brightness(1.08)}
+.askbtn.deny{color:var(--red-text)}
+.askrow.done .askbtn,.askrow.done .askbtn.yes{background:var(--fill-3); color:var(--label-2); font-weight:500; pointer-events:none; filter:none}
+.reset{display:flex; width:100%; min-height:36px; border-radius:var(--r-sm)}
+.reset.danger{color:var(--red-text)}
+.prev{min-height:24px; padding:2px 10px; font-size:12px}
+
+/* the switch: position and fill both change, and its row says what it does */
+.toggle{position:relative; flex:none; width:51px; height:31px; border-radius:var(--r-pill); background:var(--switch-off); cursor:pointer;
+  transition:background-color .25s ease-out}
+.toggle::after{content:""; position:absolute; top:2px; left:2px; width:27px; height:27px; border-radius:50%; background:#fff;
+  box-shadow:0 3px 8px rgba(0,0,0,.15), 0 1px 1px rgba(0,0,0,.16); transition:transform .25s var(--ease)}
+.toggle.on{background:var(--green)}
+.toggle.on::after{transform:translateX(20px)}
+.toggle::before{content:""; position:absolute; inset:-7px -4px}                       /* a 44 px hit region without changing the look */
+.toggle:focus-visible{outline:3px solid var(--ring); outline-offset:2px; border-radius:var(--r-pill)}
+.toggle[style*="opacity"]{opacity:.45 !important; cursor:not-allowed}
+
+/* fields */
+select,.set select,.addrow input,.advsys,.fixin,.pset select,.pset textarea,#inboxBar input{
+  font:400 var(--t-body)/20px var(--font); color:var(--label); background:var(--fill-2); border:0; border-radius:var(--r-sm); outline:none}
+.set select,.pset select{-webkit-appearance:none; appearance:none; width:100%; min-height:32px; padding:6px 32px 6px 12px; cursor:pointer; text-overflow:ellipsis;
+  background:var(--fill-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") right 10px center / 12px 12px no-repeat}
+select option{background:var(--bg-elevated); color:var(--label)}
+.addrow input,.fixin,#inboxBar input{min-height:32px; padding:6px 12px; width:100%}
+.advsys,.pset textarea{display:block; width:100%; padding:10px 12px; font:400 13px/1.5 var(--mono); resize:vertical}
+select:focus-visible,.addrow input:focus-visible,.advsys:focus-visible,.fixin:focus,.pset select:focus-visible,.pset textarea:focus-visible,#inboxBar input:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+input::placeholder,textarea::placeholder{color:var(--placeholder); opacity:1}
+input.bad{box-shadow:inset 0 0 0 1.5px var(--red)}
+.fieldnote{display:block; min-height:0; margin:4px 2px 0; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.fieldnote:empty{display:none}
+.fieldnote.bad{color:var(--red-text)} .fieldnote.ok{color:var(--green-text)}
+
+/* the slider */
+input[type=range]{-webkit-appearance:none; appearance:none; display:block; width:100%; height:28px; margin:2px 0; background:transparent; cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px; border-radius:2px; background:var(--fill)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:22px; height:22px; margin-top:-9px; border-radius:50%; background:#fff;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.04), 0 3px 8px rgba(0,0,0,.15), 0 3px 1px rgba(0,0,0,.06)}
+input[type=range]::-moz-range-track{height:4px; border-radius:2px; background:var(--fill)}
+input[type=range]::-moz-range-progress{height:4px; border-radius:2px; background:var(--accent)}
+input[type=range]::-moz-range-thumb{width:22px; height:22px; border:0; border-radius:50%; background:#fff; box-shadow:0 3px 8px rgba(0,0,0,.15)}
+input[type=range]:focus-visible{outline:3px solid var(--ring); outline-offset:2px}
+
+/* small pills (status words in lists) */
+.pill{display:inline-flex; align-items:center; gap:6px; font:500 var(--t-caption)/16px var(--font); color:var(--label-2); white-space:nowrap}
+.pillon,.pillsoon{font:500 var(--t-caption)/16px var(--font); padding:2px 8px; border-radius:var(--r-pill); background:var(--fill-2); color:var(--label-2); flex:none}
+.pillon{color:var(--green-text)}

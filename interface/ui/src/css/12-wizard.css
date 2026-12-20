@@ -1,0 +1,171 @@
+/* -----------------------------------------------------------------------------------------------------
+   FIRST-RUN SETUP (2026-12-18; docs/setup-contract.md, 37-setup-wizard.js) — a full window, one step at a time:
+   Hello, Model, Microphone, Phone, Done. Dark by default like the rest of the page; the voice line breathes on
+   Hello and Done (the one animated thing, still under reduced motion). One filled button per step: Continue.
+   The same frame opens as a sheet from Settings › Model with one provider's panel ("Download Another…").
+   Also: Settings › Model rows, and [hidden] honoured on the settings rows that are shown per provider.
+   ----------------------------------------------------------------------------------------------------- */
+.drawer [hidden],.wiz [hidden],.wiz[hidden]{display:none !important}
+
+.wiz{position:fixed; inset:0; z-index:140; display:grid; place-items:center; background:var(--bg); overflow:hidden}
+.wiz.sheet{background:var(--scrim)}
+.wzframe{position:relative; display:grid; grid-template-rows:auto minmax(0,1fr) auto; width:min(760px, 100%); height:100%; max-height:100%}
+.wiz.sheet .wzframe{width:min(680px, calc(100vw - 32px)); height:min(720px, calc(100vh - 48px)); background:var(--sheet); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); overflow:hidden}
+.wiz.enter .wzframe{animation:entrance .45s var(--ease) both}
+
+.wzhead{display:flex; align-items:center; gap:var(--s3); min-height:64px; padding:var(--s3) var(--s6)}
+.wzmark .logo{display:block; width:40px; height:30px; background:var(--label); -webkit-mask:url(/logo-mark.png) center/contain no-repeat; mask:url(/logo-mark.png) center/contain no-repeat}
+.wzname{font:600 var(--t-headline)/22px var(--font)}
+.wzdots{display:flex; gap:8px; list-style:none; margin:0 0 0 auto; padding:0}
+.wzdots li{width:8px; height:8px; border-radius:50%; background:var(--fill); transition:background-color var(--dur-fast) ease-out, transform var(--dur-fast) ease-out}
+.wzdots li.done{background:var(--accent)}
+.wzdots li[aria-current="step"]{background:var(--accent); transform:scale(1.25)}
+.wzclose{margin-left:auto; height:32px; padding:0 14px; border-radius:8px; color:var(--accent-text); font:600 var(--t-body)/1 var(--font)}
+.wzclose:hover{background:var(--fill-2)}
+
+.wzbody{overflow-y:auto; padding:var(--s4) var(--s6) var(--s6)}
+.wzstep{display:none; flex-direction:column; gap:var(--s4); max-width:620px; margin:0 auto}
+.wzstep.on{display:flex}
+.wiz.moving .wzstep.on{animation:wzstep .3s var(--ease) both}
+.wiz.moving.back .wzstep.on{animation-name:wzstepback}
+@keyframes wzstep{from{opacity:0; transform:translateX(16px)} to{opacity:1; transform:none}}
+@keyframes wzstepback{from{opacity:0; transform:translateX(-16px)} to{opacity:1; transform:none}}
+.wzh{font:700 28px/34px var(--font); letter-spacing:-.01em; color:var(--label)}
+.wzh:focus,.wzh:focus-visible{outline:none}            /* focused only so a screen reader starts there; not a control */
+.wzlead{margin:0; font:400 var(--t-callout)/22px var(--font); color:var(--label-2)}
+.wzline{display:block; width:100%; height:44px; margin-top:var(--s2)}
+
+.wzfield{display:flex; flex-direction:column; gap:6px; margin:0; padding:0; border:0; min-width:0}
+.wzfield > label,.wzfield > legend,.wzsteps label{font:600 var(--t-body)/20px var(--font); color:var(--label); padding:0}
+.wzfield legend{margin-bottom:6px}
+.wiz input[type=text],.wiz input[type=password]{font:400 var(--t-callout)/22px var(--font); color:var(--label); background:var(--fill-2); border:0; border-radius:var(--r-sm);
+  min-height:40px; padding:8px 12px; width:100%; min-width:0}
+.wiz input[type=password]{font-family:var(--mono)}
+.wiz select{min-height:40px; padding:8px 12px; width:100%; border-radius:var(--r-sm)}
+.wiz select:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+.wiz input:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+.wiz .fieldnote{margin:0}
+
+/* the greeting choice: a segmented control of real radio buttons (arrow keys move it) */
+.segc{display:flex; padding:2px; gap:2px; border-radius:9px; background:var(--segment-track)}
+.segc label{flex:1; position:relative; display:flex}
+.segc input{position:absolute; opacity:0; inset:0; margin:0; cursor:pointer}
+.segc span{flex:1; display:flex; align-items:center; justify-content:center; min-height:32px; padding:0 10px; border-radius:7px; text-align:center;
+  font:500 13px/16px var(--font); color:var(--label); cursor:pointer}
+.segc input:checked + span{background:var(--segment-selected); box-shadow:0 1px 2px rgba(0,0,0,.12), 0 3px 8px rgba(0,0,0,.06); font-weight:600}
+.segc input:focus-visible + span{outline:3px solid var(--ring); outline-offset:1px}
+.wzvoice{margin:0; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.wzvoice b{font-weight:500; padding:0 6px; border-radius:5px; background:var(--fill-2); color:var(--label)}
+.wzsaid{margin:0; font:400 var(--t-subhead)/20px var(--font); color:var(--label)}
+.wzsaid:empty{display:none}
+
+/* the three providers: cards that act as radio buttons; the chosen one has an accent edge */
+.wzcards{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--s3)}
+.wzcard{display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; padding:var(--s4); border-radius:var(--r-md);
+  background:var(--bg-cell); box-shadow:inset 0 0 0 1px var(--separator); transition:box-shadow var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out}
+.wiz.sheet .wzcard{background:var(--sheet-cell)}
+.wzcard:hover{background:var(--fill-3)}
+.wzcard[aria-checked="true"]{box-shadow:inset 0 0 0 2px var(--accent); background:var(--accent-tint)}
+.wzct{font:600 var(--t-headline)/22px var(--font); color:var(--label); display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+.wzrec{font:600 var(--t-caption)/16px var(--font); font-style:normal; color:var(--accent-text); padding:1px 8px; border-radius:var(--r-pill); background:var(--accent-tint)}
+.wzcd{font:400 var(--t-subhead)/20px var(--font); color:var(--label-2)}
+.wzcost{font:500 var(--t-footnote)/18px var(--font); color:var(--label)}
+.wzcost::before{content:""; display:inline-block; width:6px; height:6px; margin:0 6px 2px 0; border-radius:50%; background:var(--orange); vertical-align:middle}
+.wzcard[data-choice="claude_code"] .wzcost::before,.wzcard[data-choice="local"] .wzcost::before,.wzcard[data-choice="localserver"] .wzcost::before{background:var(--green)}
+
+/* the groups: Recommended (one large card), Other AI services, On this PC (smaller cards) */
+.wzgroups{display:flex; flex-direction:column; gap:var(--s4)}
+.wzgroup{display:flex; flex-direction:column; gap:var(--s2)}
+.wzgh{margin:0; font:600 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.wzgroup .wzcards{grid-template-columns:repeat(auto-fill, minmax(176px, 1fr))}
+.wzgroup.rec .wzcards{grid-template-columns:minmax(0,1fr)}
+.wzgroup:not(.rec) .wzcard{padding:var(--s3)}
+.wzgroup:not(.rec) .wzct{font-size:var(--t-body); line-height:20px}
+.wznote{margin:0; padding:10px var(--s3); border-radius:var(--r-sm); background:var(--accent-tint); font:400 var(--t-footnote)/18px var(--font); color:var(--label)}
+.wzsugg{display:flex; flex-wrap:wrap; gap:6px}
+.wzsugg:empty{display:none}
+.wzsugg .askbtn{min-height:28px; font:400 12px/16px var(--mono); color:var(--label)}
+.wzpanel{display:flex; flex-direction:column; gap:var(--s3); padding:var(--s4); border-radius:var(--r-md); background:var(--bg-2)}
+.wiz.sheet .wzpanel{background:var(--sheet-cell)}
+.wzpanel.reveal{animation:wipe .25s var(--ease) both}
+.wzstate{margin:0; font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.wzstate:empty{display:none}
+.wzstate .ok{color:var(--green-text); font-weight:600}
+.wzstate .warn{color:var(--orange-text); font-weight:600}
+.wzrow{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2)}
+.wzrow input{flex:1 1 220px}
+.wzrow .foot{margin-left:var(--s1)}
+.wzsteps{margin:0; padding-left:20px; display:flex; flex-direction:column; gap:var(--s3); font:400 var(--t-body)/20px var(--font)}
+.wzsteps li > .askbtn{margin-left:var(--s2)}
+.wzsteps li > label{display:block; margin-bottom:6px}
+.wiz .askbtn{min-height:32px}
+
+.wzmodels{display:flex; flex-direction:column; border-radius:var(--r-sm); overflow:hidden; background:var(--bg-cell)}
+.wiz.sheet .wzmodels{background:var(--bg-2)}
+.wzmodels:empty{display:none}
+.wzm{position:relative; display:grid; grid-template-columns:20px minmax(0,1fr) auto; align-items:center; gap:var(--s3); padding:10px var(--s3); text-align:left; width:100%}
+.wzm + .wzm::before{content:""; position:absolute; top:0; left:44px; right:0; height:.5px; background:var(--separator)}
+.wzm:hover{background:var(--fill-3)}
+.wzm .rd{width:18px; height:18px; border-radius:50%; box-shadow:inset 0 0 0 1.5px var(--label-2)}
+.wzm[aria-checked="true"] .rd{box-shadow:inset 0 0 0 5px var(--accent)}
+.wzm b{display:block; font:600 var(--t-body)/20px var(--font); color:var(--label); overflow-wrap:anywhere}
+.wzm small{display:block; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.wzm .fit{font:500 var(--t-caption)/16px var(--font); white-space:nowrap; color:var(--green-text)}
+.wzm .fit.big{color:var(--orange-text)}
+.wzm .fit.have{color:var(--label-2)}
+.wzmore{border-radius:var(--r-sm)}
+.wzmore summary{cursor:pointer; min-height:32px; display:flex; align-items:center; font:500 var(--t-body)/20px var(--font); color:var(--accent-text)}
+.wzmore[open] summary{margin-bottom:var(--s2)}
+.wzmore > *:not(summary){margin-bottom:var(--s2)}
+.wzmore a{color:var(--accent-text)}
+
+/* progress: a thin bar; while the size is unknown a short piece travels along it (still under reduced motion) */
+.wzprog{display:flex; flex-direction:column; gap:4px}
+.wzprog .bar{position:relative; height:6px; border-radius:3px; background:var(--fill); overflow:hidden}
+.wzprog .bar i{position:absolute; inset:0 auto 0 0; width:0; border-radius:3px; background:var(--accent); transition:width .3s linear}
+.wzprog.unknown .bar i{width:30%; animation:wzslide 1.2s ease-in-out infinite}
+.wzprog.failed .bar i{background:var(--red)}
+.wzprog.done .bar i{background:var(--green); width:100%}
+@keyframes wzslide{0%{transform:translateX(-100%)} 100%{transform:translateX(340%)}}
+
+/* the microphone check */
+.wzmeter{position:relative; height:10px; border-radius:5px; background:var(--fill); overflow:hidden}
+.wzmeter i{position:absolute; inset:0 auto 0 0; width:100%; transform-origin:left; transform:scaleX(0); background:var(--listen); transition:transform 80ms linear}
+.wzphrase{margin:0; font:500 var(--t-headline)/22px var(--font); color:var(--label)}
+.wzphrase q{quotes:"“" "”"}
+
+/* pairing */
+.wzcode{display:flex; flex-direction:column; gap:4px}
+.wzcode .phdigits{font:600 40px/48px var(--mono); letter-spacing:.12em; color:var(--label)}
+
+.wzsum{margin:0; font:400 var(--t-callout)/24px var(--font); color:var(--label)}
+
+.wzfoot{display:flex; align-items:center; gap:var(--s2); padding:var(--s3) var(--s6) var(--s5); border-top:.5px solid var(--separator-soft)}
+.wzgap{flex:1}
+.wzbtn{min-height:36px; min-width:44px; padding:0 18px; border-radius:var(--r-sm); font:500 var(--t-body)/20px var(--font); color:var(--accent-text)}
+.wzbtn:hover{background:var(--fill-2)}
+.wzbtn.go{background:var(--accent-fill); color:var(--on-accent); font-weight:600; min-width:120px}
+.wzbtn.go:hover{background:var(--accent-fill); filter:brightness(1.08)}
+.wzbtn:disabled{opacity:.45; cursor:default}
+
+@media (max-width: 700px){
+  .wzhead,.wzbody,.wzfoot{padding-left:var(--s4); padding-right:var(--s4)}
+  .wzcards{grid-template-columns:minmax(0,1fr)}
+  .wzh{font-size:24px; line-height:30px}
+  .wzbtn{min-height:44px}
+  .wiz.sheet .wzframe{width:100%; height:100%; border-radius:0}
+}
+
+/* Settings › Model */
+.provstat{gap:var(--s2)}
+.provline{display:flex; align-items:center; gap:var(--s2); font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.provdot{width:8px; height:8px; flex:none; border-radius:50%; background:var(--label-3)}
+.provdot.ok{background:var(--green)} .provdot.warn{background:var(--orange)} .provdot.bad{background:var(--red)}
+.provbtns{display:flex; flex-wrap:wrap; gap:var(--s2)}
+.provbtns:empty{display:none}
+.provbtns .danger{color:var(--red-text)}
+
+@media (prefers-reduced-motion: reduce){
+  .wzprog.unknown .bar i{animation:none !important; width:100%; opacity:.5}
+}
+#secModel .list + .list{margin-top:var(--s3)}

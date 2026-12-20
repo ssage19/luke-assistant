@@ -1,0 +1,9 @@
+/* ---------- Settings > Updates and the "Updated to …" line (2026-12-19; 42-updates.js) ---------- */
+.updbtns{display:flex; flex-wrap:wrap; gap:var(--s2); margin-top:var(--s2)}
+.updbtns:empty{display:none}
+.updbtns .prev.primary{background:var(--accent); color:#fff}
+.updnotes{margin-top:var(--s2); padding:var(--s2) var(--s3); border-radius:var(--r-sm, 10px); background:var(--fill-2);
+  color:var(--label); font:400 var(--t-footnote)/18px var(--font); white-space:pre-wrap; max-height:240px; overflow:auto}
+.updnotes b{display:block; margin-bottom:4px}
+.qline.updline::before{background:var(--accent)}
+#log > .updnotes{margin:0 0 var(--s2) 14px}

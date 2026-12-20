@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark light" />
+<title>LUKE</title>
+<script>/* Appearance before the first paint: dark unless Settings says otherwise (luke.settings.appearance). */
+try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||'dark'; if(A!=='system') document.documentElement.setAttribute('data-theme', A==='light'?'light':'dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
+<link rel="icon" href="/luke.ico">
+<link rel="stylesheet" href="/vendor/xterm-6.0.0.css" />
+<style>
+@@CSS@@
+</style>
+</head>
+<body>
+<!-- Icons: Lucide (lucide.dev, ISC licence), inline. Each icon-only control carries an aria-label. -->
+<div class="app" id="app" data-view="luke">
+  <header class="top">
+    <div class="toprow">
+      <h1 class="mark" id="subtitle" aria-label="LUKE: Local Unified Knowledge Executive" title="Local Unified Knowledge Executive"><span class="logo" role="img" aria-label="LUKE"></span></h1>
+      <!-- his voice line fills the middle of the row: a calm line at rest, a pulse while he thinks, your level while he listens, his voice while he speaks -->
+      <div class="voice">
+        <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statetext" data-raw="CONNECTING">Connecting</span><span class="focustag" id="focusTag" hidden></span></div>
+        <canvas id="viz" aria-hidden="true"></canvas>
+      </div>
+      <span class="tele" id="tele"></span>
+      <div class="toggles">
+        <div class="seg" id="modeSeg" role="group" aria-label="Mode"><div data-mode="fast">Fast</div><div data-mode="deep">Deep</div><div data-mode="claude" class="cloud">Claude</div></div>
+        <button type="button" class="tbtn stop" id="stopBtn" title="Stop (Esc)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="5" y="5" rx="2"/></svg><span class="lbl">Stop</span></button>
+        <button type="button" class="tbtn away" id="stAway" hidden aria-pressed="true" title="Away mode is on: risky commands wait for your answer in every session. Click to turn it off.">Away</button>
+        <button type="button" class="tbtn" id="voiceBtn" title="Spoken replies on or off"><span class="ic" aria-hidden="true"><svg class="i a" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><svg class="i b" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg></span><span class="lbl" id="voiceLbl">Voice</span></button>
+        <button type="button" class="tbtn" id="clearBtn" title="Clear the conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg><span class="lbl">Clear</span></button>
+        <button type="button" class="tbtn iconbtn" id="bellBtn" title="Alerts" aria-label="Alerts"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span class="lbl">Alerts</span><span class="badge" id="bellBadge"></span></button>
+        <button type="button" class="tbtn iconbtn" id="gearBtn" title="Settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="lbl">Settings</span></button>
+      </div>
+    </div>
+  </header>
+
+  <section class="conv" aria-label="Conversation">
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+    <button type="button" class="scrollbtn" id="scrollBtn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>Latest</button>
+    <div class="composer">
+      <div class="cards" id="cards" role="region" aria-label="Waiting on you" hidden></div>
+      <div class="chips" id="chips"></div>
+      <div class="heard" id="heard"></div>
+      <div class="inputrow">
+        <button type="button" class="tbtn mic" id="micBtn" title="Hands-free listening" aria-label="Microphone"><span class="ic" aria-hidden="true"><svg class="i a" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg><svg class="i b" viewBox="0 0 24 24"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg></span><span class="lbl" id="micLbl">Mic</span></button>
+        <div class="field">
+          <textarea id="in" rows="1" placeholder="Write to Luke" aria-label="Write to Luke"></textarea>
+          <button type="button" class="send" id="send" title="Send (Enter)" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+        </div>
+      </div>
+      <div class="hint" id="statusLine" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="term" id="termPane" aria-label="Sessions">
+    <div class="tsplit" id="termSplit" title="Drag to widen · double-click to reset"></div>
+    <div class="thead">
+      <div class="ttabs" id="termTabs" role="tablist" aria-label="Open sessions"></div>
+      <div class="tctl"><button type="button" class="tbtn" id="termPop" title="Pop this session out into its own window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg><span class="lbl">Pop Out</span></button><button type="button" class="tbtn iconbtn" id="termFold" title="Collapse the session pane" aria-label="Collapse the session pane"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></svg></button></div>
+    </div>
+    <div class="trail" id="termRailWrap"><button type="button" class="tunfold" id="termUnfold" title="Show the session pane" aria-label="Show the session pane"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/></svg></button><div id="termRail" style="display:contents"></div></div>
+    <div class="tempty" id="termEmpty">No sessions are open. Open one from a project in Projects, or say “Luke, open Heron Yard”.</div>
+    <div class="tsince" id="termSince" hidden></div>
+    <div class="tcards" id="termCards" hidden></div>
+    <div class="tbody" id="termBody"></div>
+    <div class="tfoot" id="termFoot"></div>
+  </section>
+
+  <aside class="desk" aria-label="Inspector">
+    <button type="button" class="deskrail" id="deskOpen" title="Show the side panel" aria-label="Show the side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m11 9-3 3 3 3"/></svg><b class="deskneed" id="deskNeed" hidden></b></button>
+    <div class="card work">
+      <div class="mhead"><h2 class="ttl">Work in progress</h2><span class="pill" id="sessCount">—</span><button type="button" class="deskfoldbtn" id="deskFold" aria-expanded="true" aria-controls="sessList" title="Hide the side panel" aria-label="Hide the side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></svg></button></div>
+      <div class="sess" id="sessList"></div>
+    </div>
+
+    <div class="card machine" id="machineCard">
+      <div class="mhead"><h2 class="ttl">This PC</h2><span class="pill nominal" id="statePill">Normal</span><button type="button" class="more" id="machineMore" title="Show the chart and the smaller readings">Details</button></div>
+      <div class="metric"><span class="lab">CPU</span><div class="track"><div class="fill" id="f-cpu"></div></div><span class="val" id="v-cpu">—</span></div>
+      <div class="metric"><span class="lab">Memory</span><div class="track"><div class="fill" id="f-ram"></div></div><span class="val" id="v-ram">—</span></div>
+      <div class="metric"><span class="lab">GPU</span><div class="track"><div class="fill" id="f-gpu"></div></div><span class="val" id="v-gpu">—</span></div>
+      <div class="metric"><span class="lab">VRAM</span><div class="track"><div class="fill" id="f-vram"></div></div><span class="val" id="v-vram">—</span></div>
+      <div class="metric"><span class="lab">GPU temp</span><div class="track"><div class="fill" id="f-temp"></div></div><span class="val" id="v-temp">—</span></div>
+      <div class="reasons" id="reasons"></div>
+      <div class="extra">
+        <div class="gpuname" id="gpuName">GPU —</div>
+        <canvas class="spark" id="spark" aria-label="Load over the last two minutes" role="img"></canvas>
+        <div class="sparklegend"><span><i></i>GPU</span><span><i></i>CPU</span><span><i></i>Memory</span><span style="margin-left:auto">Last 2 min</span></div>
+        <div class="subgrid">
+          <div><span>Swap</span><b id="v-swap">—</b></div><div><span>Processes</span><b id="v-procs">—</b></div>
+          <div><span>C: free</span><b id="v-cfree">—</b></div><div><span>D: free</span><b id="v-dfree">—</b></div>
+          <div><span>Uptime</span><b id="v-up">—</b></div><div><span>Model</span><b id="v-model">—</b></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <button type="button" class="pcbar" id="pcBar" aria-expanded="false" aria-controls="machineCard" title="This PC: click for details"><span class="pi" title="CPU"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg><span class="sr">CPU </span><b id="pb-cpu">—</b></span><span class="pi" title="Memory"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19v-3M10 19v-3M14 19v-3M18 19v-3M8 11V9M16 11V9M12 11V9M2 15h20"/><path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.84V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.84Z"/></svg><span class="sr">Memory </span><b id="pb-ram">—</b></span><span class="pi" title="GPU"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21V3M2 5h18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2.26M7 17v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3"/><circle cx="16" cy="11" r="2"/><circle cx="8" cy="11" r="2"/></svg><span class="sr">GPU </span><b id="pb-gpu">—</b></span><span class="pi" title="Graphics memory"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg><span class="sr">Graphics memory </span><b id="pb-vram">—</b></span><span class="pi" title="GPU temperature"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg><span class="sr">GPU temperature </span><b id="pb-temp">—</b></span><span class="pstate"><i class="pdot" id="pb-dot"></i><span id="pb-state">Normal</span></span></button>
+
+  <nav class="tabbar" id="tabBar" aria-label="Views">
+    <button type="button" class="tab" data-view="luke" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>Luke</span></button>
+    <button type="button" class="tab" data-view="projects"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Projects</span><b class="tabbadge" id="tabNeed" hidden></b></button>
+    <button type="button" class="tab" data-view="sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg><span>Sessions</span></button>
+    <button type="button" class="tab" data-view="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
+  </nav>
+</div>
+
+<div class="standby" id="asleep"><div><svg class="i big" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><h3>Luke is asleep</h3><div class="sleephint" id="sleepHint">He wakes by voice, or with the button below.</div><button type="button" class="askbtn yes" id="wakeBtn">Wake Him</button></div></div>
+<div class="standby" id="standby"><div><h3>Luke is open in another window</h3><div class="sleephint">Only one window answers at a time.</div><button type="button" class="askbtn yes" id="standbyBtn">Use Him Here</button></div></div>
+<div class="tune" id="tune" role="dialog" aria-modal="true" aria-label="Tune to my voice"><div class="tunebox">
+  <div class="tunehead"><span class="tunetitle">Tune to my voice</span><span class="tunestep" id="tuneStep"></span><button type="button" class="tunex" id="tuneX" title="Stop" aria-label="Stop the voice check"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  <div class="tuneprog"><i id="tuneProg"></i></div>
+  <div class="tunehint" id="tuneHint"></div>
+  <div class="tuneline" id="tuneLine"></div>
+  <div class="tunemeter" id="tuneMeter"><i id="tuneLevel"></i><b id="tuneMark"></b></div>
+  <div class="tunelist" id="tuneList"></div>
+  <div class="tunerow" id="tuneRow"></div>
+  <div class="tunenote" id="tuneNote"></div>
+</div></div>
+<!-- First-run setup (37-setup-wizard.js, docs/setup-contract.md): shown while /setup/state says done:false. Also opened as
+     a sheet from Settings > Model (one provider's panel only: "Download Another…", "Add Key", "Sign In"). -->
+<div class="wiz" id="wizard" role="dialog" aria-modal="true" aria-labelledby="wzTitle" hidden>
+  <div class="wzframe">
+    <header class="wzhead">
+      <span class="wzmark" aria-hidden="true"><span class="logo"></span></span>
+      <span class="wzname" id="wzTitle">Set up Luke</span>
+      <ol class="wzdots" id="wzDots" aria-label="Setup progress"></ol>
+      <button type="button" class="wzclose" id="wzClose" hidden>Close</button>
+    </header>
+    <main class="wzbody" id="wzBody">
+
+      <section class="wzstep" data-step="hello" aria-labelledby="wzHelloH">
+        <canvas class="wzline" id="wzLine" aria-hidden="true"></canvas>
+        <h2 class="wzh" id="wzHelloH" tabindex="-1">Hello, I’m Luke.</h2>
+        <p class="wzlead">I keep an eye on your Claude Code sessions, pass on what you tell me, and let you know when something needs you. A few quick choices and we’re ready.</p>
+        <div class="wzfield">
+          <label for="wz-name">What should I call you?</label>
+          <input id="wz-name" type="text" maxlength="38" autocomplete="given-name" spellcheck="false" placeholder="Your name" aria-describedby="wz-nameNote">
+          <small class="fieldnote" id="wz-nameNote">Optional. Saved in your profile on this PC.</small>
+        </div>
+        <fieldset class="wzfield wzseg">
+          <legend>When you open me</legend>
+          <div class="segc" role="radiogroup" aria-label="When you open me">
+            <label><input type="radio" name="wz-greet" value="rundown" checked><span>Hello and a rundown</span></label>
+            <label><input type="radio" name="wz-greet" value="hello"><span>Just a hello</span></label>
+            <label><input type="radio" name="wz-greet" value="none"><span>Nothing</span></label>
+          </div>
+          <small class="foot" id="wz-greetFoot">A hello with a quick rundown of your projects.</small>
+        </fieldset>
+        <p class="wzvoice" id="wzVoiceHint">You can also say it: hold <b>Right Ctrl</b> and say “call me Robin”.</p>
+        <p class="wzsaid" id="wzSaid" aria-live="polite"></p>
+      </section>
+
+      <section class="wzstep" data-step="model" aria-labelledby="wzModelH">
+        <h2 class="wzh" id="wzModelH" tabindex="-1">Who should answer you?</h2>
+        <p class="wzlead" id="wzModelLead">Pick one. You can change it any time in Settings › Model.</p>
+        <!-- the choices, in groups (built by 37-setup-wizard.js from /setup/state: only what the server offers) -->
+        <div class="wzgroups" id="wzGroups"></div>
+        <p class="wznote" id="wzBrainNote">Another model takes over Luke’s own understanding and replies; the sessions he looks after are still Claude Code sessions.</p>
+
+        <div class="wzpanel" data-panel="claude_code" hidden>
+          <p class="wzstate" id="wzClaudeState" aria-live="polite"></p>
+          <div class="wzrow"><button type="button" class="askbtn" id="wzClaudeInstall" hidden>Install Claude Code</button><button type="button" class="askbtn" id="wzClaudeLogin" hidden>Sign In</button></div>
+          <div class="wzprog" id="wzClaudeProg" hidden><div class="bar" role="progressbar" aria-label="Installing Claude Code"><i></i></div><small class="foot"></small></div>
+          <small class="fieldnote" id="wzClaudeNote"></small>
+        </div>
+
+        <!-- one panel for every key or sign-in service (Anthropic key, ChatGPT, Gemini, OpenRouter, Ollama / LM Studio) -->
+        <div class="wzpanel" data-panel="svc" hidden>
+          <p class="wzstate" id="wzSvcState" aria-live="polite"></p>
+          <div class="segc" role="radiogroup" aria-label="How to connect" id="wzSvcWays" hidden></div>
+          <div id="wzSvcSign" hidden>
+            <div class="wzrow"><button type="button" class="askbtn" id="wzSvcInstall" hidden>Install</button><button type="button" class="askbtn" id="wzSvcLogin">Sign In</button></div>
+            <div class="wzprog" id="wzSvcProg" hidden><div class="bar" role="progressbar" aria-label="Installing"><i></i></div><small class="foot"></small></div>
+          </div>
+          <div class="wzfield" id="wzSvcUrlF" hidden><label for="wz-url">Server address</label><input id="wz-url" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434/v1" aria-describedby="wz-urlNote"><small class="fieldnote" id="wz-urlNote"></small></div>
+          <ol class="wzsteps" id="wzSvcKey" hidden>
+            <li><span id="wzKeyWhere">Make a key.</span> <button type="button" class="askbtn" id="wzKeyOpen">Open the Key Page</button></li>
+            <li><label for="wz-key">Paste it here</label>
+              <div class="wzrow"><input id="wz-key" type="password" autocomplete="off" spellcheck="false" placeholder="Your key" aria-describedby="wz-keyNote"></div>
+              <small class="fieldnote" id="wz-keyNote">Stored in this PC’s credential store; Luke never shows it again.</small></li>
+          </ol>
+          <div class="wzrow"><button type="button" class="askbtn" id="wzSvcSave">Check &amp; Save</button></div>
+          <div class="wzfield" id="wzSvcModelF" hidden><label for="wz-svcmodel">Model</label><select id="wz-svcmodel"></select><small class="foot" id="wz-svcmodelFoot"></small></div>
+          <small class="fieldnote" id="wzSvcNote" aria-live="polite"></small>
+        </div>
+
+        <div class="wzpanel" data-panel="local" hidden>
+          <p class="wzstate" id="wzHw"></p>
+          <div class="wzmodels" role="radiogroup" aria-label="Models that suit this PC" id="wzModels"></div>
+          <details class="wzmore" id="wzAnyHf"><summary>Any Hugging Face model</summary>
+            <div class="wzfield"><label for="wz-repo">Repository</label><input id="wz-repo" type="text" spellcheck="false" placeholder="owner/model-GGUF" aria-describedby="wz-repoNote"><small class="fieldnote" id="wz-repoNote"></small></div>
+            <div class="wzfield"><label for="wz-file">File</label><input id="wz-file" type="text" spellcheck="false" placeholder="model-Q4_K_M.gguf" aria-describedby="wz-fileNote"><small class="fieldnote" id="wz-fileNote"></small></div>
+          </details>
+          <details class="wzmore" id="wzFolder"><summary>Use models from a folder</summary>
+            <div class="wzfield"><label for="wz-path">Folder on this PC</label>
+              <div class="wzrow"><input id="wz-path" type="text" spellcheck="false" list="wz-paths" placeholder="D:\Models" aria-describedby="wz-pathNote"><button type="button" class="askbtn" id="wzScan">Scan</button></div>
+              <datalist id="wz-paths"></datalist>
+              <div class="wzsugg" id="wzSugg" aria-label="Common model folders"></div>
+              <small class="fieldnote" id="wz-pathNote">Used where it is; nothing is copied.</small></div>
+            <div class="wzmodels" role="radiogroup" aria-label="Models found in that folder" id="wzFound"></div>
+          </details>
+          <details class="wzmore" id="wzHfTok"><summary>Hugging Face sign-in (for gated models)</summary>
+            <p class="foot">Make a read token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">huggingface.co/settings/tokens</a>, then paste it here.</p>
+            <div class="wzrow"><input id="wz-hf" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" aria-label="Hugging Face token" aria-describedby="wz-hfNote"><button type="button" class="askbtn" id="wzHfSave">Check &amp; Save</button></div>
+            <small class="fieldnote" id="wz-hfNote"></small>
+          </details>
+          <div class="wzrow"><button type="button" class="askbtn" id="wzDownload">Download</button><small class="foot" id="wzDlCost"></small></div>
+          <div class="wzprog" id="wzSrvProg" hidden><div class="bar" role="progressbar" aria-label="Downloading the model server"><i></i></div><small class="foot"></small></div>
+          <div class="wzprog" id="wzDlProg" hidden><div class="bar" role="progressbar" aria-label="Downloading the model"><i></i></div><small class="foot"></small></div>
+          <small class="fieldnote" id="wzDlNote" aria-live="polite"></small>
+        </div>
+        <small class="fieldnote" id="wzModelNote" aria-live="polite"></small>
+      </section>
+
+      <section class="wzstep" data-step="mic" aria-labelledby="wzMicH">
+        <h2 class="wzh" id="wzMicH" tabindex="-1">Can I hear you?</h2>
+        <p class="wzlead">A short check of your microphone. Nothing leaves this PC. For a closer fit, “Tune to my voice” is in Settings › Listening.</p>
+        <div class="wzrow"><button type="button" class="askbtn" id="wzMicStart">Start the Check</button><button type="button" class="askbtn" id="wzMicSay" hidden>Say the Test Phrase</button></div>
+        <div class="wzmeter" id="wzMeter" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i id="wzLevel"></i></div>
+        <p class="wzphrase" id="wzPhrase" hidden>Say: <q>Luke, what’s on my plate today?</q></p>
+        <p class="wzstate" id="wzMicState" aria-live="polite"></p>
+      </section>
+
+      <section class="wzstep" data-step="phone" aria-labelledby="wzPhoneH">
+        <h2 class="wzh" id="wzPhoneH" tabindex="-1">Luke on your phone</h2>
+        <p class="wzlead">Answer your sessions and talk to Luke from your phone. It needs Tailscale, a free private network, on this PC and on the phone.</p>
+        <div class="wzrow"><button type="button" class="askbtn" id="wzPair">Pair a Phone</button></div>
+        <div class="wzcode" id="wzCode" hidden></div>
+        <p class="wzstate" id="wzPhoneState" aria-live="polite"></p>
+      </section>
+
+      <section class="wzstep" data-step="done" aria-labelledby="wzDoneH">
+        <canvas class="wzline" id="wzLine2" aria-hidden="true"></canvas>
+        <h2 class="wzh" id="wzDoneH" tabindex="-1">All set.</h2>
+        <p class="wzsum" id="wzSummary"></p>
+        <p class="foot">Everything here can be changed in Settings, or by asking Luke.</p>
+      </section>
+    </main>
+    <footer class="wzfoot">
+      <button type="button" class="wzbtn" id="wzBack">Back</button>
+      <span class="wzgap"></span>
+      <button type="button" class="wzbtn" id="wzSkip">Skip</button>
+      <button type="button" class="wzbtn go" id="wzNext">Continue</button>
+    </footer>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="alertdrop" id="alertDrop" role="dialog" aria-label="Alerts"><div class="adhead"><span>Needs attention</span><button type="button" id="adclear">Dismiss All</button></div><div class="inbox" id="inboxBar" hidden aria-live="polite"></div><div class="adlist" id="adList"></div></div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="sethead"><h2 id="setTitle">Settings</h2><button type="button" class="close" id="closeBtn" title="Close" aria-label="Close settings">Done</button></div>
+  <nav class="setnav" id="setNav" aria-label="Settings sections">
+    <button type="button" data-sec="secGeneral" class="on">General</button>
+    <button type="button" data-sec="secVoice">Voice</button>
+    <button type="button" data-sec="secListen">Listening</button>
+    <button type="button" data-sec="secModel">Model</button>
+    <button type="button" data-sec="secPhones">Phones</button>
+    <button type="button" data-sec="secMemory">Memory</button>
+    <button type="button" data-sec="secUpdates" id="navUpdates" hidden>Updates</button>
+    <button type="button" data-sec="secAdvanced">Advanced</button>
+  </nav>
+  <div class="setbody" id="setBody">
+  <section class="group" id="secGeneral" aria-labelledby="gh1">
+    <h3 class="ghead" id="gh1">General</h3>
+    <div class="list">
+      <div class="sw"><span>Spoken replies</span><div class="toggle on" id="t-voice"></div><small class="foot">He reads his replies aloud. Off: he answers on screen only.</small></div>
+      <div class="sw"><span>Hands-free mic</span><div class="toggle" id="t-mic"></div><small class="foot">He listens for his name all the time; nothing leaves this PC with private voice input.</small></div>
+      <div class="sw"><span>Tell me when a project needs me</span><div class="toggle on" id="t-watch"></div><small class="foot">He says so once when a session asks you something.</small></div>
+      <div class="sw"><span>Ask before sending to a session</span><div class="toggle on" id="t-asksend" title="On: he shows you the words and waits for your yes. Off: what you dictate with his name goes at once and he says back what he sent. He still asks when he had to mend what he heard, when it is not clear which session you mean, or when you spoke over him."></div><small class="foot">On: he shows you the words and waits for your yes.</small></div>
+      <div class="sw"><span>Away mode</span><div class="toggle" id="t-away"></div><small class="foot">Risky commands wait for your yes in every session. Click Away in the header to end it.</small></div>
+      <div class="set"><label for="s-appearance">Appearance</label><select id="s-appearance"><option value="dark">Dark (default)</option><option value="system">Follow the system</option><option value="light">Light</option></select><small class="foot">Dark by default. “Follow the system” matches your computer’s light or dark mode.</small></div>
+      <div class="set"><label for="s-length">Reply length</label><select id="s-length"><option value="brief">Brief — a sentence or two (recommended)</option><option value="normal">Normal — up to four sentences</option><option value="detailed">Detailed — as long as it takes</option></select><small class="foot">How much he says by default; you can always ask for more.</small></div>
+    </div>
+  </section>
+
+  <section class="group" id="secVoice" aria-labelledby="gh2">
+    <h3 class="ghead" id="gh2">Voice</h3>
+    <div class="list">
+      <div class="set"><label for="s-voice">Voice <button type="button" class="prev" id="previewBtn">Try Voice</button></label><select id="s-voice"></select><small class="foot">Changing it plays a short sample.</small></div>
+      <div class="set"><label for="s-rate">Speech speed</label><input type="range" id="s-rate" min="0.75" max="1.5" step="0.05" value="1.1"><div class="rangeends"><span>Slower</span><span>Faster</span></div></div>
+      <div class="sw"><span>Free conversation — talk over him, or answer right after he speaks</span><div class="toggle on" id="t-barge"></div><small class="foot">On: answer him without saying “Luke”. Off: his name is always needed.</small></div>
+    </div>
+  </section>
+
+  <section class="group" id="secListen" aria-labelledby="gh3">
+    <h3 class="ghead" id="gh3">Listening</h3>
+    <div class="list">
+      <div class="set"><label for="s-stt">Voice input</label><select id="s-stt"><option value="local">Private — best accuracy (recommended)</option><option value="local-accurate">Private — Whisper, the previous engine</option><option value="browser">Browser speech service (sends audio out)</option></select><small class="foot">Private turns speech into text on this PC; the browser service sends audio out.</small></div>
+      <div class="set"><label for="s-holdkey">Hold-to-talk key</label><select id="s-holdkey"><option value="ControlRight">Right Ctrl — hold it, talk, let go (recommended)</option><option value="F9">F9</option><option value="off">Off</option></select><small class="foot">Pressing and holding the mic button does the same.</small></div>
+      <div class="set"><label for="s-endwait">Pause before he answers</label><select id="s-endwait"><option value="quick">Quick — answers sooner (recommended)</option><option value="patient">Patient — waits if you pause to think</option><option value="slow">Very patient — for long pauses</option></select><small class="foot">How long a silence ends your turn.</small></div>
+      <div class="sw"><span id="wakeLabel">Wake by voice when my window is closed</span><div class="toggle" id="t-wake"></div><small class="foot">While he is asleep the mic listens only for “Luke, wake up”.</small></div>
+      <div class="set" id="tuneSet" style="display:none"><label>Tune to my voice <button type="button" class="prev" id="tuneBtn">Start</button></label><small class="foot" id="tuneState">Two minutes · stays on this PC</small><button type="button" class="tunedef" id="tuneBack" style="display:none">Put back what I had</button><button type="button" class="tunedef" id="tuneDef" style="display:none">Undo the voice check’s settings</button></div>
+      <div class="set" id="keysSet"><label>Keys</label><div class="rangeends"><span><b>Enter</b> send · <b>Shift+Enter</b> new line · <b>Esc</b> stop · <b>/</b> write to him · <b>Ctrl+K</b> everything he can do · <span id="holdHint"></span>click a project for its actions</span></div></div>
+    </div>
+  </section>
+
+  <section class="group" id="secModel" aria-labelledby="gh4">
+    <h3 class="ghead" id="gh4">Model</h3>
+    <!-- the provider picker and its status (only when the server offers /setup: 37-setup-wizard.js) -->
+    <div class="list" id="providerSet" hidden>
+      <div class="set"><label for="s-provider">Who answers</label><select id="s-provider"><option value="claude_code">Your Claude account</option><option value="anthropic_api">An Anthropic API key</option><option value="local">A model on this PC</option></select><small class="foot" id="providerFoot"></small></div>
+      <div class="set provstat" id="provStatus"><div class="provline"><span class="provdot" id="provDot" aria-hidden="true"></span><span id="provText">—</span></div><div class="provbtns" id="provBtns"></div><small class="fieldnote" id="provNote"></small></div>
+      <div class="set" id="svcModelRow" hidden><label for="s-svcmodel">Model</label><select id="s-svcmodel"></select><small class="foot" id="svcModelFoot">The list comes from the service.</small></div>
+    </div>
+    <div class="list" id="claudeSet" style="display:none">
+      <div class="set"><label for="s-claude">Claude model <span class="cur" id="c-claude"></span></label><select id="s-claude"></select><small class="foot" id="claudeFoot">Through this PC’s Claude Code sign-in.</small></div>
+      <div class="set"><label for="s-effort">Claude reasoning</label><select id="s-effort"></select><small class="foot">How long he thinks before he answers; more is slower and uses more of your plan.</small></div>
+      <div class="sw"><span>Share my profile with Claude</span><div class="toggle" id="t-share"></div><small class="foot">On: your profile goes to Claude with every reply. Off: it stays on this PC.</small></div>
+    </div>
+    <div class="list" id="localSet">
+      <div class="set" id="localModelRow" hidden><label for="s-localmodel">Model in use <button type="button" class="prev" id="localMore">Download Another…</button></label><select id="s-localmodel"></select><small class="foot" id="localModelFoot">Runs on this PC; nothing you say leaves it.</small></div>
+      <div class="set"><label for="s-temp">Temperature <span class="cur" id="c-temp">0.7</span></label><input type="range" id="s-temp" min="0" max="1.2" step="0.05" value="0.7"><small class="foot">Higher is more varied; only the local models use it.</small></div>
+      <div class="set"><label for="s-max">Hard ceiling, tokens <span class="cur" id="c-max">4096</span></label><input type="range" id="s-max" min="128" max="4096" step="128" value="4096"><small class="foot">The longest reply he may give.</small></div>
+      <div class="set" id="localServerRow" hidden><label>Model server <button type="button" class="prev" id="localServerBtn" hidden>Download It</button></label><small class="foot" id="localServerText">—</small></div>
+    </div>
+    <div class="list btnlist" id="setupAgainWrap" hidden><button type="button" class="reset" id="setupAgain">Run Setup Again</button></div>
+  </section>
+
+  <section class="group" id="secPhones" aria-labelledby="gh5">
+    <h3 class="ghead" id="gh5">Phones</h3>
+    <div class="list">
+      <div class="set" id="phoneSet"><label>Phones <button type="button" class="prev" id="phonePair">Pair a Phone</button></label><div id="phoneCode" class="phcode" style="display:none"></div><small class="foot" id="phoneState">…</small><div id="phoneList"></div><select id="s-phonepush" aria-label="What notifications show"><option value="full">Notifications show the line (passes through Google)</option><option value="ping">Notifications show no text (the phone fetches it)</option></select><small class="foot" id="phonePushNote"></small></div>
+    </div>
+  </section>
+
+  <section class="group" id="secMemory" aria-labelledby="gh6">
+    <h3 class="ghead" id="gh6">Memory</h3>
+    <div class="list">
+      <div class="sw"><span>Learn automatically</span><div class="toggle on" id="t-learn" role="switch" tabindex="0" aria-checked="true" aria-label="Learn automatically"></div><small class="foot" id="learnFoot">From your own words, on your Claude account. Memories go to Claude with every reply.</small></div>
+    </div>
+    <div class="advlbl" id="memLbl">What Luke remembers</div>
+    <div id="memList" class="list"></div>
+    <div class="addrow"><input id="memIn" placeholder="Add something for him to remember" maxlength="300" aria-label="Add something for him to remember"><button type="button" class="askbtn" id="memAdd">Add</button></div>
+    <small class="fieldnote" id="memNote"></small>
+    <div class="list">
+      <div class="set" id="brainSet"><label>What he has learned</label><div id="brainMem" class="vlist"></div></div>
+    </div>
+  </section>
+
+  <!-- Settings > Updates (42-updates.js; shown only when the server has /update) -->
+  <section class="group" id="secUpdates" aria-labelledby="gh9" hidden>
+    <h3 class="ghead" id="gh9">Updates</h3>
+    <div class="list">
+      <div class="set" id="updRow"><label>Version <span class="cur" id="updVer">—</span> <button type="button" class="prev" id="updCheck">Check Now</button></label><small class="foot" id="updState" aria-live="polite">…</small><div class="updbtns" id="updBtns"></div><div class="updnotes" id="updNotes" hidden></div></div>
+      <div class="sw"><span>Update automatically</span><div class="toggle on" id="t-autoupd" role="switch" tabindex="0" aria-checked="true" aria-label="Update automatically"></div><small class="foot">New versions download in the background and install when you haven’t used Luke for five minutes. Your settings, memories and models are never touched.</small></div>
+    </div>
+  </section>
+
+  <section class="group" id="secAdvanced" aria-labelledby="gh7">
+    <h3 class="ghead" id="gh7">Advanced</h3>
+    <div class="list">
+      <div class="sw" style="display:none"><span>Model reasoning, FAST and DEEP (slower, deeper)</span><div class="toggle" id="t-think"></div></div>
+      <button type="button" class="advtoggle" id="advToggle" aria-expanded="false">Show More</button>
+    </div>
+    <div class="adv" id="advBody">
+      <div class="advlbl">Active configuration</div>
+      <div class="kv list" id="advConfig"></div>
+      <div class="advlbl">System message (editable — shapes every reply)</div>
+      <textarea id="s-sys" class="advsys" rows="9" aria-label="System message"></textarea>
+      <button type="button" class="reset" id="sysSave">Save System Message</button>
+      <div class="advlbl">Folders Luke may read — read-only</div>
+      <div id="accList" class="list"></div>
+      <div class="addrow"><input id="accIn" placeholder="D:\Some Folder" aria-label="A folder Luke may read"><button type="button" class="askbtn" id="accAdd">Allow</button></div>
+      <small class="fieldnote" id="accNote"></small>
+      <div class="advlbl">Names he should always get right</div>
+      <div id="vocList" class="list"></div>
+      <div class="addrow"><input id="vocIn" placeholder="A name, e.g. Yarrow Panel" maxlength="40" aria-label="A name he should always get right"><button type="button" class="askbtn" id="vocAdd">Add</button></div>
+      <small class="fieldnote" id="vocNote"></small>
+      <div class="advlbl">Corrections he has learned from you</div>
+      <div id="fixList" class="list"></div>
+      <div class="advlbl">Agentic integrations</div>
+      <div class="list">
+        <div class="sw int"><span>GitHub connection</span><span class="pillsoon">Soon</span></div>
+        <div class="sw int"><span>MCP servers</span><span class="pillsoon">Soon</span></div>
+        <div class="sw int"><span>Read files in folders you allow</span><span class="pillon">On</span></div>
+        <div class="sw int"><span>Agentic tools &amp; actions</span><span class="pillsoon">Soon</span></div>
+        <div class="sw int"><span>Local Whisper (voice input)</span><span class="pillsoon" id="whisperPill">—</span></div>
+      </div>
+    </div>
+    <div class="list btnlist">
+      <button type="button" class="reset" id="exportBtn">Export Conversation</button>
+      <button type="button" class="reset" id="diagBtn" title="A report for a bug report, with your name, folders, projects and addresses taken out">Copy Diagnostics</button>
+      <button type="button" class="reset danger" id="resetBtn">Reset to Defaults</button>
+    </div>
+  </section>
+  </div>
+</aside>
+
+<script src="/vendor/xterm-6.0.0.js"></script>
+<script src="/vendor/addon-fit-0.11.0.js"></script>
+<script>
+@@JS@@
+</script>
+</body>
+</html>

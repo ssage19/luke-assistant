@@ -1,0 +1,13 @@
+# What the offline suites import (tests/run.py), pinned to the versions in interface/requirements.txt. Checked in a
+# fresh environment with nothing else installed, on Windows and on Linux (Ubuntu 24.04, Python 3.11): every suite for
+# that system passes. The speech engines are not needed here. ptyprocess is for the session host's suite on Linux and
+# macOS (eval/posix_build/t_posix_host.py), which runs it for real with a stand-in in place of Claude Code.
+cryptography==51.0.1
+espeakng-loader==0.2.4
+numpy==2.4.6
+phonemizer-fork==3.3.2
+psutil==7.2.2
+ptyprocess==0.7.0 ; sys_platform != "win32"
+pyte==0.8.2
+soundfile==0.14.0
+wcwidth==0.9.6

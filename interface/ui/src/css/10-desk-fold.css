@@ -1,0 +1,48 @@
+/* The side panel folds, and "This PC" is a skinny bar along the bottom (2026-12-19, the user's request).
+   Wide windows only: under 900 px the tab bar is at the bottom and the inspector is its own view, unchanged.
+   Before 11-layout.css, whose narrow rules must still win. */
+.deskrail, .pcbar{display:none}
+.pcbar .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+
+@media (min-width:900px){
+  :root{--pcbar-h:26px}
+  .app{height:calc(100vh - var(--pcbar-h)); height:calc(100dvh - var(--pcbar-h))}
+
+  /* the fold button in the Work in progress header */
+  .deskfoldbtn{display:inline-grid; place-items:center; width:28px; height:28px; margin-left:var(--s1); border-radius:var(--r-sm);
+    color:var(--label-2); cursor:pointer}
+  .deskfoldbtn:hover{background:var(--fill-2); color:var(--label)}
+  .deskfoldbtn svg{width:18px; height:18px}
+
+  /* folded: a 48 px rail with the open button and a count of what needs you */
+  .app.deskfold, .app.withterm.deskfold{--desk-w:48px}
+  .app.deskfold .desk{padding:var(--s3) 0; align-items:center; overflow:hidden}
+  .app.deskfold .desk > .card.work{display:none}
+  .app.deskfold .deskrail{display:flex; flex-direction:column; align-items:center; gap:6px; width:36px; padding:8px 0;
+    border-radius:var(--r-md); color:var(--label-2); cursor:pointer; position:relative}
+  .app.deskfold .deskrail:hover{background:var(--fill-2); color:var(--label)}
+  .deskrail svg{width:20px; height:20px}
+  .deskneed{min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--red); color:#fff;
+    font:600 11px/18px var(--font); text-align:center}
+  .deskneed[hidden]{display:none}
+
+  /* This PC: icons and values only, one line along the bottom of the window */
+  .pcbar{position:fixed; left:0; right:0; bottom:0; z-index:20; display:flex; align-items:center; gap:18px; height:var(--pcbar-h);
+    padding:0 var(--s4); background:var(--bg-2); border-top:.5px solid var(--separator-soft); color:var(--label-2);
+    font:400 12px/1 var(--font); font-variant-numeric:tabular-nums; text-align:left; cursor:pointer}
+  .pcbar:hover{color:var(--label)}
+  .pcbar .pi{display:inline-flex; align-items:center; gap:5px; white-space:nowrap}
+  .pcbar svg.i{width:14px; height:14px}
+  .pcbar b{font-weight:500; color:var(--label)}
+  .pcbar b.warn{color:var(--orange-text)} .pcbar b.crit{color:var(--red-text)}
+  .pcbar .pstate{margin-left:auto; display:inline-flex; align-items:center; gap:6px}
+  .pdot{width:7px; height:7px; border-radius:50%; background:var(--green)}
+  .pdot.elevated{background:var(--orange)} .pdot.critical{background:var(--red)}
+
+  /* the full card opens above the bar when it is clicked; otherwise it is not in the panel */
+  .desk #machineCard{display:none}
+  .app.pcopen .desk #machineCard{display:block; position:fixed; right:var(--s3); bottom:calc(var(--pcbar-h) + var(--s2)); width:340px;
+    max-height:calc(100dvh - var(--pcbar-h) - 120px); overflow:auto; z-index:25; background:var(--bg-elevated);
+    border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); padding:var(--s4)}
+}
+@media (min-width:900px) and (max-width:1100px){ .pcbar{gap:12px} .pcbar #pb-temp{display:none} }

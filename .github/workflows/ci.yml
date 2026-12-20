@@ -1,0 +1,48 @@
+# Luke's offline tests on every push and pull request: the page is what its sources build, and every suite that needs
+# no running Luke, no Claude, no browser and no speech models (tests/run.py lists them), on Windows, Linux and macOS.
+# A suite that is for one system only is listed as skipped on the others, with the reason (tests/run.py).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tests/requirements-ci.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install what the offline tests import
+        run: python -m pip install -r tests/requirements-ci.txt
+      - name: Offline suites
+        env:
+          PYTHONUTF8: "1"
+        run: python tests/run.py
+
+  lint:
+    runs-on: ubuntu-latest           # Linux minutes count once; Windows ones twice on a private repository
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install ruff==0.15.11
+      - name: ruff (settings in ruff.toml)
+        run: ruff check interface tests

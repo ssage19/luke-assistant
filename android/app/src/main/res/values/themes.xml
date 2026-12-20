@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark by default even on a light phone (docs/design.md, 2026-12-18): the starting window is dark; MainActivity then applies
+         Settings > Appearance (Dark / System / Light) before the first frame, goes edge to edge, and Compose pads for the insets. -->
+    <style name="Theme.Luke" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/start_bg</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

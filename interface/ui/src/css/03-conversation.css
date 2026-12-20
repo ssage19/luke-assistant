@@ -1,0 +1,95 @@
+/* -----------------------------------------------------------------------------------------------------
+   THE CONVERSATION â€” plain rows, not bubbles: a small caption (who, when), then the words. A reply with
+   structure (a list, code) sits on a --bg-2 card. Words bound for a session are mono on a --fill-2 block.
+   ----------------------------------------------------------------------------------------------------- */
+.conv{grid-column:1; display:flex; flex-direction:column; min-height:0; min-width:0; position:relative; background:var(--bg)}
+.log{flex:1; overflow-y:auto; min-height:0; padding:var(--s6) max(var(--s5), calc((100% - 720px) / 2)) var(--s4); display:flex; flex-direction:column; gap:var(--s5)}
+.log > :first-child{margin-top:auto}
+.msg{display:flex; flex-direction:column; gap:4px; width:100%; animation:fadein var(--dur-fast) ease-out both}
+.msg .who{display:flex; align-items:baseline; gap:var(--s2); font:600 var(--t-footnote)/18px var(--font); color:var(--label)}
+.msg .who .tm{font-weight:400; color:var(--label-2); font-variant-numeric:tabular-nums}
+.msg.user .who span:first-child{color:var(--label-2)}
+.msg.sys .who span:first-child{color:var(--orange-text)}
+.who .copy,.who .fix{margin-left:auto; font:400 var(--t-footnote)/18px var(--font); color:var(--accent-text); cursor:pointer; opacity:0; transition:opacity var(--dur-fast) ease-out}
+.who .fix + .copy,.who .copy + .fix{margin-left:var(--s3)}
+.msg:hover .who .copy,.msg:hover .who .fix,.who .copy:focus-visible,.who .fix:focus-visible{opacity:1}
+.msg .body{font:400 var(--t-body)/22px var(--font); color:var(--label); white-space:pre-wrap; overflow-wrap:anywhere}
+.msg.assistant .body{font-size:16px; line-height:24px}
+.msg.user .body{color:var(--label)}
+.msg.sys .body{color:var(--label)}
+.msg.assistant .body:has(pre,ul){background:var(--bg-2); border-radius:var(--r-md); padding:var(--s3) var(--s4)}
+.msg .body b,.msg .body strong{font-weight:600}
+.msg .body code{font:400 .88em/1.45 var(--mono); background:var(--fill-2); padding:1px 5px; border-radius:5px; white-space:pre-wrap; overflow-wrap:anywhere}
+.msg .body pre{font:400 13px/1.55 var(--mono); background:var(--fill-2); border-radius:var(--r-sm); padding:var(--s3) var(--s4); overflow:auto; white-space:pre; margin:var(--s2) 0}
+.msg.assistant .body:has(pre,ul) pre{background:var(--bg-cell)}
+.msg .body pre code{background:none; padding:0; font-size:1em; white-space:pre}
+.msg .body ul{margin:6px 0; padding-left:22px} .msg .body li{margin:3px 0} .msg .body li::marker{color:var(--label-2)}
+.msg .meta{font:400 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.cursor::after{content:""; display:inline-block; width:8px; height:8px; margin-left:6px; border-radius:50%; background:var(--accent); vertical-align:1px; opacity:.6}
+.divider{display:flex; align-items:center; gap:var(--s3); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.divider::before,.divider::after{content:""; flex:1; height:1px; background:var(--separator-soft)}
+/* the exact words of a message to a session */
+.sendtext{margin:var(--s2) 0 2px; padding:var(--s2) var(--s3); background:var(--fill-2); border-radius:var(--r-sm); color:var(--label); white-space:pre-wrap; font:400 13px/1.5 var(--mono)}
+
+/* buttons inside a reply sit directly under the question; the "Send it?" row wipes in */
+.askrow{display:flex; gap:var(--s2); margin-top:var(--s3); flex-wrap:wrap; animation:wipe .25s var(--ease) both}
+
+/* the briefing card */
+.brief{background:var(--bg-2); border-radius:var(--r-md); padding:var(--s2) var(--s4) var(--s3); animation:fadein var(--dur-fast) ease-out both}
+.brief .bh{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); padding:var(--s2) 0; font:600 var(--t-subhead)/20px var(--font)}
+.brief .bh span:last-child{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.brow{display:grid; grid-template-columns:120px minmax(0,auto) minmax(0,1fr); align-items:baseline; gap:var(--s3); padding:var(--s2) 0; border-top:.5px solid var(--separator); cursor:pointer}
+.brow:hover .bn{color:var(--accent-text)}
+.bpill{display:inline-flex; align-items:center; gap:6px; font:500 var(--t-caption)/16px var(--font); color:var(--label-2); white-space:nowrap}
+.bpill::before{content:""; width:8px; height:8px; border-radius:50%; background:var(--label-3)}
+.bpill.waiting{color:var(--orange-text)} .bpill.waiting::before{background:var(--orange)}
+.bpill.running{color:var(--green-text)} .bpill.running::before{background:var(--green)}
+.bpill.stopped{color:var(--red-text)} .bpill.stopped::before{background:var(--red)}
+.bn{font:600 var(--t-body)/20px var(--font); color:var(--label); white-space:nowrap}
+.bg{font:400 var(--t-subhead)/20px var(--font); color:var(--label-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+
+.scrollbtn{position:absolute; bottom:150px; left:50%; transform:translateX(-50%); z-index:5; display:none; align-items:center; gap:6px; min-height:32px; padding:0 14px;
+  border-radius:var(--r-pill); background:var(--bg-elevated); color:var(--accent-text); font:500 13px/1 var(--font); box-shadow:var(--shadow-sheet)}
+.scrollbtn.show{display:inline-flex}
+.scrollbtn svg.i{width:16px; height:16px}
+
+/* ---- composer: pinned to the bottom of the conversation ---- */
+.composer{padding:var(--s2) max(var(--s5), calc((100% - 720px) / 2)) var(--s4); background:var(--bg)}
+.chips{display:none}
+.heard{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); min-height:18px; margin-bottom:var(--s2)}
+.heard::first-letter{color:var(--accent)}
+.heard.fixable{cursor:pointer} .heard.fixable:hover{text-decoration:underline dotted; text-underline-offset:4px}
+.heard .was{color:var(--label-2); font-size:var(--t-caption)}
+.fixin{display:block; resize:none; white-space:pre-wrap; box-shadow:inset 0 0 0 2px var(--ring)}
+#heardFix{margin-bottom:var(--s2)}
+#carryOn{display:inline-flex !important; min-height:28px; padding:4px 12px !important; margin:0 0 var(--s2) 0 !important; font-size:13px !important; max-width:none}
+.inputrow{display:flex; gap:var(--s3); align-items:flex-end}
+
+/* the talk control: the most prominent control on the page (big, close to the words) */
+.tbtn.mic{height:44px; min-width:44px; padding:0 18px 0 14px; border-radius:22px; background:var(--accent-fill); color:var(--on-accent); font:600 var(--t-body)/1 var(--font); touch-action:none; gap:8px}
+.tbtn.mic svg.i{color:var(--on-accent); width:20px; height:20px}
+.tbtn.mic .ic{width:20px; height:20px}
+.tbtn.mic:hover{background:var(--accent-fill); filter:brightness(1.08)}
+.tbtn.mic.on{box-shadow:0 0 0 3px var(--accent-tint)}
+.tbtn.mic.hold{box-shadow:0 0 0 4px var(--accent-tint); filter:brightness(1.1)}
+
+.field{flex:1; min-width:0; display:flex; align-items:flex-end; gap:var(--s2); min-height:44px; padding:6px 6px 6px var(--s4); border-radius:22px; background:var(--fill-2);
+  transition:box-shadow var(--dur-fast) ease-out}
+.field:focus-within{box-shadow:inset 0 0 0 2px var(--ring)}
+textarea#in{flex:1; min-width:0; resize:none; border:0; outline:none; background:transparent; color:var(--label); padding:6px 0; min-height:32px; max-height:160px;
+  font:400 16px/20px var(--font); overflow:hidden auto; scrollbar-width:none}
+textarea#in::-webkit-scrollbar{display:none}
+textarea#in:focus-visible{outline:none}
+.send{position:relative; width:32px; height:32px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--accent-fill); color:var(--on-accent)}
+.send::before{content:""; position:absolute; inset:-6px}                       /* a 44 px hit region */
+.send svg.i{width:18px; height:18px; stroke-width:2.25}
+.send:hover{filter:brightness(1.08)} .send:active{opacity:.75}
+.send:focus-visible{outline:3px solid var(--ring); outline-offset:2px; border-radius:50%}
+
+/* the live status line under the input: what he is doing, in one line */
+.hint#statusLine{display:flex; align-items:center; gap:6px; min-height:18px; margin-top:var(--s2); padding-left:2px; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hint#statusLine::before{content:""; width:6px; height:6px; flex:none; border-radius:50%; background:var(--label-3)}
+.hint#statusLine:empty::before{display:none}
+.hint#statusLine.live::before{background:var(--accent)}
+.hint#statusLine.wait{color:var(--orange-text)} .hint#statusLine.wait::before{background:var(--orange)}

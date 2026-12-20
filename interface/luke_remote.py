@@ -1,0 +1,411 @@
+"""Remote access from the phone (2026-12-16): the inbox, quick replies, stopping and ending a session, what changed
+(commits, files, diffs), the "while you were away" digest, starting new work, files from the phone, away mode, and
+the PC's reachability (kept awake while work runs, Wake-on-LAN details). The routes are in luke_phone's handler (the
+phone, paired device checked) and its page routes (Luke's own page). Nothing here talks to anything but this PC.
+"""
+import hashlib
+import json
+import os
+import platform
+import re
+import threading
+import time
+from pathlib import Path
+
+import luke_phone as P
+
+HERE = Path(__file__).resolve().parent
+AWAY_FILE = HERE / "luke_away.json"
+UPLOAD_DIR = ".luke_phone"                    # inside the project the file is for
+UPLOAD_MAX = 12 * 1024 * 1024
+_KEYS = {}                                    # project key (12 hex) -> folder, for the new-task sheet
+_LOCK = threading.RLock()
+
+
+def log(line):
+    P.log(line)
+
+
+# ------------------------------------------------------------------------------------------------ away mode
+def away_state():
+    try:
+        d = json.loads(AWAY_FILE.read_text(encoding="utf-8"))
+        return {"on": bool(d.get("on")), "t": float(d.get("t") or 0), "stay_awake": bool(d.get("stay_awake"))}
+    except (OSError, ValueError, TypeError):
+        return {"on": False, "t": 0.0, "stay_awake": False}
+
+
+def set_away(on=None, stay_awake=None, who="phone"):
+    """Away mode: risky commands in every Claude Code session ask first (luke_guard.py reads this file), whatever the
+    session's permission mode. stay_awake: the PC does not sleep while you are away (luke_power)."""
+    with _LOCK:
+        cur = away_state()
+        if on is not None:
+            cur["on"], cur["t"] = bool(on), time.time()
+        if stay_awake is not None:
+            cur["stay_awake"] = bool(stay_awake)
+        tmp = AWAY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur), encoding="utf-8")
+        os.replace(tmp, AWAY_FILE)
+    if on is not None:
+        log(f"away mode {'on' if on else 'off'} (from the {who})")
+        P.add_feed({"kind": "event", "event": "away", "text": "Away mode is on: risky commands will ask you before they run."
+                    if on else "Away mode is off."}, phone=True)
+    return cur
+
+
+# ------------------------------------------------------------------------------------------------ the inbox
+def inbox():
+    """Everything waiting for the user, oldest first: prompts on the screens of Luke's sessions (answerable), questions
+    sessions have asked in their reports (answered with a reply), permission waits in windows (read-only)."""
+    items, covered = [], set()
+    for c in P._channels():
+        if not c.get("hosted"):
+            continue
+        st, pr = P._hosted_now(c)
+        if st == "prompt" and pr:
+            row = P._row_for_folder(c.get("cwd")) or {}
+            items.append({"kind": "prompt", "session_id": c["id"], "project_id": row.get("id") or "",
+                          "name": row.get("name") or c.get("name") or "", "prompt": P._prompt_card(pr), "age_s": 0})
+            covered.add(P._fkey(c.get("cwd")))
+    for p in P._board_raw():
+        if P._fkey(p.get("folder")) in covered:
+            continue
+        base = {"project_id": p.get("id") or "", "name": p.get("name") or ""}
+        if p.get("wait") == "permission":
+            items.append(dict(base, kind="permission", text=p.get("wants") or "", age_s=p.get("wait_s") or 0))
+        elif p.get("state") == "needs_you" and (p.get("questions") or p.get("wait") == "window"):
+            items.append(dict(base, kind="question", questions=list(p.get("questions") or [])[:6],
+                              window=p.get("wait") == "window", age_s=p.get("age_s") or 0))
+    items.sort(key=lambda x: -(x.get("age_s") or 0))
+    return items
+
+
+def reply(dev, d):
+    """A reply to a project, from a notification or the inbox: carried out like a chat turn's tell (opened if needed)."""
+    p = P._row(str(d.get("project_id") or ""))
+    text = " ".join(str(d.get("text") or "").split())[:P.TEXT_MAX]
+    if not p:
+        return 404, {"error": "unknown_project", "message": "That project is not on the board."}
+    if not text:
+        return 400, {"error": "empty", "message": "There is nothing to send."}
+    P.add_feed({"kind": "you", "text": f"To {p.get('name')}: {text}", "via": "phone"}, phone=True)
+    line, _offer = P._act(dev["device_id"], p, text, False, f"{p.get('name')} {text}", False)
+    P.add_feed({"kind": "luke", "text": line}, phone=True)
+    return 200, {"ok": True, "text": line}
+
+
+# ------------------------------------------------------------------------------------------------ stop and end
+def _hosted(sid):
+    c = next((x for x in P._channels() if x["id"] == sid), None)
+    if not c:
+        return None, (404, {"error": "not_found", "message": "That session is not open any more."})
+    if not c.get("hosted"):
+        return None, (409, {"error": "not_hosted", "message": "That session is in a window of its own: stop it there."})
+    return c, None
+
+
+def interrupt(dev, d):
+    """The CLI's Esc: stops what the session is doing (it keeps the conversation). At a prompt it declines it."""
+    import luke_term
+    c, bad = _hosted(str(d.get("id") or ""))
+    if bad:
+        return bad
+    st, pr = P._hosted_now(c)
+    if st == "prompt" and (pr or {}).get("kind") in ("trust", "resume"):
+        # Esc at Claude Code's start-up question closes it (seen 2026-12-16): answer the question instead
+        return 409, {"error": "startup", "message": f"{c.get('name')} is asking a start-up question; Esc would close it. Answer it instead."}
+    ok = luke_term.keys(c["term"], "\x1b")
+    log(f"{dev['device_id']} interrupted {c.get('name')}")
+    return (200, {"ok": True, "name": c.get("name")}) if ok else (502, {"error": "host", "message": "My session host did not take the key."})
+
+
+def end(dev, d):
+    import luke_term
+    c, bad = _hosted(str(d.get("id") or ""))
+    if bad:
+        return bad
+    res = luke_term.close(c["term"]) or {}
+    log(f"{dev['device_id']} ended {c.get('name')}")
+    return 200, {"ok": bool(res.get("ok")), "name": c.get("name")}
+
+
+def interrupt_project(name):
+    """For "stop <project>" said to Luke: Esc in the project's session in his window. -> the line to say."""
+    import luke_term
+    rows = P._find_rows(P._board_raw(), name)
+    if len(rows) != 1:
+        return f"I couldn’t find one project called {name}."
+    p = rows[0]
+    mine = [c for c in P._channels() if c.get("hosted") and P._same(c.get("cwd"), p.get("folder"))]
+    if not mine:
+        return f"{p.get('name')} isn't running in my window, so I can't stop it from here."
+    c, _n = P._pick_open(p, mine)
+    st, pr = P._hosted_now(c) if c else ("", None)
+    if st == "prompt" and (pr or {}).get("kind") in ("trust", "resume"):
+        return f"{p.get('name')} is asking a start-up question, so I didn't stop it (that would close it). It's in your inbox."
+    if not c or not luke_term.keys(c["term"], "\x1b"):
+        return f"I'm sorry, I couldn't stop {p.get('name')}."
+    log(f"interrupted {p.get('name')} (asked in the conversation)")
+    return f"Stopped. {p.get('name')} has been interrupted and is waiting for you."
+
+
+# ------------------------------------------------------------------------------------------------ what changed
+def _folder_of(pid):
+    p = P._row(str(pid or ""))
+    return (p.get("folder"), p) if p else (None, None)
+
+
+def changes(pid):
+    import luke_projects
+    folder, p = _folder_of(pid)
+    if not folder:
+        return 404, {"error": "unknown_project", "message": "That project is not on the board."}
+    r = luke_projects.changes(folder)
+    if not r.get("ok") and r.get("reason") == "not_allowed":
+        return 200, {"ok": False, "need_access": True, "name": p.get("name"),
+                     "message": f"I'm not allowed to read {p.get('name')}'s folder yet."}
+    r["name"] = p.get("name")
+    r.pop("folder", None)
+    return 200, r
+
+
+def diff(pid, path="", commit=""):
+    import luke_projects
+    folder, p = _folder_of(pid)
+    if not folder:
+        return 404, {"error": "unknown_project", "message": "That project is not on the board."}
+    if commit and not re.fullmatch(r"[0-9a-fA-F]{4,40}", commit):
+        return 400, {"error": "bad_commit", "message": "That is not a commit."}
+    r = luke_projects.diff(folder, path[:400], commit)
+    r.pop("folder", None)
+    return 200, r
+
+
+def allow(dev, d):
+    import luke_files
+    folder, p = _folder_of(d.get("project_id"))
+    if not folder:
+        return 404, {"error": "unknown_project", "message": "That project is not on the board."}
+    ok, msg = luke_files.allow(folder)
+    log(f"{dev['device_id']} allowed reading: {p.get('name')} {'ok' if ok else 'refused'}")
+    return (200, {"ok": True}) if ok else (409, {"error": "refused", "message": f"I can't read that folder: {msg}."})
+
+
+# ------------------------------------------------------------------------------------------------ while you were away
+def digest(since):
+    """One line per project for the time since `since` (at most three days): what happened, where it stands, what it
+    asks. Read from the timeline Luke keeps, the board and, for allowed folders, git."""
+    import luke_timeline
+    now = time.time()
+    since = max(now - 3 * 86400, min(float(since or 0) or now - 3600, now))
+    out = []
+    for p in P._board_raw(0.0):
+        folder, name = p.get("folder") or "", p.get("name") or ""
+        try:
+            items = luke_timeline.entries(folder, since)
+            ok_c, crow, _need = luke_timeline.commits(folder, since)
+        except Exception:  # noqa: BLE001
+            items, crow = [], []
+        items = items + (crow or [])
+        asks = list(p.get("questions") or [])
+        if not items and not asks and p.get("state") not in ("stalled",):
+            continue
+        n = {k: sum(1 for e in items if e.get("kind") == k) for k in ("turn", "sent", "commit", "start", "limit", "perm")}
+        bits = []
+        if n["turn"]:
+            bits.append(f"{n['turn']} turn{'s' if n['turn'] != 1 else ''} finished")
+        if n["commit"]:
+            bits.append(f"{n['commit']} commit{'s' if n['commit'] != 1 else ''}")
+        if n["sent"]:
+            bits.append(f"{n['sent']} message{'s' if n['sent'] != 1 else ''} passed on")
+        if n["limit"]:
+            bits.append("hit the usage limit")
+        out.append({"project_id": p.get("id") or "", "name": name, "state": p.get("state") or "idle",
+                    "did": ", ".join(bits), "standing": p.get("standing") or "", "questions": asks[:3],
+                    "stopped_by": p.get("stopped_by") or "", "last_t": max([e.get("t") or 0 for e in items] or [0])})
+    order = {"needs_you": 0, "stalled": 1, "running": 2, "done": 3}
+    out.sort(key=lambda x: (order.get(x["state"], 4), -x["last_t"]))
+    return {"since": since, "now": now, "projects": out[:12]}
+
+
+# ------------------------------------------------------------------------------------------------ new work
+def _key(folder):
+    return hashlib.sha1(P._fkey(folder).encode("utf-8")).hexdigest()[:12]
+
+
+def projects():
+    """The folders a new task can be started in: projects on the board, every project Claude Code has a session for,
+    and the folders allowed for reading. Never a path typed on the phone: the phone sends back one of these keys."""
+    import luke_files
+    import luke_presets
+    seen, out = set(), []
+
+    def add(folder, name, row=None):
+        if not folder or not os.path.isdir(folder):
+            return
+        if any(part.lower() == "scratch" for part in Path(folder).parts) and not (row and isinstance(row.get("age_s"), (int, float)) and row["age_s"] < 3600):
+            return                                      # Luke's own test folders (eval\...\scratch\...), unless in use this hour
+        k = _key(folder)
+        if k in seen:
+            return
+        seen.add(k)
+        with _LOCK:
+            _KEYS[k] = folder
+        pre = luke_presets.get(folder) or {}
+        out.append({"key": k, "name": name or Path(folder).name, "folder": Path(folder).name,
+                    "project_id": (row or {}).get("id") or "", "state": (row or {}).get("state") or "",
+                    "preset": {x: pre.get(x) or "" for x in ("model", "effort", "mode")}})
+    for p in P._board_raw():
+        add(p.get("folder"), p.get("name"), p)
+    try:
+        for x in P.SRV.list_projects():
+            add(x.get("cwd"), x.get("name"))
+    except Exception as e:  # noqa: BLE001
+        log(f"projects: {type(e).__name__}")
+    try:
+        for f in luke_files.allowed():
+            add(str(f), Path(str(f)).name)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"projects": out[:80], "models": list(luke_presets.MODELS), "efforts": list(luke_presets.EFFORTS),
+            "modes": list(luke_presets.MODES)}
+
+
+def new_task(dev, d):
+    """A new conversation in one of projects()'s folders, with a preset for this start only and a first instruction."""
+    import luke_presets
+    import luke_term
+    with _LOCK:
+        folder = _KEYS.get(str(d.get("key") or ""))
+    if not folder:
+        projects()
+        with _LOCK:
+            folder = _KEYS.get(str(d.get("key") or ""))
+    if not folder:
+        return 404, {"error": "unknown_project", "message": "Pick the project again."}
+    model, effort, mode = (str(d.get(k) or "") for k in ("model", "effort", "mode"))
+    if (model and model not in luke_presets.MODELS) or (effort and effort not in luke_presets.EFFORTS) or (mode and mode not in luke_presets.MODES):
+        return 400, {"error": "bad_preset", "message": "That setting is not one I know."}
+    prompt = luke_presets.clean_prompt(str(d.get("prompt") or ""))
+    preset = {"model": model, "effort": effort, "mode": mode, "prompt": prompt}
+    if not P._hosted_ok():
+        return 409, {"error": "cannot_open", "message": "My session host isn't available, so I can't start it from the phone."}
+    if not P.rate_ok(dev["device_id"], "open", P.OPEN_PER_HOUR, 3600.0):
+        return 429, {"error": "slow_down", "message": "That is enough sessions opened from the phone for this hour."}
+    res = luke_term.open_session(folder, "", fresh=True, preset=preset)
+    if not res.get("ok") or not res.get("id"):
+        return 409, {"error": "cannot_open", "message": f"I couldn't start it: {res.get('message') or 'no answer'}."}
+    name = res.get("name") or Path(folder).name
+    row = P._row_for_folder(folder) or {"id": "f:" + P._fkey(folder), "name": name, "folder": folder}
+    with P._LOCK:
+        P._OPENED[P._fkey(folder)] = {"hid": res["id"], "t": time.time(), "did": dev["device_id"]}
+        P._FOCUS[dev["device_id"]] = {"project_id": row.get("id"), "t": time.time()}
+    if prompt:
+        P._watch_reply(dev["device_id"], row, {"term": res["id"]}, prompt)
+    log(f"{dev['device_id']} new task: {name} ({luke_presets.describe(preset) if any(preset.values()) else 'no preset'})")
+    P.add_feed({"kind": "event", "event": "opened", "project_id": row.get("id"), "name": name,
+                "text": f"Started a new conversation in {name} from your phone."}, phone=True)
+    return 200, {"ok": True, "name": name, "session_id": "host:" + res["id"]}
+
+
+# ------------------------------------------------------------------------------------------------ files from the phone
+_KINDS = ((b"\xff\xd8\xff", ".jpg", "photo"), (b"\x89PNG", ".png", "image"), (b"%PDF", ".pdf", "PDF"))
+
+
+def upload(dev, sid, name, caption, body):
+    """A photo or file from the phone, saved in the project (.luke_phone, kept out of git by .git/info/exclude) and
+    mentioned to the session so it can open it."""
+    c = next((x for x in P._channels() if x["id"] == sid), None)
+    if not c:
+        return 404, {"error": "not_found", "message": "That session is not open any more."}
+    if not body:
+        return 400, {"error": "empty", "message": "There is no file."}
+    ext, kind = next(((e, k) for m, e, k in _KINDS if body.startswith(m)), (None, None))
+    if not ext:
+        try:
+            body.decode("utf-8")
+            ext, kind = ".txt", "text file"
+        except UnicodeDecodeError:
+            return 415, {"error": "type", "message": "I can take photos, PDFs and text files."}
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(str(name or "phone")).stem)[:40].strip("-") or "phone"
+    proj = Path(c.get("cwd") or "")
+    dest = proj / UPLOAD_DIR
+    try:
+        dest.mkdir(exist_ok=True)
+        f = dest / f"{time.strftime('%Y%m%d-%H%M%S')}-{stem}{ext}"
+        f.write_bytes(body)
+        excl = proj / ".git" / "info" / "exclude"
+        if excl.parent.is_dir():
+            cur = excl.read_text(encoding="utf-8", errors="replace") if excl.exists() else ""
+            if f"/{UPLOAD_DIR}/" not in cur:
+                with open(excl, "a", encoding="utf-8") as fh:
+                    fh.write(("" if cur.endswith("\n") or not cur else "\n") + f"/{UPLOAD_DIR}/\n")
+    except OSError as e:
+        return 500, {"error": "write", "message": f"I couldn't save it ({type(e).__name__})."}
+    rel = f"{UPLOAD_DIR}/{f.name}"
+    cap = " ".join(str(caption or "").split())[:1500]
+    msg = f"I've put a {kind} from my phone at {rel} in this project. {cap}".strip()
+    log(f"{dev['device_id']} upload: {c.get('name')} {len(body)} bytes {ext}")
+    code, r = P.phone_session_send(dev, {"id": sid, "text": msg})
+    if code != 200:
+        r["saved"] = rel
+        return code, r
+    return 200, dict(r, saved=rel)
+
+
+# ------------------------------------------------------------------------------------------------ status
+PROVIDER_NAMES = {"claude_code": "Claude", "anthropic_api": "Claude", "openai_api": "OpenAI", "gemini_api": "Gemini",
+                  "openai_compatible": "an OpenAI-compatible server", "local": "a model on this PC"}
+PROVIDER_LABELS = {"claude_code": "Claude (your account)", "anthropic_api": "Claude (API key)", "openai_api": "OpenAI (API key)",
+                   "gemini_api": "Gemini (API key)", "openai_compatible": "OpenAI-compatible server", "local": "A model on this PC"}
+CLAUDE_MODEL_NAMES = {"haiku": "Haiku", "sonnet": "Sonnet", "opus": "Opus", "fable": "Fable"}
+
+
+def provider_info():
+    """Which model answers Luke (2026-12-18, for the phone's header and Settings): read-only, changed only on the PC.
+    {id, label, via ("via Claude", "on this PC"), model, leaves_pc}. Never a key, never a path beyond a file's name."""
+    import luke_prefs
+    try:
+        prefs = luke_prefs.load()
+    except Exception:  # noqa: BLE001
+        prefs = {}
+    prov = prefs.get("provider") or "claude_code"
+    model = ""
+    try:
+        if prov in ("claude_code", "anthropic_api"):
+            m = str(getattr(P, "_PAGE_PREFS", {}).get("claudeModel") or "").strip()
+            model = CLAUDE_MODEL_NAMES.get(m.lower(), m)
+        elif prov == "local":
+            model = prefs.get("local_model") or os.path.basename(str(prefs.get("local_path") or ""))
+        else:
+            import luke_providers
+            model = luke_providers.model_of(prov, prefs)
+    except Exception:  # noqa: BLE001
+        model = ""
+    try:
+        import luke_providers
+        leaves = bool(luke_providers.leaves_pc(prov, prefs))
+    except Exception:  # noqa: BLE001
+        leaves = prov != "local"
+    name = PROVIDER_NAMES.get(prov, prov)
+    return {"id": prov, "label": PROVIDER_LABELS.get(prov, prov), "name": name, "model": str(model)[:80],
+            "via": ("via " + name) if leaves else "on this PC", "leaves_pc": leaves}
+
+
+def focus_info(did):
+    """The project this device's conversation is about (15 minutes, as the chat uses it), or None."""
+    try:
+        f = P._FOCUS.get(did) if did else None
+        if not f or time.time() - float(f.get("t") or 0) > 900:
+            return None
+        row = P._row(str(f.get("project_id") or ""))
+        return {"project_id": row.get("id") or "", "name": row.get("name") or ""} if row else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def status(did=""):
+    import luke_power
+    return {"away": away_state(), "power": luke_power.state(), "wol": luke_power.wol_info(), "pc": os.environ.get("COMPUTERNAME") or platform.node() or "",
+            "provider": provider_info(), "focus": focus_info(did)}

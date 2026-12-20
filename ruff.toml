@@ -1,0 +1,11 @@
+# Lint settings for `ruff check` (CI runs it on interface/ and tests/).
+# eval/ is the record of past work (benches, probes, retired patch scripts) and is not linted; its suites that are kept
+# current run in tests/run.py instead.
+target-version = "py311"
+line-length = 140
+extend-exclude = ["eval", "android", "interface/server-venv", "interface/ui"]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+# Luke's server is written with short `if x: return y` lines on purpose (E701/E702), and a few named lambdas (E731).
+ignore = ["E701", "E702", "E731"]

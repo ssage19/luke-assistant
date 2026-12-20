@@ -1,0 +1,98 @@
+/* -----------------------------------------------------------------------------------------------------
+   SESSIONS INSIDE LUKE: the pane beside the conversation (a tab view: tabs, prompt cards, the terminal,
+   its foot). The terminal's colours stay the terminal's; everything around it is system chrome.
+   ----------------------------------------------------------------------------------------------------- */
+.term{display:none}
+.app.withterm{grid-template-columns:minmax(300px, var(--conv-w, 36%)) minmax(0,1fr) var(--desk-w)}
+.app.withterm.tfold{grid-template-columns:minmax(0,1fr) 48px var(--desk-w)}
+.app.withterm .desk{grid-column:3}
+.app.withterm .term{grid-column:2; grid-row:2; display:flex; flex-direction:column; min-width:0; min-height:0; position:relative;
+  box-shadow:inset .5px 0 0 var(--separator-soft); background:var(--bg)}          /* one hairline: the conversation and the pane are the same colour */
+@media (max-width:1500px){ .app.withterm{--desk-w:320px} }
+@media (max-width:1180px) and (min-width:900px){ .app.withterm{grid-template-columns:minmax(280px, var(--conv-w, 34%)) minmax(0,1fr) var(--desk-w); --desk-w:280px} }
+.tsplit{position:absolute; left:-4px; top:0; bottom:0; width:8px; cursor:col-resize; z-index:9}
+.tsplit::after{content:""; position:absolute; left:3px; top:50%; width:2px; height:44px; border-radius:1px; transform:translateY(-50%); background:var(--label-3); opacity:0; transition:opacity var(--dur-fast) ease-out}
+.tsplit:hover::after,.tsplit.drag::after{opacity:1}
+.app.tfold .tsplit{display:none}
+
+/* tab strip: a segmented-looking row of tabs */
+.thead{display:flex; align-items:center; gap:var(--s2); padding:var(--s2) var(--s3); flex:none}
+.ttabs{display:flex; gap:4px; min-width:0; overflow-x:auto; scrollbar-width:none; flex:1}
+.ttabs::-webkit-scrollbar{display:none}
+.ttab{position:relative; display:flex; align-items:center; gap:var(--s2); min-height:32px; padding:0 6px 0 12px; flex:none; max-width:240px; border-radius:8px;
+  cursor:pointer; user-select:none; color:var(--label); font:500 13px/1 var(--font); transition:background-color var(--dur-fast) ease-out}
+.ttab:hover{background:var(--fill-2)}
+.ttab.on{background:var(--fill); box-shadow:inset 0 -2px 0 var(--accent)}        /* the active session: the accent's underline */
+.ttab .tnm{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.ttab .tx{opacity:0; display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; color:var(--label-2); font:600 10px/1 var(--font)}
+.ttab .tx:hover{background:var(--fill); color:var(--label)}
+.ttab:hover .tx,.ttab.on .tx,.ttab:focus-within .tx,.ttab:focus-visible .tx{opacity:1}     /* the close control shows on the tab you are on or pointing at */
+/* one status dot (2026-12-19): green running, amber needs you, grey idle, red failed, hollow ended */
+.tmk{width:8px; height:8px; flex:none; display:inline-block; border-radius:50%; background:var(--label-2)}
+.ttab.run .tmk,.rtab.run::before{background:var(--green)}
+.ttab.need .tmk,.rtab.need::before{background:var(--orange)}
+.ttab.idle .tmk,.rtab.idle::before{background:var(--label-2)}
+.ttab.end .tmk,.rtab.end::before{background:transparent; box-shadow:inset 0 0 0 1.5px var(--label-2)}
+.ttab.fail .tmk,.rtab.fail::before{background:var(--red)}
+.tctl{display:flex; gap:2px; align-items:center; flex:none}
+.app.tfold .thead,.app.tfold .tcards,.app.tfold .tsince,.app.tfold .tbody,.app.tfold .tfoot{display:none}
+.trail{display:none}
+.app.tfold .trail{display:flex; flex-direction:column; align-items:center; gap:var(--s2); padding:var(--s2) 0; height:100%}
+.trail .tunfold{display:grid; place-items:center; width:32px; height:32px; border-radius:8px; color:var(--label-2); cursor:pointer}
+.trail .tunfold:hover{background:var(--fill-2); color:var(--label)}
+.rtab{position:relative; width:32px; height:32px; display:grid; place-items:center; cursor:pointer; border-radius:8px; font:600 12px/1 var(--font); color:var(--label); background:var(--fill-2)}
+.rtab.on{background:var(--fill); box-shadow:inset 3px 0 0 var(--accent-text); color:var(--label)}
+.rtab::before{content:""; position:absolute; top:3px; right:3px; width:7px; height:7px; border-radius:50%}
+.rtab:hover{background:var(--fill)}
+
+/* since you last looked */
+.tsince{display:flex; align-items:baseline; gap:var(--s3); padding:8px var(--s4); background:var(--accent-tint); flex:none}
+.tsince[hidden]{display:none}
+.tsl{font:600 var(--t-footnote)/18px var(--font); color:var(--accent-text); white-space:nowrap}
+.tst{font:400 var(--t-footnote)/18px var(--font); color:var(--label); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tsx{font:600 11px/1 var(--font); color:var(--label-2); cursor:pointer; padding:4px 6px; border-radius:50%}
+.tsx:hover{background:var(--fill-2); color:var(--label)}
+
+/* prompt cards: the one thing lit while it waits (the rest of the page dims) */
+.tcards{display:flex; flex-direction:column; gap:var(--s2); padding:var(--s3) var(--s3) 0; flex:none; max-height:56%; overflow-y:auto; position:relative; z-index:9}
+.tcards[hidden]{display:none}
+.tcard{position:relative; padding:var(--s3) var(--s4) var(--s4); border-radius:var(--r-md); background:var(--bg-cell); box-shadow:var(--shadow-sheet);
+  border:.5px solid var(--separator); animation:wipe .25s var(--ease) both}
+.tcard.k-copy,.tcard.k-end{box-shadow:var(--shadow-1)}
+.tcard .th{display:flex; align-items:center; gap:var(--s2); margin-bottom:var(--s2)}
+.tcard .tn{font:600 var(--t-headline)/22px var(--font); color:var(--label)}
+.tcard .tk{display:inline-flex; align-items:center; gap:6px; font:600 var(--t-caption)/16px var(--font); color:var(--orange-text)}
+.tcard .tk::before{content:""; width:8px; height:8px; border-radius:50%; background:var(--orange)}
+.tcard.k-copy .tk,.tcard.k-end .tk{color:var(--label-2)} .tcard.k-copy .tk::before,.tcard.k-end .tk::before{background:var(--label-3)}
+.tcard.sent .tk::after{content:" · Answered"; color:var(--green-text)}
+.tcard .tgo{margin-left:auto; font:400 var(--t-footnote)/18px var(--font); color:var(--accent-text); cursor:pointer}
+.tcard .tgo:hover{text-decoration:underline; text-underline-offset:3px}
+.tcard .tt{font:600 var(--t-subhead)/20px var(--font); color:var(--label)}
+.tcard .td{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); margin-top:2px}
+.tcard .tq{font:400 var(--t-body)/22px var(--font); color:var(--label); margin-top:var(--s2)}
+.tcmd{margin:var(--s2) 0 0; padding:var(--s2) var(--s3); font:400 13px/1.5 var(--mono); color:var(--label); background:var(--fill-2); border-radius:var(--r-sm);
+  white-space:pre-wrap; overflow-wrap:anywhere; max-height:9em; overflow:auto}
+.trow{display:flex; flex-direction:column; align-items:stretch; gap:6px; margin-top:var(--s3)}
+.trow .askbtn{justify-content:flex-start; min-height:32px; padding:6px 12px; text-align:left; white-space:normal; overflow-wrap:anywhere; font:500 var(--t-subhead)/20px var(--font)}
+.trow .askbtn.deny{color:var(--red-text); background:transparent; margin-top:4px; font-size:13px; min-height:28px}
+.trow .askbtn.deny:hover{background:var(--red-tint)}
+.trow .askbtn.spent{opacity:.5; pointer-events:none}
+.tcard.k-end .trow,.tcard.k-copy .trow,.tend .trow{flex-direction:row; flex-wrap:wrap}
+
+/* the terminal */
+.tbody{position:relative; flex:1; min-height:0; margin:var(--s3); border-radius:var(--r-sm); overflow:hidden; background:var(--term-bg, #ffffff)}
+.tview{position:absolute; inset:var(--s2) 2px var(--s2) var(--s3); display:none}
+.tview.on{display:block}
+.tview .xterm{height:100%}
+.tview .xterm .xterm-viewport,.tview .xterm .composition-view{background-color:var(--term-bg) !important}
+.tend,.tpop{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(460px, 90%); z-index:3; padding:var(--s4) var(--s5);
+  border-radius:var(--r-md); background:var(--bg-elevated); box-shadow:var(--shadow-sheet); border:.5px solid var(--separator)}
+.tend .tq,.tpop .tq{font:400 var(--t-body)/22px var(--font); color:var(--label)}
+.tview.popped .xterm{opacity:.18}
+
+/* the foot of the pane */
+.tfoot{display:flex; align-items:center; gap:var(--s3); padding:0 var(--s4) var(--s3); min-height:22px; flex:none; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); white-space:nowrap; overflow:hidden}
+.tfoot .tff{overflow:hidden; text-overflow:ellipsis; min-width:0; font-family:var(--mono); font-size:12px}
+.tfoot .tfc{color:var(--label-2); flex:none}
+.tfoot .tfs{font-weight:600; color:var(--label); flex:none}
+.tfoot .tfs.run{color:var(--green-text)} .tfoot .tfs.need{color:var(--orange-text)} .tfoot .tfs.fail{color:var(--red-text)} .tfoot .tfs.end{color:var(--label-2)}

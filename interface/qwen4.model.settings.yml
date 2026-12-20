@@ -1,0 +1,11 @@
+- name: openai/qwen4
+  edit_format: diff
+  use_repo_map: true
+  use_temperature: 0
+  streaming: true
+  examples_as_sys_msg: true
+  extra_params:
+    max_tokens: 8192
+    extra_body:
+      chat_template_kwargs:
+        enable_thinking: false

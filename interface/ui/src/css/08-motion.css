@@ -1,0 +1,22 @@
+/* -----------------------------------------------------------------------------------------------------
+   MOTION. Functional, 0.15–0.35 s, never blocking. The more often a thing happens the less it moves:
+   a message appearing or a row refreshing gets at most a 0.15 s fade; a pulse or a wipe only for occasional
+   moments (a prompt answered, a new question, the "Send it?" row, a fired instruction); a real entrance only
+   for rare ones (settings, the asleep screen). His voice line is the one continuous animation.
+   With reduced motion all of it is removed: state changes at once and the words carry it.
+   ----------------------------------------------------------------------------------------------------- */
+@keyframes fadein{from{opacity:0} to{opacity:1}}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0); opacity:.4} to{clip-path:inset(0 0 0 0); opacity:1}}
+@keyframes entrance{from{opacity:0; transform:translateY(8px) scale(.98)} to{opacity:1; transform:none}}
+@keyframes pulse{0%{transform:scale(1)} 45%{transform:scale(1.04)} 100%{transform:scale(1)}}
+@keyframes ring{0%{box-shadow:0 0 0 0 var(--accent-tint), inset 0 0 0 2px var(--accent)} 100%{box-shadow:0 0 0 8px transparent, inset 0 0 0 2px transparent}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes corebeat{0%,100%{transform:scale(.8)} 50%{transform:scale(1.15)}}
+@keyframes breathe{0%,100%{opacity:1} 50%{opacity:.35}}
+.pulse{animation:pulse .2s ease-out}
+.prow.pulse,.tcard.pulse,.ibitem.pulse{animation:ring .35s ease-out}
+.reveal{animation:wipe .25s var(--ease) both}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important}
+}

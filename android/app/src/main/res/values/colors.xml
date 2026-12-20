@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light tokens of docs/design.md (the dark ones are in values-night). Used by the window, the widget and notifications. -->
+<resources>
+    <color name="bg">#FFFFFFFF</color>
+    <color name="bg2">#FFF2F2F7</color>
+    <color name="label">#FF000000</color>
+    <color name="label2">#BA3C3C43</color>
+    <color name="accent">#FF007AFF</color>
+    <color name="accent_fill">#FF0071EC</color>
+    <color name="accent_text">#FF0062CE</color>
+    <color name="orange_text">#FFA15C00</color>
+    <color name="widget_bg">#FFFFFFFF</color>
+    <color name="widget_edge">#4A3C3C43</color>
+    <!-- the starting window: dark, because dark is the app's default appearance -->
+    <color name="start_bg">#FF1C1C1E</color>
+</resources>

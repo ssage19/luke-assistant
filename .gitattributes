@@ -1,0 +1,4 @@
+# Shell scripts run on Linux, macOS and in Git Bash: a checkout with core.autocrlf must not give them CRLF line ends.
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -1,0 +1,60 @@
+/* -----------------------------------------------------------------------------------------------------
+   PLAIN DESCRIPTIONS IN SETUP AND SETTINGS (2026-12-19; 43-setup-help.js). The wizard's "why we ask" lines,
+   "Recommended for you", where each choice sends your words, "How?" steps, "Skip for now" lines, step names on
+   the dots and the progress words; the Settings search and the footnotes added under rows that had none.
+   ----------------------------------------------------------------------------------------------------- */
+/* the wizard */
+.wzwhy{margin:-6px 0 0; font:500 var(--t-callout)/22px var(--font); color:var(--label)}
+.wzskipline{margin:var(--s2) 0 0; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.wzskipline b{font-weight:600; color:var(--label)}
+.wiz .shelp{margin:0}
+.wzwhere{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.wzwhy2{font:500 var(--t-footnote)/18px var(--font); color:var(--accent-text)}
+.wzcard.recd .wzrec{color:var(--accent-text)}
+.wzcard[aria-checked="true"] .wzrec{background:var(--bg-cell)}         /* a tint on a tint fell under 4.5:1 */
+.wzbest{font-weight:600; color:var(--accent-text)}
+
+/* "How?": a quiet text button; the steps glide open below it (glideToggle) */
+.how{display:flex; flex-direction:column; align-items:flex-start; gap:var(--s2)}
+.howbtn{min-height:32px; padding:0 2px; font:500 var(--t-body)/20px var(--font); color:var(--accent-text); border-radius:6px}
+.howbtn:hover{text-decoration:underline}
+.howbtn:focus-visible{outline:3px solid var(--ring); outline-offset:2px}
+.howlist{margin:0; padding:var(--s3) var(--s3) var(--s3) calc(var(--s3) + 20px); border-radius:var(--r-sm); background:var(--fill-3);
+  display:flex; flex-direction:column; gap:6px; font:400 var(--t-subhead)/20px var(--font); color:var(--label); align-self:stretch; overflow-wrap:anywhere}
+.howlist code{font:400 12px/18px var(--mono); padding:1px 6px; border-radius:5px; background:var(--fill-2); color:var(--label); overflow-wrap:anywhere}
+.howlist li::marker{color:var(--label); font-variant-numeric:tabular-nums}
+
+/* progress: the step names on the dots (hover or keyboard focus), the words in the footer */
+.wzdots li{position:relative; outline:none}
+.wzdots li:focus-visible{box-shadow:0 0 0 3px var(--ring)}
+.wzdots li::after{content:attr(data-name); position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); z-index:2; white-space:nowrap;
+  padding:3px 8px; border-radius:6px; background:var(--label); color:var(--bg); font:500 var(--t-caption)/16px var(--font);
+  opacity:0; pointer-events:none; transition:opacity var(--dur-fast) ease-out}
+.wzdots li:hover::after,.wzdots li:focus-visible::after{opacity:1}
+.wzdots li[aria-current="step"]::after{transform:translateX(-50%) scale(.8)}      /* the current dot is scaled 1.25; keep its label the same size */
+.wzprogtxt{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); margin-left:var(--s2)}
+.wzprogtxt:empty{display:none}
+
+/* Settings: the search field (top of the sidebar; above the sections when the sidebar is hidden) */
+.setsearch{position:relative; margin:0 0 var(--s2)}
+.setsearch input{width:100%; min-height:32px; padding:6px 10px 6px 30px; border:0; border-radius:8px; background:var(--fill-2); color:var(--label);
+  font:400 var(--t-subhead)/20px var(--font);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:10px center}
+.setsearch input::placeholder{color:var(--placeholder)}
+.setsearch input:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+.setbody > .setsearch{position:sticky; top:calc(-1 * var(--s4)); z-index:3; padding:var(--s2) 0; background:var(--sheet)}
+.setnomatch{margin:var(--s4) var(--s4); font:400 var(--t-body)/20px var(--font); color:var(--label-2)}
+.drawer .shide{display:none !important}
+.drawer.searching .list > *::before{display:none}           /* hidden rows would leave stray hairlines */
+.drawer.searching .adv{display:block}
+.advhelp{padding:0 var(--s4) 6px; margin-top:-4px}
+.btnhelp{padding:0 var(--s4); margin-top:-4px}
+.btnlist > .shelp{padding:0 var(--s4)}
+
+@media (max-width:899px){
+  .howbtn,.setsearch input{min-height:44px}
+}
+@media (prefers-reduced-motion: reduce){
+  .wzdots li::after{transition:none}
+}

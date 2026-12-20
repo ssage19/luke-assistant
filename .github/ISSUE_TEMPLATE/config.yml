@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/ssage19/luke-assistant/discussions
+    about: Ask how to do something, or talk an idea through before it becomes a request.
+  - name: Setup and troubleshooting
+    url: https://github.com/ssage19/luke-assistant#install
+    about: Installing, updating and removing LUKE, and what `doctor.py` checks.
+  - name: Security problems
+    url: https://github.com/ssage19/luke-assistant/security/policy
+    about: Please report security issues privately, as SECURITY.md describes, not in a public issue.
