@@ -169,8 +169,8 @@ including Android push notifications, are in [interface/README.md](interface/REA
 
 ## Updates
 
-Luke checks his GitHub releases every six hours. When a new one is out he downloads it, checks its SHA-256, and
-installs it once he has not been used for five minutes. Your profile, settings, memories, keys and models are never
+Luke checks his GitHub releases every six hours. When a new one is out he downloads it, checks its SHA-256 and the release's
+signature (a key that never leaves the maintainer's PC), and installs it once he has not been used for five minutes. Your profile, settings, memories, keys and models are never
 touched, and anything that fails is put back. Settings › Updates has **Check Now**, **What's New**, **Roll Back** and
 the **Update automatically** switch (on by default). A git clone is fast-forwarded to the release tag only when it has
 no changes of its own.

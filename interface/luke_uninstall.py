@@ -16,7 +16,9 @@ What it does, in order, saying each step:
     default is keep). Keys kept in the system's credential store stay there when you keep your data, and are removed
     when you delete it;
  4. removes the program: a release install's whole folder; for a git checkout only what setup made (the environment,
-    models, tools, logs, the update folder), never your source tree (--keep-program does the same for a release).
+    logs, the update folder), never your source tree (--keep-program does the same for a release). In a git checkout
+    the downloaded models, voices and tools (DOWNLOADS: they can be large, slow to fetch again, and models/ may hold
+    files of your own) are kept unless you say yes when asked, or pass --delete-downloads (1.1.2).
 
 It never deletes anything outside the install folder except the entries listed in step 2. --dry-run says all of it and
 changes nothing. Standard library only (it must run after the environment is gone).
@@ -38,9 +40,10 @@ ROOT = HERE.parent
 DATA_GLOBS = ["*Assistant Profile*.md", "interface/*.json", "interface/phone", "interface/voice_check",
               "interface/channel/luke.mcp.json"]
 DATA_SKIP = {"interface/channel/luke.mcp.json"}            # written by the server at start: not yours, just removed
-MADE_BY_SETUP = ["interface/server-venv", "interface/aider-venv", "models", "tools", "interface/logs", "interface/update",
+MADE_BY_SETUP = ["interface/server-venv", "interface/aider-venv", "interface/logs", "interface/update",
                  "interface/host", "interface/claude_work", "interface/workspace", "interface/channel/node_modules",
-                 "interface/voice", "interface/luke_events.key", "interface/luke_model.key", "dist"]
+                 "interface/luke_events.key", "interface/luke_model.key", "interface/channel/luke_channel.key", "dist"]
+DOWNLOADS = ["models", "tools", "interface/voice"]       # in a git checkout: only with a yes (interface/voice: not its .py)
 AUMID = r"HKCU\Software\Classes\AppUserModelId\LUKE.Assistant"
 
 
@@ -183,19 +186,46 @@ def _rm(p, dry, root):
             pass
 
 
-def remove_program(root, dry, keep_program):
+def _download_items(root):
+    out = []
+    for rel in DOWNLOADS:
+        p = root / rel
+        if rel == "interface/voice":
+            out += [q for q in sorted(p.iterdir()) if q.suffix != ".py" and q.name != "__pycache__"] if p.is_dir() else []
+        elif p.exists() and (p.is_file() or any(p.iterdir())):
+            out.append(p)
+    return out
+
+
+def _size(paths):
+    n = 0
+    for p in paths:
+        try:
+            n += p.stat().st_size if p.is_file() else sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        except OSError:
+            pass
+    return n
+
+
+def _gb(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e8 else f"{n / 1e6:.0f} MB"
+
+
+def remove_program(root, dry, keep_program, delete_downloads=False):
     git = (root / ".git").exists()
     if git or keep_program:
         say("4. Removing what setup made (" + ("a git checkout: your source tree stays" if git else "--keep-program") + ")")
         for rel in MADE_BY_SETUP:
             p = root / rel
-            if rel == "interface/voice" and p.is_dir():
-                for q in p.iterdir():
-                    if q.suffix != ".py":
-                        _rm(q, dry, root)
-                continue
             if p.exists():
                 _rm(p, dry, root)
+        dl = _download_items(root)
+        if dl and delete_downloads:
+            for p in dl:
+                _rm(p, dry, root)
+        elif dl:
+            say(f"   kept the downloaded models, voices and tools ({_gb(_size(dl))}): "
+                + ", ".join(p.relative_to(root).as_posix() for p in dl))
         for p in root.rglob("__pycache__"):
             _rm(p, dry, root)
         return False
@@ -224,6 +254,8 @@ def main(argv=None):
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask (your data is kept unless --delete-data)")
     ap.add_argument("--delete-data", action="store_true", help="delete the profile, settings and memories instead of keeping them")
     ap.add_argument("--keep-program", action="store_true", help="remove only what setup made, keep the program files")
+    ap.add_argument("--delete-downloads", action="store_true",
+                    help="in a git checkout or with --keep-program, also delete the downloaded models, voices and tools")
     ap.add_argument("--root", help=argparse.SUPPRESS)                 # tests: another install folder
     ap.add_argument("--backup-to", help=argparse.SUPPRESS)            # tests: where the data goes
     ap.add_argument("--claude-settings", help=argparse.SUPPRESS)      # tests: another ~/.claude/settings.json
@@ -248,6 +280,11 @@ def main(argv=None):
     keep = not a.delete_data
     if items and not a.delete_data and not a.yes and not dry:
         keep = ask("Keep your profile, settings and memories (moved to a backup folder in your home folder)?", True, False)
+    del_dl = a.delete_downloads
+    dl = _download_items(root) if ((root / ".git").exists() or a.keep_program) else []
+    if dl and not del_dl and not a.yes and not dry:
+        del_dl = ask(f"Also delete the downloaded models, voices and tools ({_gb(_size(dl))})? Setup can fetch them again, "
+                     "but it takes a while, and anything of your own in models/ goes too.", False, False)
     if not dry and not a.yes and not ask("Remove Luke now?", False, False):
         say("Nothing was changed.")
         return 1
@@ -270,7 +307,7 @@ def main(argv=None):
             forget_keys(root, dry)
         for p in items:
             _rm(p, dry, root)
-    whole = remove_program(root, dry, a.keep_program)
+    whole = remove_program(root, dry, a.keep_program, del_dl)
     say()
     say("[dry run] done: nothing was changed." if dry else
         ("Luke is removed." + (" His folder disappears in a moment." if whole and P.WINDOWS else "")))

@@ -118,11 +118,25 @@ code, out = run(root, "--yes", "--claude-settings", str(s), "--backup-to", str(T
 left = tree(root) if root.exists() else {}
 check(code == 0 and "interface/luke_server.py" in left and "README.md" in left and ".git/HEAD" in left
       and "interface/voice/__init__.py" in left, "a git checkout: source files and .git stay", sorted(left))
-check(not any(k.startswith(("models/", "tools/", "interface/server-venv/", "interface/logs/", "interface/update/")) for k in left)
-      and "interface/voice/kokoro/m.onnx" not in left and "interface/luke_events.key" not in left,
-      "  ... what setup made is removed (venv, models, tools, logs, update, voices)", sorted(left))
+# changed on purpose (2026-12-20, 1.1.2): models, tools and voices stay in a git checkout unless asked
+check(not any(k.startswith(("interface/server-venv/", "interface/logs/", "interface/update/")) for k in left)
+      and "interface/luke_events.key" not in left,
+      "  ... what setup made is removed (venv, logs, update, keys)", sorted(left))
+check("models/m.gguf" in left and "tools/llama/x.exe" in left and "interface/voice/kokoro/m.onnx" in left
+      and "kept the downloaded models" in out,
+      "  ... the downloaded models, tools and voices are kept (and it says so) without a yes", out)
 check(all((TMP / "git-backup" / rel).is_file() for rel in DATA) and "interface/luke_prefs.json" not in left,
       "  ... your data moved to the backup", sorted(left))
+root, s = make("git2", git=True)
+code, out = run(root, "--yes", "--delete-downloads", "--claude-settings", str(s), "--backup-to", str(TMP / "git2-backup"))
+left = tree(root) if root.exists() else {}
+check(code == 0 and not any(k.startswith(("models/", "tools/")) for k in left) and "interface/voice/kokoro/m.onnx" not in left
+      and "interface/voice/__init__.py" in left and "interface/luke_server.py" in left,
+      "--delete-downloads in a git checkout removes models, tools and voices, never the voice code or the source", sorted(left))
+root, s = make("git3", git=True)
+code, out = run(root, "--dry-run", "--claude-settings", str(s))
+check(code == 0 and "kept the downloaded models" in out and (root / "models" / "m.gguf").is_file(),
+      "a dry run in a git checkout says the downloads would be kept", out)
 
 # ---------------------------------------------------------------- refusals
 p = subprocess.run([sys.executable, str(IFACE / "luke_uninstall.py"), "--root", str(TMP / "rel"), "--yes", "--no-system"],

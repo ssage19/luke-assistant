@@ -3,6 +3,17 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.1.2 — 2026-12-20
+
+**Safer updates**
+- Releases are now signed. Luke's updater refuses a release unless its manifest carries a valid signature from the
+  maintainer's key, which never leaves the release PC, so a release published by anyone else is never installed.
+  This works from 1.1.2 on: updating to 1.1.2 itself still uses the checks of 1.1.1.
+
+**Fixed**
+- The uninstaller no longer deletes the downloaded models, voices and tools of a git checkout without asking. It
+  asks, keeps them by default, and says what it kept; `--delete-downloads` removes them without the question.
+
 ## 1.1.1 — 2026-12-20
 
 **Fixed**

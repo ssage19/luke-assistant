@@ -17,7 +17,7 @@ IFACE = next(p / "interface" for p in HERE.parents if (p / "interface" / "luke_s
 sys.path.insert(0, str(IFACE))
 sys.path.insert(0, str(HERE))
 import luke_update as U  # noqa: E402
-from fakegh import FakeGitHub, REPO, make_zip  # noqa: E402
+from fakegh import FakeGitHub, REPO, make_zip, TEST_SEED, TEST_PUB  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
 ok = bad = 0
@@ -34,6 +34,8 @@ GH = FakeGitHub().start()
 U.API = GH.base
 U.ASSET_BASE = GH.base
 U.TEST_HTTP_HOSTS = {"127.0.0.1"}
+REAL_KEYS = U.SIGNING_KEYS
+U.SIGNING_KEYS = (TEST_PUB,)
 U.PROMPTS = lambda: 0
 CALLS = []
 PIP_OK = {"v": True}
@@ -125,6 +127,14 @@ def try_stage(desc, expect, **pub):
 
 
 try_stage("a .sha256 that disagrees with the manifest is refused", "disagree", sha="0" * 64)
+# signatures (1.1.2)
+try_stage("an unsigned release (no manifest.json.sig) is refused", "not signed", sig=False)
+try_stage("a release signed by another key is refused", "signature", sig=bytes(32))
+try_stage("a garbled signature file is refused", "signature", sig="not hex at all")
+try_stage("a manifest changed after it was signed is refused", "signature",
+          raw_manifest=b'{"name": "luke", "version": "1.1.0", "zip": "luke-1.1.0.zip", "sha256": "' + b"b" * 64 + b'"}')
+check(len(REAL_KEYS) >= 1 and all(len(bytes.fromhex(k)) == 32 for k in REAL_KEYS),
+      "the shipped updater carries at least one 32-byte public key", REAL_KEYS)
 good = make_zip("1.1.0", {**V11, "VERSION": b"1.1.0\n"})
 bad_zip = good[:-30] + bytes(30)
 man = {"name": "luke", "version": "1.1.0", "zip": "luke-1.1.0.zip", "sha256": hashlib.sha256(good).hexdigest(), "min_updater": 1}
@@ -340,7 +350,8 @@ if shutil.which("git") and (ROOT_REPO / ".git").exists():
     sys.path.insert(0, str(ROOT_REPO / "scripts"))
     import release  # noqa: E402
     ver = (ROOT_REPO / "VERSION").read_text().strip()
-    paths = release.build_package(ver, "Notes from the changelog.", ref="HEAD", dist=TMP / "dist", root=ROOT_REPO)
+    paths = release.build_package(ver, "Notes from the changelog.", ref="HEAD", dist=TMP / "dist", root=ROOT_REPO,
+                                  seed=TEST_SEED)
     zb = paths[0].read_bytes()
     man = json.loads(paths[2].read_text())
     names = __import__("zipfile").ZipFile(paths[0]).namelist()
@@ -351,7 +362,10 @@ if shutil.which("git") and (ROOT_REPO / ".git").exists():
     inzip = {n[len(f"luke-{ver}/"):] for n in names if not n.endswith("/")}
     check(inzip == tracked, "  ... it holds exactly git's tracked files at HEAD", (len(inzip), len(tracked)))
     root = new_install("real", version="0.9.0")
-    GH.publish(ver, {}, zip_bytes=zb, manifest=man)
+    sigtxt = paths[3].read_text().strip()
+    check(paths[3].name == "manifest.json.sig" and U.signed_ok(paths[2].read_bytes(), bytes.fromhex(sigtxt)),
+          "  ... and manifest.json.sig is a valid signature of the manifest's bytes", sigtxt)
+    GH.publish(ver, {}, zip_bytes=zb, manifest=man, sig=sigtxt, raw_manifest=paths[2].read_bytes())
     st = U.check(force=True)
     r = U.apply_staged() if st.get("staged") else {"ok": False, "error": st.get("error")}
     check(r["ok"] and (root / "VERSION").read_text().strip() == ver and (root / "interface/luke_update.py").is_file()

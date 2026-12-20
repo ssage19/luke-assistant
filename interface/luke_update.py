@@ -16,7 +16,9 @@ Routes (Luke's page only, wired like /setup/*: luke_term.check = loopback, his O
 How an update travels (every step can stop it; nothing is half applied):
  1. check: GET https://api.github.com/repos/<REPO>/releases/latest (ETag, so an unchanged answer costs nothing), at most
     every six hours and on demand. A private repository answers 404: that is said plainly and nothing else happens.
- 2. stage: the release must carry luke-<v>.zip, luke-<v>.zip.sha256 and manifest.json (scripts/release.py makes them).
+ 2. stage: the release must carry luke-<v>.zip, luke-<v>.zip.sha256, manifest.json and (since 1.1.2) manifest.json.sig,
+    an Ed25519 signature of the manifest's exact bytes by a key in SIGNING_KEYS (luke_sign; scripts/release.py signs
+    with a key kept only on the release PC), so a release published by anyone else is refused.
     Their download addresses must be that repository's own release assets (https only; redirects only to GitHub's
     download hosts), sizes are capped, the zip's SHA-256 must equal both the .sha256 file and the manifest, and the
     manifest must name this version and an updater this one understands. The zip is unpacked by luke_archive's
@@ -64,6 +66,9 @@ DOWNLOAD_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets
                   "github-releases.githubusercontent.com", "codeload.github.com")
 TEST_HTTP_HOSTS = set()             # tests only: hosts a stand-in may use over plain http (never set by Luke)
 UPDATER = 1                         # a manifest whose min_updater is higher needs the installer run again by hand
+# Ed25519 public keys (hex) whose signature on manifest.json is accepted (scripts/release.py --new-signing-key). A new
+# key is added here one release BEFORE it signs anything, so copies that update in between already know it.
+SIGNING_KEYS = ("7961c4df8d60444628617866c2b4ae586e37f48a9551f5df2939f5ca4d0f2639",)
 CHECK_EVERY_S = 6 * 3600
 IDLE_S = 300
 MAX_ZIP = 300 * 1024 * 1024
@@ -302,6 +307,12 @@ def _fetch_asset(rel, name, cap):
     return a
 
 
+def signed_ok(raw, sig):
+    """manifest.json's exact bytes carry a valid signature by one of SIGNING_KEYS (luke_sign, standard library)."""
+    import luke_sign
+    return any(luke_sign.verify(bytes.fromhex(k), raw, sig) for k in SIGNING_KEYS)
+
+
 def _small(rel, name):
     a = _fetch_asset(rel, name, 64 * 1024)
     with _open(a["url"], timeout=60) as r:
@@ -353,8 +364,17 @@ def _staged_ok(sg):
 
 def _stage_zip(rel):
     v = rel["version"]
+    raw = _small(rel, "manifest.json")
+    if "manifest.json.sig" not in rel["assets"]:
+        raise UpdateError(f"refused: the release {rel['tag']} is not signed; run the installer again if you trust it")
     try:
-        man = json.loads(_small(rel, "manifest.json"))
+        sig = bytes.fromhex(_small(rel, "manifest.json.sig").decode("ascii", "replace").strip())
+    except ValueError:
+        sig = b""
+    if not signed_ok(raw, sig):
+        raise UpdateError("refused: the release's signature is not Luke's (manifest.json.sig does not match)")
+    try:
+        man = json.loads(raw)
     except ValueError:
         raise UpdateError("refused: the release's manifest.json is not JSON")
     zname = f"luke-{v}.zip"

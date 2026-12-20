@@ -9,11 +9,18 @@ t_install_oneline.py; nothing here reaches the network.
 import hashlib
 import io
 import json
+import sys
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = "ssage19/luke-assistant"
+from pathlib import Path  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "interface"))
+import luke_sign  # noqa: E402
+
+TEST_SEED = bytes(range(1, 33))                       # the stand-in releases' signing key (tests only)
+TEST_PUB = luke_sign.public_key(TEST_SEED).hex()      # put in luke_update.SIGNING_KEYS by the tests
 
 
 def make_zip(version, files, prefix=True, extra=None):
@@ -110,9 +117,11 @@ class FakeGitHub:
         self.srv.shutdown()
 
     def publish(self, version, files, zip_bytes=None, sha=None, manifest=None, url_of=None, notes="New things.",
-                tag=None, extra=None, min_updater=1):
+                tag=None, extra=None, min_updater=1, sig=None, raw_manifest=None):
         """A release of `version` whose package holds `files` (+ VERSION). sha / manifest override the published
-        checksum file and manifest; url_of(name) overrides an asset's download address."""
+        checksum file and manifest; url_of(name) overrides an asset's download address. sig: None = signed with
+        TEST_SEED, False = no manifest.json.sig, a seed (32 bytes) = signed with that key, a str = that file's text.
+        raw_manifest: the manifest's published bytes (after signing the normal ones: a manifest changed later)."""
         tag = tag or "v" + version
         files = dict(files)
         files.setdefault("VERSION", (version + "\n").encode())
@@ -124,6 +133,14 @@ class FakeGitHub:
                                                       "min_updater": min_updater, "repo": REPO}
         self.assets = {zname: z, zname + ".sha256": ((sha or digest) + "  " + zname + "\n").encode(),
                        "manifest.json": json.dumps(man).encode()}
+        if sig is not False:
+            if isinstance(sig, str):
+                self.assets["manifest.json.sig"] = sig.encode()
+            else:
+                key = sig if isinstance(sig, bytes) else TEST_SEED
+                self.assets["manifest.json.sig"] = luke_sign.sign(key, self.assets["manifest.json"]).hex().encode()
+        if raw_manifest is not None:
+            self.assets["manifest.json"] = raw_manifest
         url_of = url_of or (lambda n: f"{self.base}/{REPO}/releases/download/{tag}/{n}")
         self.release = {"tag_name": tag, "name": f"LUKE {version}", "body": notes, "draft": False, "prerelease": False,
                         "published_at": "2026-12-19T10:00:00Z", "html_url": f"{self.base}/{REPO}/releases/tag/{tag}",

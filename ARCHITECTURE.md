@@ -33,7 +33,7 @@ Claude Code sessions in this repository; `interface/README.md` describes how Luk
 | **Phone** | `luke_phone.py` (+ `_chat`, `_push`, `_http`, `_web`), `luke_webpush.py`, `luke_remote.py`, `phone_web/`, `android/` | The phone API on 127.0.0.1:8755, published only to the user's own tailnet with `tailscale serve`. Pairing by a 6-digit code, bearer tokens stored hashed, Web Push (VAPID) or FCM. |
 | **Speech** | `luke_stt.py` (Parakeet), `luke_wake.py` (Whisper wake phrase), `luke_voice.py` / `luke_say.py` (Kokoro, Piper, how text is spoken), `luke_tune.py` | All on the PC; audio is never written to disk except the user's own voice-check recordings. |
 | **Memory** | `luke_learn.py` | Notes the user asked for, and lasting facts found in the user's own recent words (Claude Haiku, only with a Claude provider), each shown once with Undo. |
-| **Setup, updates and health** | `setup.py`, `luke_update.py`, `luke_uninstall.py`, `doctor.py`, `requirements.txt`, `install.*`, `uninstall.*` | First-time setup with checksummed model downloads; updates from GitHub releases (SHA-256 checked, applied while idle, rolled back on any error); removal; a read-only health report. |
+| **Setup, updates and health** | `setup.py`, `luke_update.py`, `luke_uninstall.py`, `doctor.py`, `requirements.txt`, `install.*`, `uninstall.*` | First-time setup with checksummed model downloads; updates from GitHub releases (signed manifest and SHA-256 checked, applied while idle, rolled back on any error); removal; a read-only health report. |
 
 ## A turn, end to end
 

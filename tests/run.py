@@ -65,6 +65,7 @@ SUITES = [
     ("setup and providers",   "eval/setup2_build/t_setup_routes.py", ""),
     ("installer dry run",     "eval/setup2_build/t_install_dry.py", ""),
     ("updater",               "eval/update_build/t_update.py", ""),
+    ("release signatures",    "eval/update_build/t_sign.py", ""),
     ("one-line install",      "eval/update_build/t_install_oneline.py", ""),
     ("uninstall",             "eval/update_build/t_uninstall.py", ""),
     ("diagnostics report",    "eval/update_build/t_diag.py", ""),
