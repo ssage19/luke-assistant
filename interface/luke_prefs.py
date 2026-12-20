@@ -19,6 +19,9 @@ the browser (`luke.settings`); these live here because the server acts on them.
                   its base URL (ending before /chat/completions) and the model.
     learn         Learn lasting facts about the user from their own words to Luke (luke_learn.py; 2026-12-19). On by
                   default; off = only what they ask him to remember ("Only when I ask").
+    project_roots Folders under which the phone may browse, create a new project folder and start a task there
+                  (luke_newproj.py; 1.2.0). Empty by default: nothing is browsable until the user adds a place on the PC.
+                  Each entry is checked by luke_newproj.root_problem (never a system folder or the Users folder itself).
     setup         The first-run wizard: "" not decided yet (decided once at the first start: an existing install with a
                   profile and a working provider counts as done), "done", or "open" (shown until POST /setup/done).
 
@@ -34,7 +37,7 @@ HERE = Path(__file__).resolve().parent
 STORE = HERE / "luke_prefs.json"
 DEFAULTS = {"channelEnter": False, "ruleOffers": True, "provider": "claude_code", "local_model": "", "local_path": "",
             "openai_model": "", "gemini_model": "", "compat_kind": "", "compat_base": "", "compat_model": "", "setup": "",
-            "learn": True}
+            "learn": True, "project_roots": []}
 PROVIDERS = ("claude_code", "anthropic_api", "openai_api", "openai_codex", "gemini_api", "gemini_cli", "openai_compatible", "local")
 CHOICES = {"provider": PROVIDERS, "setup": ("", "done", "open"),
            "compat_kind": ("", "openrouter", "ollama", "lmstudio", "custom")}     # keys whose value must be one of these

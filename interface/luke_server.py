@@ -1770,6 +1770,10 @@ def main():
         luke_learn.enable(HERE / "luke_learn_state.json")      # Luke learns from what you say (luke_learn.py)
         luke_learn.start()
     except Exception as e: print(f"learning: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
+    try:
+        import luke_newproj                                    # 1.2.0: "Where new projects go" (phone folder browser)
+        luke_newproj.register()
+    except Exception as e: print(f"new projects from the phone: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
     try: luke_update.start(sys.modules[__name__])  # updates: checked every six hours, installed when he is idle
     except Exception as e: print(f"updates: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
     try: luke_phone.start(sys.modules[__name__])   # the phone API on 127.0.0.1:8755 (publish with tailscale serve)

@@ -233,6 +233,25 @@ Messages in `GET /phone/session` may carry `"answer":true`: the user's answer to
 - `POST /phone/session/upload?id=&name=&caption=` (raw body, ≤12 MB; jpg/png/pdf/text) → `{"ok","saved":".luke_phone/…"}`.
 - Feed events: `asking` (`session_id`, `sig`, `options:[{n,label}]`, `free`, `prompt_kind`), `limit`, `away`; `reply` lines.
 
+### New projects: browse and New Folder (1.2.0, 2026-12-20; server `luke_newproj.py`)
+The user chooses "Where new projects go" on the PC (Settings › Phones); nothing is browsable until they do. The phone
+browses only under those places, two levels deep, sees folder names only, and never sends or receives a whole path.
+- `GET /phone/folders?root=<key>&path=<name>` (`root` omitted = the first place; `path` "" or one folder name) →
+  `{"roots":[{"key","name","path_hint"}],"root","path","here","here_key","entries":[{"name","key","git","kids"}],
+  "can_create","message"?}`. `roots` empty → `message` says to choose a place on the PC. Each entry's `key` is a
+  `/phone/new` key (start a task in that folder); `here_key` is the folder being shown (one level down; "" for a place
+  that is a drive or a whole home); `git` = it is a repository; `kids` = it has folders to open (only at the top level).
+  Hidden, system, private (AppData, .ssh, …), `node_modules`-like folders, files, links and junctions are never listed.
+  `404 not_found` with a message for a place that is gone, a path deeper than one name, or anything not a plain child.
+- `POST /phone/folder/new {"root","path","name","git":true}` → `{"ok","key","name","git","note"}`. `name`: one folder
+  name, 64 characters at most, none of `< > : " / \ | ? *`, not starting with `. $ ~ -`, not ending in a dot or space,
+  not a Windows device name. Made in the place (`path` "") or one level down; `git` (default true) runs `git init`
+  (`git:false` in the answer and a `note` when git is missing). `409 refused` with a message for a bad or existing
+  name, too deep, or a place that is gone. Then start the task with `POST /phone/new {"key": <its key>, …}` as usual.
+  Allowance: the quick-action one plus 10 new folders an hour. Feed event `folder` ("Made a new folder, X, from your phone").
+- A new folder is untrusted by Claude Code: the first session there shows its folder-trust question, which the phone
+  answers like any prompt (session view, `prompt_kind` "trust").
+
 ### `POST /phone/fcm_token`
 `{"token":"<FCM registration token>"}` → `200 {"ok":true}`. `{"token":""}` turns push off for this device.
 

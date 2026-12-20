@@ -59,6 +59,9 @@
     search: [['circle', { cx: 11, cy: 11, r: 8 }], ['path', { d: 'm21 21-4.3-4.3' }]],
     check: [['path', { d: 'M20 6 9 17l-5-5' }]],
     smartphone: [['rect', { width: 14, height: 20, x: 5, y: 2, rx: 2, ry: 2 }], ['path', { d: 'M12 18h.01' }]],
+    'folder-plus': [['path', { d: 'M12 10v6' }], ['path', { d: 'M9 13h6' }],
+      ['path', { d: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z' }]],
+    plus: [['path', { d: 'M5 12h14' }], ['path', { d: 'M12 5v14' }]],
   };
   const NS = 'http://www.w3.org/2000/svg';
   function icon(name) {
@@ -1374,6 +1377,157 @@
     renderAnswer();
   }
 
+  // ---------------------------------------------------------------- New Task: a project, or a folder (1.2.0)
+  // A project from GET /phone/projects, or a folder under "Where new projects go" (GET /phone/folders: names only,
+  // two levels), with New Folder (POST /phone/folder/new, git init unless switched off). The task starts with
+  // POST /phone/new {key, prompt}: the phone sends keys, never a path.
+  const NAME_BAD = /[<>:"/\\|?*\u0000-\u001f\u007f]/;
+  const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+  function folderNameProblem(v) {
+    const n = String(v || '').trim();
+    if (!n) return 'Give the folder a name.';
+    if (n.length > 64) return 'That name is too long (64 characters at most).';
+    if (NAME_BAD.test(n)) return 'A folder name can’t hold < > : " / \\ | ? *';
+    if (/^[.$~-]/.test(n) || /[. ]$/.test(n)) return 'A folder name can’t start with . $ ~ - or end with a dot or a space.';
+    if (RESERVED.test(n.split('.')[0])) return 'Windows keeps that name for itself.';
+    return '';
+  }
+  function openTask() {
+    S.task = { mode: 'projects', projects: null, f: null, root: '', path: '', pick: null, prompt: '', mk: null, error: '', busy: false, loading: false };
+    renderTask(); loadTaskProjects();
+  }
+  function closeTask() { S.task = null; renderTask(); }
+  async function loadTaskProjects() {
+    const t = S.task;
+    try { const r = await api('GET', 'projects'); if (S.task !== t) return; t.projects = r.projects || []; }
+    catch (e) { if (S.task !== t) return; t.projects = []; t.error = e.message; failed(e, true); }
+    renderTask();
+  }
+  async function loadFolders(root, path) {
+    const t = S.task; t.loading = true; renderTask();
+    try {
+      const q = new URLSearchParams(); if (root) q.set('root', root); if (path) q.set('path', path);
+      const qs = q.toString().replace(/\+/g, '%20');           // the route check refuses "+": spaces as %20
+      const r = await api('GET', 'folders' + (qs ? '?' + qs : ''));
+      if (S.task !== t) return;
+      t.f = r; t.root = r.root || ''; t.path = r.path || ''; t.error = '';
+    } catch (e) { if (S.task !== t) return; t.error = e.message; if (!t.f) t.f = { roots: [], entries: [], message: e.message }; failed(e, true); }
+    t.loading = false; renderTask();
+  }
+  function choice(t, key, label, sub, opener, name) {
+    const on = !!t.pick && t.pick.key === key;
+    return h('div', { class: 'cell pickrow' + (on ? ' on' : ''), 'data-flip': 'k:' + key },
+      h('button', { class: 'pickbtn', type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false',
+        onclick: () => { t.pick = { key, name: name || label }; renderTask(); } },
+        h('span', { class: 'cell-main' }, h('span', { class: 'cell-title', text: label }), sub ? h('span', { class: 'cell-sub', text: sub }) : null),
+        h('span', { class: 'tick', 'aria-hidden': 'true' }, on ? icon('check') : null)),
+      opener ? h('button', { class: 'opener', type: 'button', 'aria-label': 'Open ' + label, onclick: opener }, icon('chevron-right')) : null);
+  }
+  function taskProjects(t) {
+    if (!t.projects) return [h('div', { class: 'list' }, ...skeleton(3))];
+    if (!t.projects.length) return [h('div', { class: 'empty', text: 'No projects yet. Make one under Folders.' })];
+    return [h('div', { class: 'list pick', role: 'radiogroup', 'aria-label': 'Project' },
+      ...t.projects.slice(0, 40).map((p) => choice(t, p.key, p.name, p.folder && p.folder !== p.name ? p.folder : '')))];
+  }
+  function taskFolders(t) {
+    const f = t.f, out = [];
+    if (!f) return [h('div', { class: 'list' }, ...skeleton(3))];
+    if (!f.roots || !f.roots.length) return [h('div', { class: 'empty', text: f.message || 'Choose where new projects go on the PC: Settings › Phones.' })];
+    if (f.roots.length > 1) {
+      out.push(h('div', { class: 'places', role: 'radiogroup', 'aria-label': 'Place' }, ...f.roots.map((r) =>
+        h('button', { class: 'place', type: 'button', role: 'radio', 'aria-checked': r.key === t.root ? 'true' : 'false', title: r.path_hint || '',
+          text: r.name || r.path_hint, onclick: () => { if (r.key === t.root && !t.path) return; t.pick = null; t.mk = null; loadFolders(r.key, ''); } }))));
+    }
+    out.push(h('div', { class: 'crumb' },
+      t.path ? h('button', { class: 'btn plain', type: 'button', onclick: () => { t.mk = null; loadFolders(t.root, ''); } }, icon('chevron-left'), 'Back') : null,
+      h('span', { class: 'here', text: f.here || '' }), t.loading ? h('span', { class: 'sr', role: 'status', text: 'Loading folders.' }) : null));
+    const list = h('div', { class: 'list pick', role: 'radiogroup', 'aria-label': 'Folder' });
+    if (f.here_key) list.append(choice(t, f.here_key, 'Use ' + (t.path || f.here), 'This folder itself', null, t.path || f.here));
+    for (const e of f.entries || []) {
+      list.append(choice(t, e.key, e.name, e.git ? 'Git repository' : '', e.kids ? () => { t.mk = null; loadFolders(t.root, e.name); } : null));
+    }
+    if (!(f.entries || []).length && !f.here_key) list.append(h('div', { class: 'cell', text: 'No folders here yet.' }));
+    out.push(list);
+    if (f.can_create) out.push(newFolderBlock(t));
+    return out;
+  }
+  function newFolderBlock(t) {
+    if (!t.mk) {
+      return h('div', { class: 'act-row' }, h('button', { class: 'btn plain', type: 'button', onclick: () => {
+        t.mk = { name: '', git: true, err: '', busy: false }; renderTask(); setTimeout(() => { const i = $('mkName'); if (i) i.focus(); }, 0);
+      } }, icon('folder-plus'), 'New Folder'));
+    }
+    const m = t.mk;
+    const inp = h('input', { id: 'mkName', type: 'text', maxlength: 64, placeholder: ' ', autocomplete: 'off', autocapitalize: 'words',
+      enterkeyhint: 'done', 'aria-describedby': 'mkErr' });
+    inp.value = m.name;
+    const err = h('p', { class: 'err', id: 'mkErr', role: 'alert', text: m.err });
+    const mb = h('button', { class: 'btn small', type: 'button', text: m.busy ? 'Making…' : 'Make Folder', onclick: makeFolder });
+    mb.disabled = m.busy || !!folderNameProblem(m.name);
+    inp.addEventListener('input', () => {
+      m.name = inp.value; m.err = m.name.trim() ? folderNameProblem(m.name) : '';
+      err.textContent = m.err; mb.disabled = m.busy || !!folderNameProblem(m.name);
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); makeFolder(); } });
+    const sw = h('button', { class: 'switch', type: 'button', role: 'switch', 'aria-label': 'Start a git repository', 'aria-checked': m.git ? 'true' : 'false',
+      onclick: () => { m.git = !m.git; sw.setAttribute('aria-checked', m.git ? 'true' : 'false'); pulse(sw); } });
+    return h('div', { class: 'mk' }, h('div', { class: 'label', text: 'New folder in ' + (t.f.here || '') }),
+      h('label', { class: 'fl' }, inp, h('span', { class: 'fl-l', text: 'Folder name' })), err,
+      h('div', { class: 'list' }, h('div', { class: 'cell' }, h('span', { class: 'cell-main' }, h('span', { class: 'cell-title', text: 'Start a git repository' }),
+        h('span', { class: 'cell-sub', text: 'So Claude’s changes show as diffs on the phone.' })), sw)),
+      h('div', { class: 'mkbtns' }, h('button', { class: 'btn plain', type: 'button', text: 'Cancel', onclick: () => { t.mk = null; renderTask(); } }), mb));
+  }
+  async function makeFolder() {
+    const t = S.task, m = t && t.mk; if (!m || m.busy) return;
+    const why = folderNameProblem(m.name); if (why) { m.err = why; renderTask(); return; }
+    m.busy = true; renderTask();
+    try {
+      const r = await api('POST', 'folder/new', { root: t.root, path: t.path, name: m.name.trim(), git: m.git });
+      if (S.task !== t) return;
+      t.mk = null; t.pick = { key: r.key, name: r.name };
+      toast('Made ' + r.name + (r.git ? ', a git repository.' : '.') + (r.note ? ' ' + r.note.charAt(0).toUpperCase() + r.note.slice(1) + '.' : ''));
+      await loadFolders(t.root, t.path);
+      return;
+    } catch (e) { if (S.task !== t) return; m.busy = false; m.err = e.message; failed(e, true); }
+    renderTask();
+  }
+  async function startTask() {
+    const t = S.task; if (!t || !t.pick || t.busy) return;
+    t.busy = true; t.error = ''; renderTask();
+    try {
+      const r = await api('POST', 'new', { key: t.pick.key, prompt: t.prompt.trim() });
+      closeTask(); toast('Started a new session in ' + r.name + '.');
+      await refreshSessions();
+      if (r.session_id) openSession(r.session_id);
+    } catch (e) { if (S.task !== t) return; t.busy = false; t.error = e.message; failed(e, true); renderTask(); }
+  }
+  function renderTask() {
+    const wrap = $('taskPanel'), t = S.task, had = !wrap.hidden;
+    const keep = document.activeElement && document.activeElement.id;           // a re-render keeps the field you were in
+    wrap.hidden = !t; wrap.replaceChildren(); document.body.classList.toggle('typing', !!t || !!S.answer);
+    if (!t) return;
+    const sheet = h('div', { class: 'sheet task', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'taskTitle' });
+    const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true', onclick: () => { if (!t.busy) closeTask(); } });
+    if (had) { sheet.style.animation = 'none'; scrim.style.animation = 'none'; }
+    const head = h('div', { class: 'sheet-head' }, h('button', { class: 'btn plain', type: 'button', text: 'Cancel', onclick: closeTask }),
+      h('h2', { id: 'taskTitle', text: 'New Task' }), h('span'));
+    sheet.append(h('div', { class: 'grabber', 'aria-hidden': 'true' }), head);
+    rubberBand(sheet, [sheet.firstChild, head], () => !t.busy && closeTask());
+    sheet.append(h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Where it runs' },
+      ...[['projects', 'Projects'], ['folders', 'Folders']].map(([k, lab]) => h('button', { type: 'button', role: 'radio', 'aria-checked': t.mode === k ? 'true' : 'false', text: lab,
+        onclick: () => { if (t.mode === k) return; t.mode = k; t.error = ''; t.mk = null; renderTask(); if (k === 'folders' && !t.f) loadFolders('', ''); } }))));
+    sheet.append(...(t.mode === 'projects' ? taskProjects(t) : taskFolders(t)));
+    const ta = h('textarea', { id: 'taskText', rows: 3, maxlength: 4000, placeholder: ' ' });
+    ta.value = t.prompt; ta.addEventListener('input', () => { t.prompt = ta.value; });
+    const sb = h('button', { class: 'btn prominent block', type: 'button', text: t.busy ? 'Starting…' : 'Start', onclick: startTask });
+    sb.disabled = t.busy || !t.pick;
+    sheet.append(h('div', { class: 'label', text: t.pick ? 'Runs in ' + t.pick.name : 'Choose where it runs' }),
+      h('label', { class: 'fl' }, ta, h('span', { class: 'fl-l', text: 'First instruction (optional)' })),
+      h('p', { class: 'err', role: 'alert', text: t.error }), sb);
+    wrap.append(scrim, sheet);
+    if (keep && (keep === 'mkName' || keep === 'taskText')) { const el = $(keep); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) { /* none */ } } }
+  }
+
   // ---------------------------------------------------------------- sessions and the inbox
   async function refreshSessions() {
     try {
@@ -1794,6 +1948,7 @@
     for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => show(b.dataset.tab));
     $('sessBack').addEventListener('click', () => { S.sessionId = null; S.session = null; show('sessions'); });
     $('sessStop').addEventListener('click', stopSession);
+    $('newTaskBtn').addEventListener('click', openTask);
     $('sessSearch').addEventListener('input', () => { S.query = $('sessSearch').value.trim(); renderSessions(); });
     $('checkBtn').addEventListener('click', checkConn);
     // Settings > More opens and closes with its height (3. accordion glide); the summary still toggles it without motion

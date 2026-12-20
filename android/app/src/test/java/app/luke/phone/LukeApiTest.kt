@@ -128,4 +128,25 @@ class LukeApiTest {
         try { api.call("GET", "board/../../memory", null, null, true); fail() } catch (_: IllegalArgumentException) {}
         assertTrue(t.requests.isEmpty())
     }
+
+    @Test fun foldersAndNewFolder() {
+        t.on("GET folders", body = """{"roots":[{"key":"r1","name":"Projects","path_hint":"D:\\…\\Projects"}],"root":"r1","path":"My Stuff",
+            "here":"My Stuff","here_key":"k_here","entries":[{"name":"Heron Yard","key":"k1","git":true,"kids":false}],"can_create":true}""")
+        t.on("POST folder/new", body = """{"ok":true,"key":"k_new","name":"Wren Mill","git":true,"note":""}""")
+        val l = api.folders("r1", "My Stuff*~")
+        assertEquals("k_here", l.hereKey); assertTrue(l.canCreate); assertTrue(l.entries[0].git); assertEquals("D:\\…\\Projects", l.roots[0].pathHint)
+        assertTrue(t.requests[0].url.endsWith("/phone/folders?root=r1&path=My%20Stuff%2A%7E"))
+        api.folders()
+        assertTrue(t.requests[1].url.endsWith("/phone/folders"))
+        val m = api.newFolder("r1", "", "  Wren Mill ", true)
+        assertEquals("k_new", m.key)
+        val b = Json.parseToJsonElement(t.requests[2].body!!).jsonObject
+        assertEquals("Wren Mill", b["name"]!!.jsonPrimitive.content)
+        assertEquals("", b["path"]!!.jsonPrimitive.content)
+        assertEquals("true", b["git"]!!.jsonPrimitive.content)
+        t.on("POST folder/new", code = 409, body = """{"error":"refused","message":"There is already a folder called Wren Mill."}""")
+        try { api.newFolder("r1", "", "Wren Mill", true); fail() } catch (e: ApiException) {
+            assertEquals(409, e.status); assertEquals("There is already a folder called Wren Mill.", e.message)
+        }
+    }
 }

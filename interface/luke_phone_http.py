@@ -120,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._out(200, {"name": "LUKE", "api": P.API, "paired": bool(self._dev)})
         if path not in ("/phone/board", "/phone/feed", "/phone/turn", "/phone/speak", "/phone/prefs", "/phone/sessions", "/phone/session",
                         "/phone/inbox", "/phone/changes", "/phone/diff", "/phone/digest", "/phone/projects", "/phone/status",
-                        "/phone/webpush/key"):
+                        "/phone/webpush/key", "/phone/folders"):
             return self._nobody(404)
         if not self._dev:
             return self._out(401, {"error": "unpaired", "message": "This phone is not paired."})
@@ -179,6 +179,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._out(200, luke_remote.digest(since))
         if path == "/phone/projects":
             return self._out(200, luke_remote.projects())
+        if path == "/phone/folders":                             # 1.2.0: browse under "Where new projects go"
+            import luke_newproj
+            try:
+                return self._out(200, luke_newproj.browse(one("root")[:40], one("path")[:200]))
+            except luke_newproj.Refused as e:
+                return self._out(404, {"error": "not_found", "message": str(e)})
         if path == "/phone/status":
             return self._out(200, luke_remote.status(did))
         if path == "/phone/feed":
@@ -204,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
         known = ("/phone/pair", "/phone/unpair", "/phone/chat", "/phone/voice", "/phone/send/prepare", "/phone/send",
                  "/phone/fcm_token", "/phone/prefs", "/phone/session/send", "/phone/session/answer", "/phone/reply",
                  "/phone/session/interrupt", "/phone/session/end", "/phone/access", "/phone/new", "/phone/away", "/phone/session/upload",
-                 "/phone/memory/forget", "/phone/webpush/subscribe", "/phone/webpush/unsubscribe")
+                 "/phone/memory/forget", "/phone/webpush/subscribe", "/phone/webpush/unsubscribe", "/phone/folder/new")
         if path not in known:
             return self._nobody(404)
         if path == "/phone/pair":
@@ -275,6 +281,19 @@ class Handler(BaseHTTPRequestHandler):
                                           d.get("stay_awake") if isinstance(d.get("stay_awake"), bool) else None)
                 code, body = 200, dict(st, ok=True)
             return self._out(code, body)
+        if path == "/phone/folder/new":                         # 1.2.0: a new project folder under a chosen place
+            import luke_newproj
+            if not P.rate_ok(did, "act", P.LIMITS["act"]) or not P.rate_ok(did, "mkdir", 10, 3600.0):
+                return self._slow()
+            try:
+                r = luke_newproj.create(str(d.get("root") or "")[:40], str(d.get("path") or "")[:200],
+                                        str(d.get("name") or "")[:80], d.get("git") is not False)
+            except luke_newproj.Refused as e:
+                return self._out(409, {"error": "refused", "message": str(e)})
+            P.log(f"{did} new folder: {r['name']}" + (" (git)" if r["git"] else ""))
+            P.add_feed({"kind": "event", "event": "folder", "name": r["name"],
+                        "text": f"Made a new folder, {r['name']}, from your phone" + (" (a git repository)." if r["git"] else ".")})
+            return self._out(200, r)
         if path == "/phone/memory/forget":                     # Undo on a "Noted: …" line: only a learned memory, by id
             import luke_learn
             if not P.rate_ok(did, "act", P.LIMITS["act"]):
@@ -372,6 +391,9 @@ def page_get(h, path, q):
     if path == "/phonelink/inbox":
         import luke_remote
         return luke_term._json(h, {"items": luke_remote.inbox(), "away": luke_remote.away_state()})
+    if path == "/phonelink/roots":                       # Settings > Phones > Where new projects go (1.2.0)
+        import luke_newproj
+        return luke_term._json(h, {"roots": luke_newproj.roots()})
     if path == "/phonelink/gist":
         return luke_term._json(h, reply_gist((q.get("folder") or [""])[0][:600], (q.get("sid") or [""])[0][:40]))
     return luke_term._json(h, {"error": "not found"}, 404)
@@ -410,6 +432,11 @@ def page_post(h, path):
     except ValueError:
         d = {}
     d = d if isinstance(d, dict) else {}
+    if path == "/phonelink/roots":
+        import luke_newproj
+        add, rem = str(d.get("add") or "")[:600].strip(), str(d.get("remove") or "")[:600].strip()
+        ok, msg, roots = luke_newproj.set_roots(add or None, rem or None)
+        return luke_term._json(h, {"ok": ok, "message": msg, "roots": roots})
     if path == "/phonelink/code":
         made = P.make_code()
         return luke_term._json(h, dict(made, ok=True, links=P.pair_links(made["code"], P.serve_address())))

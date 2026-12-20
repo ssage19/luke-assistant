@@ -70,6 +70,10 @@ object Lucide {
             "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")
     }
     val smartphone by lazy { icon("smartphone", rect(5f, 2f, 14f, 20f, 2f), "M12 18h.01") }
+    private const val FOLDER =
+        "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+    val folder by lazy { icon("folder", FOLDER) }
+    val folderPlus by lazy { icon("folder-plus", "M12 10v6", "M9 13h6", FOLDER) }
     val gitCompare by lazy {
         icon("git-compare", circle(18f, 18f, 3f), circle(6f, 6f, 3f), "M13 6h3a2 2 0 0 1 2 2v7", "M11 18H8a2 2 0 0 1-2-2V9")
     }

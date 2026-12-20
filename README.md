@@ -37,8 +37,8 @@ your PC; the thinking is done by the model you choose.
   always-allow rule for that project. **Away mode** makes risky commands (force pushes, recursive deletes, publishing)
   in every session wait for your answer.
 - **A phone app over Tailscale.** A web app (iPhone and Android) and an Android app: talk to Luke, see the live cards
-  and the board, read and type into sessions, answer prompts, get notifications. Pairing is a QR code or six digits.
-  Nothing is opened to the internet.
+  and the board, read and type into sessions, answer prompts, get notifications, and start a new task, even in a new
+  project folder it makes for you. Pairing is a QR code or six digits. Nothing is opened to the internet.
 - **Your choice of model.** Your Claude account through Claude Code's own sign-in, an Anthropic, OpenAI or Gemini API
   key, OpenRouter, Ollama, LM Studio, or a GGUF model running on your PC.
 - **Automatic memory.** With a Claude provider he notes lasting facts from your own words ("Dan reviews the layouts")
@@ -162,6 +162,9 @@ offered, because their makers' terms do not clearly allow another application to
    (never `tailscale funnel`, which would publish it to the internet; Luke refuses requests that come that way).
 4. In Luke, Settings › Phones › **Pair a Phone**. Scan the QR code with the phone's camera to open the web app, or type
    the six digits. On iPhone, add the web app to the home screen to get notifications.
+5. Optional: to start new projects from the phone, add a parent folder (such as `D:\Projects`) under Settings › Phones ›
+   **Where new projects go**. The phone's New Task can then browse its folders, make a new one (with `git init`) and
+   start a session there. It sees folder names only, and nothing outside the folders you add.
 
 The Android app is attached to each [release](https://github.com/ssage19/luke-assistant/releases) as an APK. Details,
 including Android push notifications, are in [interface/README.md](interface/README.md#phone) and

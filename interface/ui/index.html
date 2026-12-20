@@ -1825,6 +1825,13 @@ div.lcqs{padding:0}
     <div class="list">
       <div class="set" id="phoneSet"><label>Phones <button type="button" class="prev" id="phonePair">Pair a Phone</button></label><div id="phoneCode" class="phcode" style="display:none"></div><small class="foot" id="phoneState">…</small><div id="phoneList"></div><select id="s-phonepush" aria-label="What notifications show"><option value="full">Notifications show the line (passes through Google)</option><option value="ping">Notifications show no text (the phone fetches it)</option></select><small class="foot" id="phonePushNote"></small></div>
     </div>
+    <div id="rootsWrap" hidden>
+      <div class="advlbl">Where new projects go</div>
+      <small class="foot rootsfoot">Your phone may browse these, make a project folder in one and start a session there.</small>
+      <div id="rootList" class="list"></div>
+      <div class="addrow"><input id="rootIn" placeholder="D:\Projects" aria-label="A place for new projects"><button type="button" class="askbtn" id="rootAdd">Add</button></div>
+      <small class="fieldnote" id="rootNote"></small>
+    </div>
   </section>
 
   <section class="group" id="secMemory" aria-labelledby="gh6">
@@ -7965,6 +7972,40 @@ try{ setSearchInit(); }catch(e){ console.warn('LUKE settings search:',e); }
 window.addEventListener('load', ()=>setTimeout(()=>{ try{ setHelpFill(); }catch(e){ console.warn('LUKE settings help:',e); } }, 300));
 { const base=openDrawer; openDrawer=function(o){ const r=base.apply(this, arguments);
     try{ if(o) setHelpFill(); else if(HELP.q){ const i=$('setSearch'); if(i) i.value=''; setSearch(''); } }catch(e){} return r; }; }
+// ---------- Settings › Phones › Where new projects go (1.2.0, 2026-12-20) ----------
+// Places under which the phone may browse folders, make a new project folder (git init) and start a task there
+// (server: luke_newproj.py; /phonelink/roots). Hidden until the server answers the route (an older server has none).
+const ROOTS={list:[], on:false};
+function rootNote(text, kind){ const n=$('rootNote'), i=$('rootIn'); if(i) i.classList.toggle('bad', kind==='bad');
+  if(n){ n.textContent=text||''; n.className='fieldnote'+(kind?' '+kind:''); } }
+function rootCheck(v){ return !v?'':/^(?:[a-z]:[\\/]|\\\\|\/|~)/i.test(v)?'':'Write the whole folder path, starting with its drive, such as D:\\Projects.'; }
+function rootsRender(){ const h=$('rootList'); if(!h) return; h.textContent='';
+  if(!ROOTS.list.length){ const e=document.createElement('div'); e.className='listempty';
+    e.textContent='None yet. Your phone can start tasks only in projects that already exist.'; h.append(e); return; }
+  ROOTS.list.forEach(p=>{ const r=document.createElement('div'); r.className='listrow';
+    const s=document.createElement('span'); s.textContent=p;
+    const b=document.createElement('b'); b.textContent='✕'; b.title='Stop offering this place to your phone';
+    b.setAttribute('role','button'); b.tabIndex=0; b.setAttribute('aria-label','Remove '+p);
+    b.onclick=()=>rootsSet({remove:p}); b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); b.click(); } };
+    r.append(s,b); h.append(r); }); }
+async function rootsLoad(){ const d=await phoneApi('/phonelink/roots');
+  if(d&&Array.isArray(d.roots)){ ROOTS.list=d.roots; ROOTS.on=true; }
+  const w=$('rootsWrap'); if(w) w.hidden=!ROOTS.on; rootsRender(); }
+async function rootsSet(body){ const d=await phoneApi('/phonelink/roots', body);
+  if(!d){ rootNote('The LUKE server did not answer.','bad'); return null; }
+  if(Array.isArray(d.roots)) ROOTS.list=d.roots; rootsRender(); return d; }
+function rootsInit(){ const add=$('rootAdd'), inp=$('rootIn'); if(!add||!inp) return;
+  add.onclick=async()=>{ const v=inp.value.trim(); if(!v) return; const why=rootCheck(v); if(why){ rootNote(why,'bad'); return; }
+    const d=await rootsSet({add:v}); if(!d) return;
+    if(d.ok){ inp.value=''; rootNote('Added. Your phone can make new projects there now.','ok'); }
+    else rootNote('That folder can’t be used: '+(d.message||'no reason given')+'.','bad'); };
+  inp.addEventListener('keydown',e=>{ if(e.key==='Enter') add.click(); });
+  inp.addEventListener('blur',()=>{ const w=rootCheck(inp.value.trim()); rootNote(w, w?'bad':''); });
+  inp.addEventListener('input',()=>{ if(inp.classList.contains('bad')){ const w=rootCheck(inp.value.trim()); rootNote(w, w?'bad':''); } });
+  try{ inp.setAttribute('placeholder', onWindows()?'D:\\Projects':'~/projects'); }catch(e){}
+  try{ floatField(inp); }catch(e){}
+  rootsLoad(); }
+rootsInit();
 termInit();
 itemsInit();
 try{ inboxInit(); }catch(e){ console.warn('LUKE inbox:',e); }

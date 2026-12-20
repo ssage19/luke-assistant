@@ -324,6 +324,13 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
     <div class="list">
       <div class="set" id="phoneSet"><label>Phones <button type="button" class="prev" id="phonePair">Pair a Phone</button></label><div id="phoneCode" class="phcode" style="display:none"></div><small class="foot" id="phoneState">…</small><div id="phoneList"></div><select id="s-phonepush" aria-label="What notifications show"><option value="full">Notifications show the line (passes through Google)</option><option value="ping">Notifications show no text (the phone fetches it)</option></select><small class="foot" id="phonePushNote"></small></div>
     </div>
+    <div id="rootsWrap" hidden>
+      <div class="advlbl">Where new projects go</div>
+      <small class="foot rootsfoot">Your phone may browse these, make a project folder in one and start a session there.</small>
+      <div id="rootList" class="list"></div>
+      <div class="addrow"><input id="rootIn" placeholder="D:\Projects" aria-label="A place for new projects"><button type="button" class="askbtn" id="rootAdd">Add</button></div>
+      <small class="fieldnote" id="rootNote"></small>
+    </div>
   </section>
 
   <section class="group" id="secMemory" aria-labelledby="gh6">

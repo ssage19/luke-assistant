@@ -3,6 +3,18 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.2.0 — 2026-12-20
+
+**Start new projects from your phone**
+- Settings › Phones › **Where new projects go**: choose one or more parent folders on the PC (a drive such as `D:\`
+  is allowed when you add it). Nothing is browsable from the phone until you do.
+- The phone's **New Task** (web app and Android app) can now browse those folders, two levels deep, and start a task in
+  any of them, or make a **New Folder** there: `git init` runs in it by default (a switch turns it off), and the task
+  starts in it with your first instruction.
+- The phone sees folder names only: never files, hidden, system or private folders (AppData, `.ssh`, …), links or
+  junctions, and it never sends or receives a whole path. Folder names are checked on the phone and again on the PC.
+- The web app gets the New Task sheet it did not have (Sessions › New Task), with your projects as well as the folders.
+
 ## 1.1.2 — 2026-12-20
 
 **Safer updates**

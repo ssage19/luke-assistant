@@ -517,3 +517,32 @@ body.typing main{padding-bottom:0}
 .bar.compact{transform:translateY(-8px); clip-path:inset(0 0 6px 0)}
 .bar.compact .mark .logo{transform:scale(.73)}
 .bar.compact .voice{transform:translateY(-6px)}
+/* New Task (1.2.0): a project or a folder under "Where new projects go", New Folder, then the first instruction */
+.newtask{margin-top:8px}
+.sheet.task .segmented{margin:4px 16px 12px}
+.sheet.task .list{margin-left:16px; margin-right:16px}
+.pickrow{padding:0; gap:0}
+.pickbtn{flex:1; min-width:0; display:flex; align-items:center; gap:12px; min-height:52px; padding:9px 12px 9px 16px; border:0;
+  background:none; color:var(--label); font:inherit; text-align:left; cursor:pointer; border-radius:inherit}
+.pickbtn:active{background:var(--fill-2)}
+.pickrow .tick{flex:none; width:22px; height:22px; color:var(--accent-text)}
+.pickrow .tick svg.i{width:22px; height:22px}
+.pickrow.on .cell-title{font-weight:600}
+.opener{flex:none; align-self:stretch; width:48px; border:0; border-left:.5px solid var(--separator); background:none;
+  color:var(--label-2); cursor:pointer}
+.opener:active{background:var(--fill-2)}
+.places{display:flex; gap:8px; overflow-x:auto; margin:0 16px 8px; padding-bottom:2px}
+.place{flex:none; min-height:44px; padding:0 14px; border:0; border-radius:999px; background:var(--fill-2); color:var(--label);
+  font:500 .9375rem/1 var(--font); cursor:pointer}
+.place[aria-checked="true"]{background:var(--accent-fill); color:var(--on-accent)}
+.crumb{display:flex; align-items:center; gap:4px; min-height:44px; margin:0 16px 4px}
+.crumb .btn{padding-left:0}
+.crumb .here{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--label-2); font-size:.9375rem}
+.mk{display:flex; flex-direction:column; gap:8px; margin:12px 16px 0}
+.mk .label{margin:0}
+.mk .list{margin:0}
+.mkbtns{display:flex; justify-content:flex-end; gap:8px}
+.sheet.task > .label,.sheet.task > .fl,.sheet.task > .err,.sheet.task > .btn.block{margin-left:16px; margin-right:16px; width:auto}
+.sheet.task > .label{margin-top:16px}
+.sheet.task > .fl{display:block; margin-top:6px}
+.sheet.task > .act-row{margin:4px 16px 0}

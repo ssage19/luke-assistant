@@ -99,6 +99,13 @@ class LukeApi(
     fun newTask(key: String, model: String, effort: String, mode: String, prompt: String): Started = post("new", buildJsonObject {
         put("key", key); put("model", model); put("effort", effort); put("mode", mode); put("prompt", prompt.trim().take(1500))
     }.toString())
+    /** The places chosen on the PC for new projects and one level of folders ([path] "" or one folder name). */
+    fun folders(root: String = "", path: String = ""): FolderList =
+        get(if (root.isBlank()) "folders" else "folders?root=${enc(root)}&path=${enc(path)}")
+    /** Makes folder [name] in place [root] ([path] "" or one folder name below it); `git init` when [git]. */
+    fun newFolder(root: String, path: String, name: String, git: Boolean): FolderMade = post("folder/new", buildJsonObject {
+        put("root", root); put("path", path); put("name", name.trim()); put("git", git)
+    }.toString())
     fun status(): PcStatus = get("status")
     fun setAway(on: Boolean? = null, stayAwake: Boolean? = null): AwayState = post("away", buildJsonObject {
         if (on != null) put("on", on); if (stayAwake != null) put("stay_awake", stayAwake)
@@ -164,7 +171,7 @@ class LukeApi(
     }
 
     companion object {
-        private val ROUTE_RE = Regex("""^(hello|pair|unpair|board|feed|chat|turn|voice|speak|send|send/prepare|fcm_token|prefs|sessions|session|session/send|session/answer|inbox|reply|session/interrupt|session/end|changes|diff|access|digest|projects|new|status|away|session/upload)(\?[A-Za-z0-9_=&%.\-]*)?$""")
+        private val ROUTE_RE = Regex("""^(hello|pair|unpair|board|feed|chat|turn|voice|speak|send|send/prepare|fcm_token|prefs|sessions|session|session/send|session/answer|inbox|reply|session/interrupt|session/end|changes|diff|access|digest|projects|new|status|away|session/upload|folders|folder/new)(\?[A-Za-z0-9_=&%.\-]*)?$""")
 
         // %20 rather than "+", and "*" escaped: the route check above allows only letters, digits and _ = & % . -
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("*", "%2A")

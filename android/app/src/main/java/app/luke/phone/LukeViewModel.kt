@@ -32,6 +32,8 @@ import app.luke.phone.api.Digest
 import app.luke.phone.api.DiffText
 import app.luke.phone.api.Changes
 import app.luke.phone.api.InboxItem
+import app.luke.phone.api.FolderList
+import app.luke.phone.api.FolderMade
 import app.luke.phone.audio.Recorder
 import app.luke.phone.audio.Speaker
 import app.luke.phone.notify.LiveService
@@ -685,9 +687,51 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openNewTask() {
         screen = Screen.NEW_TASK
+        folders = null; foldersError = ""         // read the places again: one may have been chosen on the PC since
         if (projectList == null) viewModelScope.launch(Dispatchers.IO) {
             val l = try { api().projects() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             withContext(Dispatchers.Main) { projectList = l ?: ProjectList() }
+        }
+    }
+
+    // ---------------------------------------------------------------- new projects: browse and New Folder (1.2.0)
+    var folders by mutableStateOf<FolderList?>(null); private set
+    var foldersError by mutableStateOf(""); private set
+    var foldersLoading by mutableStateOf(false); private set
+    var folderBusy by mutableStateOf(false); private set
+    private var foldersJob: Job? = null
+
+    /** One level of a place chosen on the PC: [root] "" = the first place, [path] "" or one folder name. */
+    fun browseFolders(root: String = folders?.root ?: "", path: String = "") {
+        foldersJob?.cancel()
+        foldersLoading = true; foldersError = ""
+        foldersJob = viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().folders(root, path) to "" }
+                catch (e: CancellationException) { throw e } catch (e: ApiException) { null to e.message } catch (e: Exception) { null to errorText(e) }
+            withContext(Dispatchers.Main) {
+                foldersLoading = false
+                if (r.first != null) folders = r.first else foldersError = r.second
+            }
+        }
+    }
+
+    /** Makes a folder where the browser stands; [onMade] gets it (on the main thread) so the task can start there. */
+    fun makeFolder(name: String, git: Boolean, onError: (String) -> Unit, onMade: (FolderMade) -> Unit) {
+        val l = folders ?: return
+        if (folderBusy) return
+        folderBusy = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().newFolder(l.root, l.path, name, git) to "" }
+                catch (e: CancellationException) { throw e } catch (e: ApiException) { null to e.message } catch (e: Exception) { null to errorText(e) }
+            withContext(Dispatchers.Main) {
+                folderBusy = false
+                val m = r.first
+                if (m != null && m.key.isNotBlank()) {
+                    onMade(m)
+                    toast(if (m.note.isNotBlank()) "Made ${m.name}. ${m.note}" else if (m.git) "Made ${m.name}, with a git repository." else "Made ${m.name}.")
+                    browseFolders(l.root, l.path)
+                } else onError(r.second.ifBlank { "Luke couldn't make that folder." })
+            }
         }
     }
 

@@ -28,7 +28,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -47,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -226,26 +235,44 @@ fun BackRow(to: String, onBack: () -> Unit) {
 fun NewTaskScreen(vm: LukeViewModel) {
     val ctx = LocalContext.current
     val list = vm.projectList
-    var pick by remember { mutableStateOf<NewProject?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var model by rememberSaveable { mutableStateOf("") }
     var effort by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("") }
     var prompt by rememberSaveable { mutableStateOf("") }
-    fun choose(p: NewProject) { pick = p; query = p.name; searching = false; model = p.preset.model; effort = p.preset.effort; mode = p.preset.mode }
+    var where by rememberSaveable { mutableStateOf("projects") }      // "projects" | "browse" (1.2.0)
+    var projectPick by remember { mutableStateOf<NewProject?>(null) }
+    var browsePick by remember { mutableStateOf<NewProject?>(null) }
+    // Each way of choosing keeps its own choice, so switching between them loses neither.
+    val pick = if (where == "browse") browsePick else projectPick
+    fun choose(p: NewProject) { projectPick = p; query = p.name; searching = false; model = p.preset.model; effort = p.preset.effort; mode = p.preset.mode }
+    // A folder from the browser has no preset of its own: Claude Code's defaults until the user picks.
+    fun chooseFolder(key: String, name: String, at: String) {
+        browsePick = NewProject(key = key, name = name, folder = at); model = ""; effort = ""; mode = ""
+    }
     // Smart default: the project you were last on, with its own preset.
     LaunchedEffect(list) {
-        if (list != null && pick == null) {
+        if (list != null && projectPick == null) {
             val last = Graph.settings(ctx).lastProject
             (list.projects.firstOrNull { last.isNotBlank() && it.projectId == last } ?: list.projects.firstOrNull())?.let { choose(it) }
         }
     }
+    LaunchedEffect(where) { if (where == "browse" && vm.folders == null && !vm.foldersLoading) vm.browseFolders("", "") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         BackRow("Sessions") { vm.openSessions() }
         Text("New task", style = T.largeTitle, color = C.label, modifier = Modifier.semantics { heading() })
-        if (list == null) { SkeletonRows(3, "Loading your projects"); return@Column }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Segmented(listOf("projects" to "Projects", "browse" to "Browse Folders"), where, { w ->
+            if (w != where) {
+                where = w
+                val p = if (w == "browse") null else projectPick       // a project brings back its own preset
+                model = p?.preset?.model ?: ""; effort = p?.preset?.effort ?: ""; mode = p?.preset?.mode ?: ""
+            }
+        })
+        if (where == "browse") {
+            FolderBrowser(vm, pick?.key) { key, name, at -> chooseFolder(key, name, at) }
+        } else if (list == null) { SkeletonRows(3, "Loading your projects") }
+        else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Project", style = T.footnote, color = C.label2, modifier = Modifier.padding(start = 4.dp))
             LField(query, { query = it; searching = true }, "Type a project's name", Modifier.fillMaxWidth(), singleLine = true,
                 description = "Project", onFocus = { f -> if (f) searching = true })
@@ -264,23 +291,146 @@ fun NewTaskScreen(vm: LukeViewModel) {
                         }
                     }
                 }
-            } else if (pick != null) Note(pick!!.folder.ifBlank { "Chosen." })
+            } else if (pick != null) Note(pick.folder.ifBlank { "Chosen." })
         }
         if (pick != null) {
-            ChoiceGroup("Model", listOf("") + list.models, model, { if (it.isBlank()) "Default" else it.replaceFirstChar { c -> c.uppercase() } }) { model = it }
-            ChoiceGroup("Effort", listOf("") + list.efforts, effort, { when (it) { "" -> "Default"; "xhigh" -> "Extra high"; else -> it.replaceFirstChar { c -> c.uppercase() } } }) { effort = it }
-            ChoiceGroup("Permissions", listOf("") + list.modes, mode, {
+            if (where == "browse") Note("Starts in ${pick.name}${if (pick.folder.isNotBlank()) " · ${pick.folder}" else ""}.", C.label)
+            ChoiceGroup("Model", listOf("") + list?.models.orEmpty(), model, { if (it.isBlank()) "Default" else it.replaceFirstChar { c -> c.uppercase() } }) { model = it }
+            ChoiceGroup("Effort", listOf("") + list?.efforts.orEmpty(), effort, { when (it) { "" -> "Default"; "xhigh" -> "Extra high"; else -> it.replaceFirstChar { c -> c.uppercase() } } }) { effort = it }
+            ChoiceGroup("Permissions", listOf("") + list?.modes.orEmpty(), mode, {
                 when (it) { "" -> "Your default"; "default" -> "Ask"; "acceptEdits" -> "Edits OK"; else -> it.replaceFirstChar { c -> c.uppercase() } }
             }) { mode = it }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("What should it do?", style = T.footnote, color = C.label2, modifier = Modifier.padding(start = 4.dp))
                 LField(prompt, { prompt = it }, "The first instruction (optional)", Modifier.fillMaxWidth(), minLines = 3)
             }
-            LButton(if (vm.working.isNotEmpty()) vm.working else "Start in ${pick!!.name}", Modifier.fillMaxWidth(), Btn.FILLED,
-                height = 50.dp, enabled = vm.working.isEmpty()) { vm.startTask(pick!!, model, effort, mode, prompt) }
+            LButton(if (vm.working.isNotEmpty()) vm.working else "Start in ${pick.name}", Modifier.fillMaxWidth(), Btn.FILLED,
+                height = 50.dp, enabled = vm.working.isEmpty()) { vm.startTask(pick, model, effort, mode, prompt) }
             Note("A new conversation opens in Luke on the PC; its answer comes back here.")
         }
     }
+}
+
+/**
+ * The places chosen on the PC for new projects (Settings › Phones › Where new projects go) and their folders, two levels
+ * deep (1.2.0). A folder with folders inside opens; any other folder is chosen; "Use …" chooses the folder shown. The
+ * phone sees names only and sends a place's key and at most one folder name, never a path.
+ */
+@Composable
+private fun FolderBrowser(vm: LukeViewModel, chosen: String?, onPick: (key: String, name: String, at: String) -> Unit) {
+    val l = vm.folders
+    var making by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var git by rememberSaveable { mutableStateOf(true) }      // the user's decision: a repository by default
+    var refused by remember { mutableStateOf("") }
+    val bring = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    fun showForm() { scope.launch { delay(350); bring.bringIntoView() } }      // after the keyboard has made room
+    LaunchedEffect(l?.root, l?.path) { making = false; name = ""; refused = "" }
+    when {
+        l == null && vm.foldersError.isNotBlank() -> {
+            StateCard("Can't show your folders", vm.foldersError, Tone.BAD) {
+                LButton("Try Again", style = Btn.TINTED, icon = Lucide.refresh) { vm.browseFolders("", "") }
+            }
+            return
+        }
+        l == null -> { SkeletonRows(3, "Loading your folders"); return }
+        l.roots.isEmpty() -> {
+            StateCard("No place chosen yet", l.message.ifBlank { "On the PC, open Settings › Phones › Where new projects go and choose a folder." }, Tone.WAIT) {
+                LButton(if (vm.foldersLoading) "Checking…" else "Check Again", style = Btn.TINTED, icon = Lucide.refresh,
+                    enabled = !vm.foldersLoading) { vm.browseFolders("", "") }
+            }
+            return
+        }
+    }
+    val root = l.roots.firstOrNull { it.key == l.root } ?: l.roots.first()
+    val rootName = root.name.ifBlank { "Place" }
+    val at = if (l.path.isBlank()) rootName else "$rootName › ${l.path}"
+    Column(Modifier.glide(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (l.roots.size > 1) ChoiceGroup("Place", l.roots.map { it.key }, root.key, { k -> l.roots.firstOrNull { it.key == k }?.name ?: k }) {
+            if (it != l.root || l.path.isNotBlank()) vm.browseFolders(it, "")
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (l.path.isNotBlank()) Row(Modifier.padding(start = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                LButton(rootName, style = Btn.PLAIN, icon = Lucide.chevronLeft, description = "Up to $rootName") { vm.browseFolders(l.root, "") }
+            }
+            Text(l.here.ifBlank { if (l.path.isBlank()) rootName else l.path }, style = T.title3, color = C.label,
+                modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+            if (l.path.isBlank() && root.pathHint.isNotBlank()) Note(root.pathHint, modifier = Modifier.padding(start = 4.dp))
+        }
+        if (vm.foldersError.isNotBlank()) Note(vm.foldersError, C.redText, Modifier.padding(start = 4.dp))
+        if (l.entries.isEmpty()) Note(if (vm.foldersLoading) "Loading…" else "No folders here yet.", modifier = Modifier.padding(start = 4.dp))
+        else Group(header = if (l.path.isBlank()) "Folders" else "Folders in ${l.path}",
+            footer = if (l.entries.any { it.kids }) "A folder with an arrow opens; any other folder is chosen." else "") {
+            l.entries.forEachIndexed { i, e ->
+                if (i > 0) Hairline(52.dp)
+                val lit = chosen != null && chosen == e.key
+                val opens = e.kids && l.path.isBlank()
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).animatePlacement(i)
+                    .clickable(enabled = !vm.foldersLoading, role = Role.Button) {
+                        if (opens) vm.browseFolders(l.root, e.name) else if (e.key.isNotBlank()) onPick(e.key, e.name, at)
+                    }
+                    .semantics {
+                        selected = lit
+                        contentDescription = (if (opens) "Open ${e.name}" else "Choose ${e.name}") + if (e.git) ", a git repository" else ""
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Lucide.folder, null, tint = C.accentText, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text(e.name, style = T.body, color = C.label, modifier = Modifier.weight(1f), maxLines = 2)
+                    if (e.git) GitTag()
+                    if (lit) { Spacer(Modifier.width(8.dp)); Icon(Lucide.check, "Chosen", tint = C.accentText, modifier = Modifier.size(20.dp)) }
+                    if (opens) { Spacer(Modifier.width(8.dp)); Icon(Lucide.chevronRight, null, tint = C.label2, modifier = Modifier.size(18.dp)) }
+                }
+            }
+        }
+        if (l.hereKey.isNotBlank()) {
+            val hereName = l.here.ifBlank { if (l.path.isBlank()) rootName else l.path }
+            val lit = chosen == l.hereKey
+            LButton(if (lit) "Using $hereName" else "Use $hereName", Modifier.fillMaxWidth(), Btn.TINTED,
+                icon = if (lit) Lucide.check else null, description = "Start the task in $hereName") {
+                onPick(l.hereKey, hereName, if (l.path.isBlank()) (root.pathHint.ifBlank { rootName }) else rootName)
+            }
+        }
+        if (l.canCreate) {
+            if (!making) LButton("New Folder", style = Btn.PLAIN, icon = Lucide.folderPlus, description = "Make a new folder in $at") { making = true; refused = "" }
+            Expand(making) {
+                LCard(Modifier.bringIntoViewRequester(bring)) {
+                    Text("New folder in $at", style = T.headline, color = C.label, modifier = Modifier.semantics { heading() })
+                    val problem = app.luke.phone.cards.FolderName.problem(name, strict = false)
+                    fun go() {
+                        if (!vm.folderBusy && app.luke.phone.cards.FolderName.ok(name))
+                            vm.makeFolder(name, git, onError = { refused = it }) { m -> making = false; name = ""; onPick(m.key, m.name, at) }
+                    }
+                    // The whole form (its note and buttons too) stays above the keyboard while the name is typed.
+                    LField(name, { name = it.take(80); refused = ""; showForm() }, "Folder name", Modifier.fillMaxWidth(), singleLine = true,
+                        keyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                        actions = KeyboardActions(onDone = { go() }),
+                        error = problem.isNotEmpty() || refused.isNotEmpty(), label = "Folder name", onFocus = { if (it) showForm() })
+                    when {
+                        problem.isNotEmpty() -> Note(problem, C.redText)
+                        refused.isNotEmpty() -> Note(refused, C.redText)
+                        else -> Note("Letters, numbers, spaces and - _ are fine; 64 characters at most.")
+                    }
+                    Box(Modifier.fillMaxWidth().clip(GroupShape).background(C.fill2)) {
+                        SwitchRow("Start a git repository", git, "Runs git init in the new folder.") { git = it }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LButton(if (vm.folderBusy) "Making…" else "Make Folder", style = Btn.TINTED, icon = Lucide.folderPlus,
+                            enabled = !vm.folderBusy && app.luke.phone.cards.FolderName.ok(name)) { go() }
+                        LButton("Cancel", style = Btn.PLAIN, enabled = !vm.folderBusy) { making = false; name = ""; refused = "" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A quiet "git" mark for a folder that is a repository. */
+@Composable
+private fun GitTag() {
+    Text("git", style = T.caption, color = C.label2,
+        modifier = Modifier.clip(CircleShape).background(C.fill2).padding(horizontal = 8.dp, vertical = 2.dp).clearAndSetSemantics { })
 }
 
 @Composable

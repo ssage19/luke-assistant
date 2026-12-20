@@ -155,6 +155,31 @@ data class NewProject(val key: String, val name: String = "", val folder: String
 data class ProjectList(val projects: List<NewProject> = emptyList(), val models: List<String> = emptyList(),
                        val efforts: List<String> = emptyList(), val modes: List<String> = emptyList())
 
+/** A place the user chose on the PC for new projects (Settings › Phones › Where new projects go). Never a whole path. */
+@Serializable
+data class FolderRoot(val key: String, val name: String = "", @SerialName("path_hint") val pathHint: String = "")
+
+/** One folder in a place: [key] starts a task there (`/phone/new`); [kids] = it has folders to open. */
+@Serializable
+data class FolderEntry(val name: String, val key: String = "", val git: Boolean = false, val kids: Boolean = false)
+
+/** `GET /phone/folders` (1.2.0): a place's folders, two levels deep at most. */
+@Serializable
+data class FolderList(
+    val roots: List<FolderRoot> = emptyList(),
+    val root: String = "",
+    val path: String = "",
+    val here: String = "",
+    @SerialName("here_key") val hereKey: String = "",
+    val entries: List<FolderEntry> = emptyList(),
+    @SerialName("can_create") val canCreate: Boolean = false,
+    val message: String = "",
+)
+
+/** `POST /phone/folder/new`: the folder made, as a `/phone/new` key. */
+@Serializable
+data class FolderMade(val ok: Boolean = false, val key: String = "", val name: String = "", val git: Boolean = false, val note: String = "")
+
 @Serializable
 data class Started(val ok: Boolean = false, val name: String = "", @SerialName("session_id") val sessionId: String = "")
 
