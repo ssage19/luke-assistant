@@ -12,10 +12,9 @@ your PC; the thinking is done by the model you choose.
   reply.
 - *"Give Heron Yard permission, whatever it's asking for."* He answers its permission prompt.
 
-![LUKE answering a question, passing an instruction to a session and taking a permission prompt](docs/demo.gif)
+![LUKE's window in dark mode: the conversation with live cards above the message box (a permission request from Kestrel Forge with Allow, Deny and Open; a question from Heron Yard), the Kestrel Forge session in a terminal tab showing the same permission prompt as a card, the Work in progress list with Needs you, Permission, Done, Idle and Running rows, and the This PC bar along the bottom](docs/screenshots/main-dark.png)
 
-<sub>Made with made-up projects and stand-in data; the terminal panes imitate Claude Code. This recording shows an
-earlier look of the window. Also as [MP4](docs/demo.mp4).</sub>
+<sub>Made-up projects and stand-in data. More in [Screenshots](#screenshots).</sub>
 
 ## Features
 
@@ -23,21 +22,53 @@ earlier look of the window. Also as [MP4](docs/demo.mp4).</sub>
   natural voices (Kokoro, Piper) all run locally. The recogniser is primed with your project names. The microphone is
   optional: typing works the same way.
 - **Claude Code sessions inside Luke.** Sessions run as real terminals in a pane of his window, one tab each, and keep
-  running when Luke restarts. Permission prompts and Claude's questions become cards you answer with a click, by voice
-  or from your phone.
-- **A project board.** Every project with a session: what it is for, what it is doing, and what is waiting on you.
-  "Brief me" gives a short spoken summary.
-- **Instructions in your own words.** "Tell it to proceed", "stop Heron Yard", "when Kestrel Forge finishes, tell Heron
-  Yard to pull its changes". By default he asks once before sending, opening or pressing anything; Settings › General ›
-  Hands-free turns those questions off.
-- **A phone app over Tailscale.** A web app (iPhone and Android) and an Android app: talk to Luke, see the board, read
-  and type into sessions, answer prompts from notifications. Nothing is opened to the internet.
+  running when Luke restarts. He reopens a project's own conversation with its history rather than starting afresh.
+- **Live cards for what needs you.** A permission prompt or a question from Claude shows as a card above the message
+  box (Allow / Deny, the question's own options, or Yes / No / Reply) and in the session's tab. Answer with a click, by
+  voice ("give Heron Yard permission") or from your phone. He reads the screen again before pressing anything.
+- **A project board.** Work in progress lists every project with a session: what it is for, what it is doing, and
+  whether it needs you, is running, done or stalled. "Brief me" gives a short spoken summary.
+- **Instructions in your own words.** The model sees your projects and what every session's screen shows, and decides
+  what to do: "tell it to proceed", "stop Heron Yard", "what did it say?". By default he asks once before sending,
+  opening or pressing anything; Settings › General › **Hands-free: act without asking** turns those questions off
+  (he still asks when he is unsure which project you mean, or when the words were said over his voice).
+- **Chained instructions and rules.** "When Kestrel Forge finishes, tell Heron Yard to pull its changes" waits for that
+  and acts once. After you allow the same narrow command three times in a project he offers once to make it an
+  always-allow rule for that project. **Away mode** makes risky commands (force pushes, recursive deletes, publishing)
+  in every session wait for your answer.
+- **A phone app over Tailscale.** A web app (iPhone and Android) and an Android app: talk to Luke, see the live cards
+  and the board, read and type into sessions, answer prompts, get notifications. Pairing is a QR code or six digits.
+  Nothing is opened to the internet.
 - **Your choice of model.** Your Claude account through Claude Code's own sign-in, an Anthropic, OpenAI or Gemini API
   key, OpenRouter, Ollama, LM Studio, or a GGUF model running on your PC.
-- **Automatic memory.** He notes lasting facts from your own words ("Dan reviews the layouts") and shows each one with
-  Undo. You can switch this off.
+- **Automatic memory.** With a Claude provider he notes lasting facts from your own words ("Dan reviews the layouts")
+  and shows each as a quiet "Noted: …" line with Undo. "Remember that …" and "forget …" work too; Settings › Memory
+  lists everything and has the "Learn automatically" switch.
 - **Automatic updates.** New releases are downloaded, checked and installed while you are not using him, with a
   one-click roll back.
+
+## Talking to Luke
+
+- **Type** in the message box, or **speak**: click the microphone for hands-free listening and start with his name
+  ("Luke, …"), or hold **Right Ctrl** (or F9) while his window is in front. On Windows, **Ctrl+Alt+Space** talks to him
+  from anywhere and **Ctrl+Alt+L** brings his window up or tucks it away.
+- **"Luke, go to sleep"** closes his window; **"Luke, wake up"** brings it back (the only phrase he listens for while
+  asleep; it can be switched off in Settings › Listening).
+- Talking over him makes him stop and listen. **Ctrl+K** opens a list of everything he can do.
+- Settings › Listening › **Tune to my voice** measures your voice and room and suggests listening settings.
+
+The [user guide](interface/README.md) has the details.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![LUKE's window in light mode: the same conversation, permission card, session tab and Work in progress list](docs/screenshots/main-light.png) | ![The Settings sheet with its sidebar and the search box: "learn" finds the Learn automatically switch and what he has learned](docs/screenshots/settings.png) |
+| Light appearance (Settings › General › Appearance) | Settings, with search |
+| ![The first-run setup wizard's Model step: your Claude account recommended and signed in, then Claude with an API key, ChatGPT, Gemini, OpenRouter, a model on this PC, and Ollama or LM Studio, each with its cost](docs/screenshots/setup-model.png) | ![The phone web app: the Luke tab with a permission card and a question card above the conversation, and the Projects tab with Kestrel Forge's question open and Yes, No and Reply buttons](docs/screenshots/phone.png) |
+| First-run setup: choosing who does Luke's thinking | The phone web app: the Luke tab and Projects |
+
+<sub>All made with made-up projects and stand-in data by `eval/demo/shoot_readme.py`.</sub>
 
 ## Requirements
 

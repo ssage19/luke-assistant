@@ -1,4 +1,5 @@
-"""Makes the README's demo: docs\\demo.gif (and docs\\demo.mp4) of Luke's real page with made-up projects.
+"""Makes a demo recording, docs\\demo.gif (and docs\\demo.mp4), of Luke's real page with made-up projects. The README no
+longer embeds one (it shows docs/screenshots/, made by shoot_readme.py, which reuses this file's stand-in).
 
     python eval\\demo\\make_demo.py            (the system Python: it has Playwright; ffmpeg must be on PATH)
     python eval\\demo\\make_demo.py --shots    (also keeps a PNG of each scene in eval\\demo\\out)
