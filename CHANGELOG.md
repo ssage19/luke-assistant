@@ -3,6 +3,13 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.1.1 — 2026-12-20
+
+**Fixed**
+- The first-run setup wizard did not scroll: on a smaller window a long step (such as choosing the model) ran off the
+  bottom and its Back / Skip / Continue buttons could not be reached. Each step now scrolls inside the window, with the
+  buttons kept at the bottom.
+
 ## 1.1.0 — 2026-12-20
 
 The first public release: easier to install, keeps itself up to date, and works with more models.
