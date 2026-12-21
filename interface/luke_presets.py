@@ -26,6 +26,11 @@ NAMES = {"model": {"haiku": "Haiku", "sonnet": "Sonnet", "opus": "Opus", "fable"
          "effort": {"low": "low effort", "medium": "medium effort", "high": "high effort", "xhigh": "extra high effort", "max": "max effort"},
          "mode": {"default": "asks each time", "auto": "auto mode", "plan": "plan mode", "acceptEdits": "accepts edits"}}
 
+# A workbench job (1.3 item 14, luke_workbench): Claude Code's own default model and effort, asking before each command,
+# and the instruction typed as the starting prompt. A preset the user sets on the job's folder may change the model and
+# effort only: luke_workbench puts the mode back to "default" (never auto or acceptEdits for a job).
+WORKBENCH = {"model": "", "effort": "", "mode": "default", "prompt": ""}
+
 _LOCK = threading.Lock()
 
 

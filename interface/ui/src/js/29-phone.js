@@ -48,7 +48,9 @@ async function phonePair(){ const r=await phoneApi('/phonelink/code',{}); if(!r|
   PH.code=r.code; PH.codeEnd=Date.now()+r.expires_in*1000; PH.codeT=Date.now(); PH.links=r.links||null; PH.qrFor='web'; phoneCodeTick(); }
 // Lines this page shows go to the phone's feed (only while a phone is paired; nothing older than this page's start).
 function phoneLines(){ if(!PH.paired) return; const out=[];
-  for(const m of history){ if(!m||m.ph||!m.t||m.t<=PH.postedT||(m.role!=='user'&&m.role!=='assistant')) continue;
+  // A notice (note:1: a reminder, "X is asking", a usage line) is not copied: the server already puts each of those in
+  // the phone's feed as its own event, and a copy came through as a Luke line that can notify (validation 2026-12-21).
+  for(const m of history){ if(!m||m.ph||m.note||!m.t||m.t<=PH.postedT||(m.role!=='user'&&m.role!=='assistant')) continue;
     out.push({role:m.role, text:String(m.content||'').slice(0,2000), t:m.t, fx:m.fx?1:0}); }
   if(!out.length) return; PH.postedT=Math.max(...out.map(o=>o.t)); phoneApi('/phonelink/lines',{items:out.slice(-20)}); }
 function phonePrefs(){ if(!PH.paired||!S) return; const sp=S.rate||1;
@@ -56,6 +58,7 @@ function phonePrefs(){ if(!PH.paired||!S) return; const sp=S.rate||1;
   const k=JSON.stringify(p); if(k===PH.prefsSent) return; PH.prefsSent=k; phoneApi('/phonelink/page',p); }
 // What the phone said or sent, shown here; never spoken, never acted on.
 async function phoneSeen(p){ if(!p) return; const was=PH.paired; PH.paired=p.paired||0;
+  try{ hoSeen(p); }catch(e){ console.warn('LUKE hand-off:',e); }      // a hand-off from the phone (50-handoff.js)
   if(PH.paired && !was){ phonePrefs(); }
   if(PH.seq===null){ PH.seq=p.seq; return; }
   if(p.seq===PH.seq) return;

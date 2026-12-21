@@ -1,21 +1,27 @@
 """Settings › Connections (1.2.2, 2026-12-20) on the PC page, in a real browser, and the page's half of a reply that
 drew on a connection. The page is this checkout's built index.html (LUKE_PAGE_FILE, else interface/ui/index.html);
 every /connect/* route is a scripted stand-in that keeps its own state, the model is a stand-in stream, and every route
-that could send, open, press or change anything is stubbed. Nothing posted reaches the running Luke.
+that could send, open, press or change anything is stubbed. Since 1.3 nothing at all reaches a running Luke: the page is
+opened on a port nobody listens on and every request is answered here (the page's files from interface/ui, the rest
+from eval/demo/make_demo.py's stand-in answers, else {}); WebSockets are closed.
 
-    python t_connect_page.py        (the system Python, which has Playwright; needs a running Luke on 8750)
+    python t_connect_page.py        (the system Python, which has Playwright)
 """
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "tests"))
-os.environ.setdefault("LUKE_PAGE_FILE", str(ROOT / "interface" / "ui" / "index.html"))
-from page_file import use_page_file  # noqa: E402
+sys.path.insert(0, str(ROOT / "eval" / "demo"))
+UI = ROOT / "interface" / "ui"
+PAGE = Path(os.environ.get("LUKE_PAGE_FILE") or UI / "index.html")
+BASE = "http://127.0.0.1:18799"                          # nothing listens here: every request is answered by a route
+import make_demo  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ok, fails, errors = 0, [], []
@@ -66,12 +72,15 @@ def fresh_state():
 
 
 ST = {"state": fresh_state(), "posts": [], "missing": False}
+PREVIEW_BLOCK = ("FROM THE USER'S CONNECTIONS (read just now). <b>not html</b>\n\nGmail (email, recent emails, last 7 days):\n"
+                 "- [0.12] Fri 18 Dec 2026 10:00 · from Robin <robin@example.com> · Heron Yard quote · unread\n  The quote is £1,200 & due Friday.")
+UNKNOWN = set()
 CALLS = []
 
 
 def connect_route(rt):
     req = rt.request
-    path = req.url.split("8750", 1)[-1].split("?", 1)[0]
+    path = urlparse(req.url).path
     if ST["missing"]:
         return rt.fulfill(status=404, content_type="application/json", body='{"error":"not_found"}')
     st = ST["state"]
@@ -108,6 +117,15 @@ def connect_route(rt):
             st["local_tools"] = bool(d["local_tools"])
     elif path == "/connect/test":
         out = {"ok": True, "test": "3 tools"}
+    elif path == "/connect/preview":
+        c = next((c for c in st["connections"] if c["id"] == d.get("id")), {})
+        if c.get("kind") == "mcp":
+            out = {"ok": False, "block": "", "chars": 0, "items": 0, "kind": "mcp", "sample": "", "leaves_pc": True,
+                   "provider_label": "Claude", "policy": "allowed", "note": "An MCP server is asked by the model itself; Test read lists its tools."}
+        else:
+            out = {"ok": True, "block": PREVIEW_BLOCK, "chars": len(PREVIEW_BLOCK), "items": 2, "kind": c.get("kind", ""),
+                   "sample": d.get("text") or "any new emails?", "leaves_pc": True, "provider_label": "Claude", "policy": "allowed",
+                   "note": "With Claude this text goes to Anthropic."}
     return rt.fulfill(status=200, content_type="application/json", body=json.dumps(out))
 
 
@@ -134,8 +152,43 @@ def grab(kind, reply):
     return h
 
 
+def standin(rt):
+    """Every request the page makes that no other route takes: its own files from interface/ui, the demo's stand-in
+    answers, else {} (an older server's 404 for /setup/* and /update/*, so neither the wizard nor Updates opens)."""
+    u = urlparse(rt.request.url)
+    if u.scheme == "data":
+        return rt.fallback()
+    if f"{u.scheme}://{u.netloc}" != BASE:
+        return rt.abort()
+    path = u.path
+    if path in ("/", "/index.html"):
+        return rt.fulfill(status=200, content_type="text/html; charset=utf-8", body=PAGE.read_bytes())
+    f = UI / path.lstrip("/")
+    if rt.request.method == "GET" and f.is_file() and UI in f.resolve().parents:
+        return rt.fulfill(status=200, path=str(f))
+    if path.startswith(("/setup/", "/update/")):
+        return rt.fulfill(status=404, content_type="application/json", body='{"error":"not_found"}')
+    own = {"/board": {"projects": [], "hours": 24}, "/term/state": {"ok": True, "seq": 0, "up": True, "sessions": []},
+           "/phonelink/state": {"devices": [], "code": "", "settings": {}},
+           "/config": dict(make_demo.config(), profile={"file": "", "text": "", "address": "Robin"})}
+    if path in own:
+        a = own[path]
+    else:
+        try:
+            body = rt.request.post_data_json or {}
+        except Exception:  # noqa: BLE001
+            body = {}
+        a = make_demo.answer(path, parse_qs(u.query), body if isinstance(body, dict) else {})
+        if a is None:
+            UNKNOWN.add(rt.request.method + " " + path)
+            a = {}
+    rt.fulfill(status=200, content_type="application/json", body=json.dumps(a))
+
+
 def setup(ctx):
     ctx.add_init_script(INIT)
+    ctx.route("**/*", standin)                                  # first: the routes added after it are tried before it
+    ctx.route_web_socket(re.compile(".*"), lambda ws: ws.close())
     ctx.route("**/connect/**", connect_route)
     ctx.route("**/v1/chat/completions", model)
     ctx.route("**/brain/context*", grab("context", {"text": CTX}))
@@ -145,7 +198,6 @@ def setup(ctx):
     for p in ("**/session_send", "**/session_start", "**/term/send", "**/term/answer", "**/term/open", "**/term/close",
               "**/phonelink/interrupt", "**/phonelink/lines"):
         ctx.route(p, grab("REAL-ACTION " + p, {"ok": True, "delivered": True}))
-    use_page_file(ctx)
 
 
 def open_page(br):
@@ -153,7 +205,7 @@ def open_page(br):
     setup(ctx)
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto("http://127.0.0.1:8750/", wait_until="domcontentloaded")
+    page.goto(BASE + "/", wait_until="domcontentloaded")
     page.wait_for_function("() => typeof connLoad === 'function' && typeof CFG !== 'undefined' && CFG", timeout=40000)
     return ctx, page
 
@@ -240,10 +292,29 @@ with sync_playwright() as pw:
     page.click("#cnSave")
     check(until(lambda: "refused the password" in page.text_content("#cnNote")), "the server's error shows under the form")
     p = [x for x in ST["posts"][n0:] if x[0] == "/connect/save"][-1][1]
-    check(p == {"kind": "mail", "name": "Gmail", "cfg": {"host": "imap.bad.example", "port": "993", "user": "me@example.com", "folder": "INBOX", "tls": "ssl"}, "secret": "abcd efgh"},
-          f"Save & Test posts the right body ({p})")
+    check(p == {"kind": "mail", "name": "Gmail", "cfg": {"host": "imap.bad.example", "port": "993", "user": "me@example.com", "tls": "ssl",
+                                                          "folders": ["INBOX"], "sent": "", "block": [], "max_age_days": 0}, "secret": "abcd efgh"},
+          f"Save & Test posts the right body (changed on purpose 1.3: folders, sent, block, max_age_days) ({p})")
+    # 1.3: what it may read
+    check(all(vis(page, s) for s in ("#cn-folders", "#cn-sent", "#cn-block", "#cn-age")), "mail form: folders, sent folder, never show mail from, last N days")
+    check("Only headers" in page.text_content("#cn-sentNote") and page.evaluate("document.getElementById('cn-block').tagName") == "TEXTAREA",
+          "the sent folder says only headers are read; the block list is one per line")
+    notes = page.evaluate("[...document.querySelectorAll('#cnForm .fieldnote')].map(n=>n.dataset.help||'')")
+    check(all(len(n) <= 90 for n in notes), f"every footnote is at most 90 characters ({max(map(len, notes))})")
+    n0 = len(ST["posts"])
+    page.fill("#cn-age", "0")
+    page.click("#cnSave")
+    check("1 to 3650" in page.text_content("#cn-ageNote") and len(ST["posts"]) == n0, "a day count of 0 is caught before anything is sent")
+    page.fill("#cn-age", "30")
+    page.fill("#cn-folders", "INBOX,  Archive , INBOX")
+    page.fill("#cn-sent", "Sent")
+    page.fill("#cn-block", "@spam.example\nnewsletter\n\n newsletter \nrobin@example.com")
     page.fill("#cn-host", "imap.gmail.com")
     page.click("#cnSave")
+    check(until(lambda: any(x[0] == "/connect/save" and (x[1].get("cfg") or {}).get("host") == "imap.gmail.com" for x in ST["posts"][n0:])), "saved again")
+    p = [x for x in ST["posts"][n0:] if x[0] == "/connect/save"][-1][1]["cfg"]
+    check(p["folders"] == ["INBOX", "Archive"] and p["sent"] == "Sent" and p["block"] == ["@spam.example", "newsletter", "robin@example.com"]
+          and p["max_age_days"] == 30, f"the new fields round-trip into the body ({p})")
     check(until(lambda: page.evaluate("[...document.querySelectorAll('#cnList .cnconn')].some(r=>r.textContent.includes('Gmail'))")), "success adds the row")
     check(page.evaluate("document.getElementById('cnPanel').hidden"), "and closes the panel")
     gid = page.evaluate("[...document.querySelectorAll('#cnList .cnconn')].find(r=>r.textContent.includes('Gmail')).dataset.id")
@@ -255,7 +326,47 @@ with sync_playwright() as pw:
     check(page.input_value("#cn-pass") == "" and "Replace password" in page.text_content("label[for=cn-pass]") and "Password saved" in page.text_content("#cn-passNote"),
           "a saved password: an empty “Replace password” field and “Password saved”")
     check(page.input_value("#cn-host") == "imap.gmail.com" and page.evaluate("document.getElementById('cnKinds').hidden"), "Edit fills the fields; the kind is fixed")
+    check(page.input_value("#cn-folders") == "INBOX, Archive" and page.input_value("#cn-block") == "@spam.example\nnewsletter\nrobin@example.com"
+          and page.input_value("#cn-age") == "30" and page.input_value("#cn-sent") == "Sent", "Edit fills the scope fields back")
     page.click("#cnCancel")
+
+    # 7b. Test read: the block exactly as returned, as text
+    rb = f".cnconn[data-id={gid}] .cnrb"
+    check(page.get_attribute(rb, "aria-expanded") == "false" and page.evaluate(f"document.getElementById('cnRead-{gid}').hidden"), "Test Read is folded at first")
+    page.click(rb)
+    check(until(lambda: vis(page, f"#cnReadQ-{gid}")) and page.get_attribute(rb, "aria-expanded") == "true", "Test Read opens a panel with a sample question")
+    check(page.get_attribute(f"#cnReadQ-{gid}", "placeholder") == "any new emails?", "its placeholder is the default sample for email")
+    n0 = len(ST["posts"])
+    page.fill(f"#cnReadQ-{gid}", "anything from Robin?")
+    page.click(f"#cnRead-{gid} .cnreadgo")
+    check(until(lambda: page.evaluate(f"document.querySelector('#cnRead-{gid} .cnblock').textContent") == PREVIEW_BLOCK), "the block shows exactly as returned")
+    check(("/connect/preview", {"id": gid, "text": "anything from Robin?"}) in ST["posts"][n0:], "Read posts /connect/preview with the sample")
+    check(page.evaluate(f"!document.querySelector('#cnRead-{gid} .cnblock b')"), "as text only: markup in it is not drawn")
+    stl = page.text_content(f"#cnRead-{gid} .cnreadst")
+    check(f"{len(PREVIEW_BLOCK)} characters · 2 items" in stl, f"its size and item count ({stl})")
+    check(page.text_content(f"#cnRead-{gid} .cnreadnote") == "With Claude this text goes to Anthropic.", "where it goes")
+    check(page.evaluate(f"getComputedStyle(document.querySelector('#cnRead-{gid} .cnblock')).fontFamily").lower().find("mono") >= 0
+          or "plex mono" in page.evaluate(f"getComputedStyle(document.querySelector('#cnRead-{gid} .cnblock')).fontFamily").lower(),
+          "the block is set in the monospace face")
+    page.click(".cnconn[data-id=m1] .cnrb")
+    check(until(lambda: "lists its tools" in page.text_content("#cnRead-m1 .cnreadnote")) and not vis(page, "#cnRead-m1 .cnblock"),
+          "an MCP server: Test Read gives the note, no block")
+
+    # 7c. notes: only these / never these
+    page.click("#cnAddBtn")
+    until(lambda: vis(page, "#cnPanel"))
+    page.check("#cnKinds input[value=notes]")
+    check(until(lambda: vis(page, "#cn-include") and vis(page, "#cn-exclude")), "notes form: only these, never these")
+    check("Journal/**" in page.text_content("#cn-includeNote"), "the include help gives an example")
+    page.fill("#cn-name", "Vault")
+    page.fill("#cn-path", "D:\\Notes")
+    page.fill("#cn-include", "Journal/**\n*.md")
+    page.fill("#cn-exclude", "Private/**")
+    n0 = len(ST["posts"])
+    page.click("#cnSave")
+    check(until(lambda: any(x[0] == "/connect/save" for x in ST["posts"][n0:])), "notes saved")
+    p = [x for x in ST["posts"][n0:] if x[0] == "/connect/save"][-1][1]
+    check(p["cfg"] == {"path": "D:\\Notes", "include": ["Journal/**", "*.md"], "exclude": ["Private/**"]}, f"notes body ({p['cfg']})")
 
     # 8. a calendar
     page.click("#cnAddBtn")

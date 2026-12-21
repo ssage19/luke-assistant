@@ -97,17 +97,26 @@ def _access_token():
 
 def fcm_message(token, kind, it, content):
     """The HTTP v1 body. content 'full': the line is in it; 'ping': only kind and seq (the app fetches the feed)."""
-    high = kind in ("needs_you", "permission")
+    high = kind in ("needs_you", "permission", "reminder")
     if content == "ping":
         return {"message": {"token": token, "android": {"priority": "high" if high else "normal", "ttl": "3600s", "collapse_key": "luke"},
                             "data": {"kind": kind, "seq": str(it["seq"]), "ping": "1"}}}
     title = {"needs_you": f"{it.get('name')} needs you", "permission": f"{it.get('name')}: permission",
-             "finished": f"{it.get('name')} has finished", "luke": "Luke"}.get(kind, "Luke")
+             "finished": f"{it.get('name')} has finished", "luke": "Luke", "reminder": "Reminder",
+             "brief": "Your brief", "handoff": "Continue on your phone",
+             "result": f"{it.get('name') or 'A job'}: result ready"}.get(kind, "Luke")
+    data = {"kind": kind, "project_id": it.get("project_id") or "", "ask_id": it.get("ask_id") or "",
+            "title": P._clean(title, 80), "body": P._clean(it.get("body") or it.get("text"), P.PUSH_BODY),
+            "seq": str(it["seq"])}
+    if kind == "reminder":                     # 1.3: Done / Snooze act on the task by its id
+        data.update(task_id=str(it.get("task_id") or "")[:20], due=str(int(float(it.get("due") or 0))))
+    if kind == "handoff":                      # 1.3: which session to open on the phone
+        data.update(session_id=str(it.get("session_id") or "")[:80])
+    if kind == "result":                       # 1.3: which workbench job (or scheduled run) it is
+        data.update(job_id=str(it.get("job_id") or "")[:20], run_id=str(it.get("run_id") or "")[:20])
     return {"message": {"token": token, "android": {"priority": "high" if high else "normal", "ttl": "3600s",
-                                                    "collapse_key": (it.get("project_id") or kind)[:60]},
-                        "data": {"kind": kind, "project_id": it.get("project_id") or "", "ask_id": it.get("ask_id") or "",
-                                 "title": P._clean(title, 80), "body": P._clean(it.get("body") or it.get("text"), P.PUSH_BODY),
-                                 "seq": str(it["seq"])}}}
+                                                    "collapse_key": (it.get("project_id") or it.get("task_id") or kind)[:60]},
+                        "data": data}}
 
 
 def _queue_push(kind, it):
@@ -117,7 +126,8 @@ def _queue_push(kind, it):
     except Exception as e:  # noqa: BLE001
         P.log(f"webpush: not queued ({type(e).__name__})")
     with P._LOCK:
-        targets = [(d["device_id"], d["fcm"]) for d in P._DB["devices"] if d.get("fcm") and (d.get("prefs") or P.PREFS_DEFAULT).get(kind)]
+        targets = [(d["device_id"], d["fcm"]) for d in P._DB["devices"]
+                   if d.get("fcm") and dict(P.PREFS_DEFAULT, **(d.get("prefs") or {})).get(kind)]
     if not targets or not push_configured():
         return
     content = P._DB["settings"].get("push_content") or "full"

@@ -83,6 +83,9 @@ div.lcqs{padding:0}
 .tsum .tstext{flex:1; min-width:0}
 .tsbtn{flex:none; min-height:24px; padding:2px 10px; border-radius:var(--r-sm); background:var(--fill-2); color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
 .tsbtn:hover{background:var(--fill)}
+.tsbtn[disabled]{color:var(--label-3); cursor:default; background:var(--fill-2)}
+.tsbtn[hidden]{display:none}
+.tsum .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
 .term.compact .tbody{display:none}
 .term.compact .tfoot{margin-top:auto}
 .app.tfold .tsum{display:none}

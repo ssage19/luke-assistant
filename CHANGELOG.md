@@ -3,6 +3,64 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.3.0 — 2026-12-21
+
+**Today**
+- A **Today** view beside Work in progress (and a Today tab on narrow windows and on the phone): your next event with a
+  live countdown, today's calendar with clashes marked, mail from people you write to and mail sent to you (senders and
+  subjects only, never bodies), your list, projects that need you, what happened overnight and finished results.
+- **A spoken brief** ("brief me", or at a morning and evening time you set in Settings › Reminders). The facts are worked
+  out on this PC; with Claude the model words them and every number and time it says is checked against the facts,
+  otherwise the brief is spoken as written here. With any other service the brief is always put together on this PC.
+
+**Tasks and reminders**
+- "Remind me at five to call the garage", "add milk to my list", "every weekday at 8:30 remind me about stand-up notes".
+  A reminder that comes due is a card (Done, Snooze 10 min, Later…) and is said aloud, never during quiet hours or a
+  calendar event (then shown and sent to your phone). What came due while Luke was off is said once.
+- Timed instructions: "at 9 tonight tell Heron Yard to run the tests". A time that has already passed is refused.
+
+**Scheduled work**
+- "Every night at 2 run the tests in Heron Yard" starts a new session at that time, in Luke's window, with away mode on
+  and asking before every change; its result reaches Today, the brief, the record and your phone. Settings › Wake the
+  PC for scheduled work (Windows wake timers).
+
+**Workbench jobs**
+- "Make a budget from my three bank statements in Downloads" copies those files into a job folder of their own and
+  starts a session there. The originals are untouched until you press Copy Back… and see every file it would write.
+
+**One record**
+- Record (beside Today) lists what Luke did, with your words and Undo where it can be undone, and everything that left
+  this PC: which service, why, which sources and items, how many characters (never the content). A connection can be
+  set to **Never leaves this PC**.
+
+**Connections**
+- Several mail folders, a sent folder, senders never to show, an age limit; include and exclude patterns for notes.
+  **Test Read** shows exactly what Luke would hand the model. Connections can be switched on and off from the phone.
+
+**Hand-off**
+- "Continue on PC" from a session on your phone opens it at your desk with your draft in the message box (never sent);
+  **Take This With Me** sends a session to your phone.
+
+**Phone**
+- Both phone apps have Today, reminder cards with Done and Snooze (also on the notification), results, connections,
+  scheduled work, the record (read only) and hand-off.
+- "Continue this on my PC" said or typed to Luke on the phone does what the Continue on PC button does.
+
+**Fixes found while validating 1.3**
+- A reminder Luke says on the PC is no longer also copied to your phone as a separate Luke line (the phone already gets
+  the reminder itself).
+- From the phone, opening a project's session that you did not name, or that came from something Luke read in your
+  mail, calendar or notes, is asked about first; so is a note to remember that is mostly not your words.
+- When an email, event or note holds instructions aimed at Luke, he says so and that he ignored them.
+- "29 February" said in a year without one means the next leap year's; a date that does not exist says so.
+- "In 4 minutes tell Wren Mill …" works right after you open a project with nothing said in it yet, and the time is
+  taken as you said it.
+- "Make a budget from these three CSVs in Downloads" starts the workbench job instead of asking for the file names.
+- A file with a second name (a hard link) is never copied into a workbench job.
+- After Roll Back, automatic update checks carry on at once; the update to 1.3 itself is written to the record.
+- The toast's buttons (Use, Dismiss, Undo) can be reached with the keyboard; small buttons and choices are 44 px tall
+  on narrow windows; a few colours were darkened to be easier to read.
+
 ## 1.2.2 — 2026-12-20
 
 **Connections**

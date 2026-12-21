@@ -22,6 +22,9 @@ class Store:
         self.every = every
         self.path = None
         self._lock = threading.Lock()
+        self._wlock = threading.Lock()      # one write at a time (the timer's and a caller's own flush used to collide)
+        self._gen = 0                       # taken before each snapshot: an older snapshot never overwrites a newer one
+        self._written = 0
         self._timer = None
         self._warned = False
         self.writes = 0
@@ -60,6 +63,8 @@ class Store:
         with self._lock:
             self._timer = None
             path = self.path
+            self._gen += 1
+            gen = self._gen
         if path is None:
             return False
         try:
@@ -67,21 +72,27 @@ class Store:
         except Exception as e:  # noqa: BLE001
             self._warn(f"could not be made ({type(e).__name__})")
             return False
-        new = not path.exists()
-        tmp = path.with_name(path.name + ".tmp")
-        try:
-            tmp.write_text(body, encoding="utf-8")
-            if os.name != "nt":
-                restrict(tmp)        # a rename carries the new file's mode: limit it before, or each save undoes it
-            os.replace(tmp, path)
-        except OSError as e:
-            self._warn(f"could not be written ({type(e).__name__})")
-            return False
-        self.writes += 1
-        self._warned = False
-        if new:
-            restrict(path)
-        return True
+        # The snapshot is taken outside our locks (it takes its owner's lock, and owners flush while holding it);
+        # the write itself is serialised, and a snapshot older than the one already on disk is not written.
+        with self._wlock:
+            if gen < self._written:
+                return True
+            new = not path.exists()
+            tmp = path.with_name(path.name + ".tmp")
+            try:
+                tmp.write_text(body, encoding="utf-8")
+                if os.name != "nt":
+                    restrict(tmp)        # a rename carries the new file's mode: limit it before, or each save undoes it
+                os.replace(tmp, path)
+            except OSError as e:
+                self._warn(f"could not be written ({type(e).__name__})")
+                return False
+            self._written = gen
+            self.writes += 1
+            self._warned = False
+            if new:
+                restrict(path)
+            return True
 
     def remove(self):
         """Delete the file (for example when nobody is left to read what it keeps)."""

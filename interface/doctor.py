@@ -338,10 +338,12 @@ TAILSCALE = ((os.path.join(os.environ.get("ProgramFiles") or r"C:\Program Files"
 def check_platform(r):
     """What this system offers of the things that differ between Windows, Linux and macOS."""
     if WIN:
-        r.ok("system", "Windows: every feature is available here")
+        r.ok("system", "Windows: every feature is available here (waking the PC for scheduled work needs wake timers "
+             "allowed in Windows' power options)")
         return
     r.info("system", f"{P.SYSTEM}: Windows-only parts are off here: the global hotkeys (Ctrl+Alt+L, Ctrl+Alt+Space), "
            "terminal windows with Luke's channel and its Enter press (sessions run in Luke's own window instead), "
+           "waking the PC for scheduled work, "
            "and the PowerShell auto-link (interface/channel/luke_autolink.sh is the bash/zsh one)")
     tool = "caffeinate" if P.MAC else "systemd-inhibit"
     if shutil.which(tool):
@@ -579,8 +581,30 @@ def report_md(r):
             tail = [ln for ln in tail if re.search(r"(?i)error|warn|traceback|fail|exception", ln)][-12:]
         if tail:
             lines += ["", f"<details><summary>{name} (last lines)</summary>", "", "```", *[ln[:300] for ln in tail], "```", "</details>"]
+    lines += record_md()
     paths, words = personal()
     return redact("\n".join(lines), paths, words) + "\n"
+
+
+def record_md():
+    """The record (1.3): counts only, never a line of it. Actions today / 7 days; requests that left this PC by purpose."""
+    try:
+        sys.path.insert(0, str(HERE))
+        import luke_egress
+        import luke_record
+        import luke_timeline
+        luke_timeline.enable(HERE / "logs" / "timeline.jsonl")       # read only here: nothing is written
+        luke_egress.enable(HERE / "logs" / "egress.jsonl")
+        c = luke_record.report_counts()
+    except Exception as e:  # noqa: BLE001
+        return ["", f"Record: couldn't be read ({type(e).__name__})."]
+
+    def by(d):
+        return ", ".join(f"{k} {v}" for k, v in sorted(d.items())) or "none"
+    return ["", "Record (counts only):", "",
+            f"- actions: {c['actions']['today']} today, {c['actions']['7d']} in 7 days",
+            f"- requests that left this PC today: {sum(c['sent']['today'].values())} ({by(c['sent']['today'])})",
+            f"- in 7 days: {sum(c['sent']['7d'].values())} ({by(c['sent']['7d'])})"]
 
 
 def main():

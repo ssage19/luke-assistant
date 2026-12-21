@@ -39,6 +39,7 @@ P = types.ModuleType("luke_phone")
 P.SRV = S
 P._board_raw = lambda max_age=2.0: [dict(r) for r in ROWS]
 P._channels = lambda: [dict(c) for c in CHANS]
+P._fkey = lambda f: os.path.normcase(os.path.normpath(str(f or "")))
 P._hosted_now = lambda c: (HOSTED.get(c["id"], "input"), None)
 P._squash = lambda t: "".join(ch for ch in str(t).lower() if ch.isalnum())
 P._loose = lambda said, name: P._squash(name) in P._squash(said) and len(P._squash(name)) >= 5
@@ -328,6 +329,22 @@ ok_, line = B.act("rule", ["Kestrel Forge", "add", "cargo test"], said="always a
 check(ok_ and "Bash(cargo test *)" in json.loads(sf.read_text(encoding="utf-8"))["permissions"]["allow"], f"brain verb rule add ({line})")
 ok_, line = B.act("rule", ["Kestrel Forge", "remove", "cargo test"], said="make Kestrel Forge ask about cargo test again")
 check(ok_ and "Bash(cargo test *)" not in json.loads(sf.read_text(encoding="utf-8"))["permissions"]["allow"], f"brain verb rule remove ({line})")
+
+# 2026-12-21 (validation, check 2b): a session just opened in Luke's window has no transcript, so no board row;
+# a timed tell to it is still set up, and carried out through the folder
+WM = TMP / "Wren Mill"
+WM.mkdir()
+ROWS[:] = []
+CHANS[:] = [{"id": "host:w1", "term": "w1", "hosted": True, "cwd": str(WM), "name": "Wren Mill"}]
+SENT.clear()
+ok_, line = T.act("when", ["Wren Mill", "in 4 minutes", "tell", "Wren Mill", "reply with the word ready"])
+check(ok_ and "Wren Mill" in line, f"a timed tell to a session with no transcript yet is set up ({line})")
+fired = T.tick(now=time.time() + 300)
+check(bool(fired), f"the timed tell fires ({fired})")
+if fired:
+    check(SENT and SENT[-1][1] == "Wren Mill" and SENT[-1][2] == "reply with the word ready", f"... and passed on when due ({SENT[-1:]})")
+T.act("unwhen", ["all"])
+CHANS[:] = []
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"{ok} passed, {bad} failed")

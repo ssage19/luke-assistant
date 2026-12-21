@@ -387,16 +387,18 @@ def add(folder, rule="", by="pc", name="", user_asked=False):
             d["added"].append({"folder": str(folder), "name": name, "rule": r, "t": round(time.time()), "by": by})
         _save(d)
     log(f"added: {name} {r} (by {by})")
-    try:
+    try:                                                       # the record (1.3): Undo takes the rule out again
         import luke_timeline
-        luke_timeline.add(str(folder), "perm", f"Always allowed now: {spoken(r)}", name)
+        luke_timeline.record("rule", f"Always allowed now: {spoken(r)}", who=by if by in luke_timeline.WHO else "pc",
+                             folder=str(folder), name=name, undo={"kind": "rule", "ref": f"{folder}|{r}"})
     except Exception:  # noqa: BLE001
         pass
     return True, f"Done. {name} won't ask about “{spoken(r)}” again."
 
 
-def remove(folder, rule="", name=""):
-    """Take a rule Luke added out again (only rules he added: the user's own stay theirs). -> (ok, line)."""
+def remove(folder, rule="", name="", record=True):
+    """Take a rule Luke added out again (only rules he added: the user's own stay theirs). -> (ok, line).
+    record: write it in the record (1.3); the record's own Undo writes its line itself."""
     name = name or Path(str(folder)).name
     with _LOCK:
         d = _load()
@@ -418,6 +420,13 @@ def remove(folder, rule="", name=""):
         d["added"] = [a for a in d["added"] if not (_fkey(a["folder"]) == _fkey(folder) and a["rule"] == r)]
         _save(d)
     log(f"removed: {name} {r}")
+    try:
+        import luke_timeline
+        luke_timeline.mark_undone_ref("rule", f"{folder}|{r}")
+        if record:
+            luke_timeline.record("rule", f"No longer always allowed: {spoken(r)}", folder=str(folder), name=name)
+    except Exception:  # noqa: BLE001
+        pass
     return True, f"Done. {name} will ask about “{spoken(r)}” again."
 
 

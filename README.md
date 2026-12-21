@@ -36,9 +36,21 @@ your PC; the thinking is done by the model you choose.
   and acts once. After you allow the same narrow command three times in a project he offers once to make it an
   always-allow rule for that project. **Away mode** makes risky commands (force pushes, recursive deletes, publishing)
   in every session wait for your answer.
+- **Today and a spoken brief.** One view of your next event (with a countdown), today's calendar and its clashes, the
+  mail that matters (senders and subjects, never bodies), your list, projects that need you and finished results.
+  "Brief me", or a morning and evening brief at times you choose; every number and time in it is checked against the
+  facts worked out on your PC.
+- **Tasks and reminders.** "Remind me at five to call the garage", "add milk to my list", "every weekday at 8:30 …".
+  Reminders are cards with Done and Snooze, said aloud except in quiet hours or a calendar event, and sent to your phone.
+- **Scheduled work and workbench jobs.** "Every night at 2 run the tests in Heron Yard" starts a session at that time,
+  asking before every change. "Make a budget from my bank statements" works on copies in a folder of its own; nothing
+  goes back until you have seen every file it would write.
+- **One record.** What Luke did (with your words and Undo) and everything that left your PC (which service, why, which
+  items, never the content). Any connection can be set to never leave this PC.
 - **A phone app over Tailscale.** A web app (iPhone and Android) and an Android app: talk to Luke, see the live cards
   and the board, read and type into sessions, answer prompts, get notifications, and start a new task, even in a new
-  project folder it makes for you. Pairing is a QR code or six digits. Nothing is opened to the internet.
+  project folder it makes for you; Today, reminders and "Continue on PC" hand-off. Pairing is a QR code or six digits.
+  Nothing is opened to the internet.
 - **Your choice of model.** Your Claude account through Claude Code's own sign-in, an Anthropic, OpenAI or Gemini API
   key, OpenRouter, Ollama, LM Studio, or a GGUF model running on your PC.
 - **Connections, read only.** Your email (IMAP), calendar (iCal link or CalDAV), notes folders and MCP servers, so

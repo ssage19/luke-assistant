@@ -12,6 +12,18 @@ the phone's feed), and is in what Claude is shown, so "did you tell Heron Yard?"
 
 State: `interface\\luke_triggers.json` (git-ignored), so an instruction survives a restart of Luke. Instructions
 older than KEEP_S are dropped unfired, and the user is told.
+
+Timed instructions (1.3): when the event words are a time ("at 9 tonight", "every weekday at 2"), the entry waits for
+that time instead (on "at" or "every"; luke_when reads the words). "at" runs once; "every" runs and moves on to its next
+time. One missed by more than its grace (the PC was asleep or Luke was off) is not carried out late: the user is told.
+Timed entries never expire. The same watcher thread also drives luke_tasks (reminders) while anything waits.
+
+Scheduled work (1.3 item 15): `[[do: when | P | every night at 2 | session | P | run the tests]]` starts a new
+conversation in P at that time, in Luke's own window, with the instruction typed as its first message. Each firing is a
+run (state "runs", last RUNS_KEEP): away mode is on while it works (and put back if Luke turned it on), the watcher
+follows it to finished / needs you / stopped (no progress for six hours), and the result goes to Today, the record, the
+phone's feed and push. A project already working at that time is not started twice (the run is "missed"), and a time
+missed while Luke was off is said once ("I was off at 02:00, so Heron Yard's run didn't happen.").
 """
 import json
 import os
@@ -25,17 +37,45 @@ HERE = Path(__file__).resolve().parent
 STORE = HERE / "luke_triggers.json"
 POLL_S = 3.0
 KEEP_S = 12 * 3600
-MAX_WAITING = 12
+MAX_WAITING = 12            # event instructions only
+MAX_TIMED = 40
+GRACE_S = 900
 FIRED_KEEP = 40
 _LOCK = threading.RLock()
 _STATE = {"thread": None, "prev": {}}
-EVENTS = {"finished": "finishes", "needs_you": "needs you", "stopped": "stops"}
-THEN = ("tell", "notify", "interrupt")
+EVENTS = {"finished": "finishes", "needs_you": "needs you", "stopped": "stops", "at": "is due", "every": "comes round"}
+TIMED = ("at", "every")
+THEN = ("tell", "notify", "interrupt", "session")
+RUNS_KEEP = 30
+RUN_STALL_S = 6 * 3600      # a run that shows no progress this long is stopped (counted as stopped, not killed)
+RUN_GRACE_S = 90            # a session that has not shown up in the host's list by then counts as ended
+RUN_IDLE_S = 600            # a run that never started working within this is over
+ACTIVE = ("running", "needs_you")
 
 
 def _P():
     import luke_phone
     return luke_phone
+
+
+def _rows():
+    """The board's rows, plus each session open in Luke's window whose folder has no row yet: a conversation that has
+    said nothing has no transcript, so the board does not list it (validation 2026-12-21: "in 4 minutes tell Wren Mill
+    …" right after opening it was refused). The added row is the folder's name and path, as a PC row click opens it."""
+    P = _P()
+    rows = list(P._board_raw() or [])
+    try:
+        have = {P._fkey(r.get("folder")) for r in rows if r.get("folder")}
+        for c in P._channels():
+            cwd = c.get("cwd") or ""
+            if not c.get("hosted") or not cwd or P._fkey(cwd) in have:
+                continue
+            have.add(P._fkey(cwd))
+            rows.append({"id": "host:" + str(c.get("term") or c.get("id") or ""), "name": os.path.basename(cwd.rstrip("\\/")) or cwd,
+                         "folder": cwd, "state": "idle", "label": "OPEN", "hosted_only": True})
+    except Exception as e:  # noqa: BLE001
+        log(f"rows: hosted sessions {type(e).__name__}")
+    return rows
 
 
 def log(msg):
@@ -96,12 +136,48 @@ def seq():
 def stats_part():
     with _LOCK:
         d = _load()
-    return {"seq": int(d.get("seq") or 0), "waiting": len(d["waiting"])}
+    ws = d["waiting"]
+    return {"seq": int(d.get("seq") or 0), "waiting": sum(1 for w in ws if w.get("on") not in TIMED),
+            "timed": sum(1 for w in ws if w.get("on") in TIMED),
+            "running": sum(1 for r in d.get("runs") or [] if isinstance(r, dict) and r.get("state") == "running")}
 
 
 def waiting():
     with _LOCK:
         return list(_load()["waiting"])
+
+
+def timed():
+    """The timed instructions, soonest first."""
+    return sorted((w for w in waiting() if w.get("on") in TIMED), key=lambda w: w.get("at") or 0)
+
+
+def next_at():
+    ts = [float(w["at"]) for w in waiting() if w.get("on") in TIMED and w.get("at")]
+    return min(ts) if ts else None
+
+
+def drop(wid):
+    """Take one instruction out by its id. -> True when it was there."""
+    with _LOCK:
+        d = _load()
+        keep = [w for w in d["waiting"] if w.get("id") != wid]
+        if len(keep) == len(d["waiting"]):
+            return False
+        d["waiting"] = keep
+        d["seq"] = int(d.get("seq") or 0) + 1
+        _save(d)
+    return True
+
+
+def runs(since=0):
+    """Scheduled session runs (1.3 item 15 fills these; kept here so the state file has one owner)."""
+    with _LOCK:
+        return [r for r in _load().get("runs") or [] if isinstance(r, dict) and (r.get("started") or 0) > since]
+
+
+def running():
+    return [r for r in runs() if r.get("state") == "running"]
 
 
 def fired(since=0):
@@ -137,26 +213,44 @@ def act(verb, args, origin="pc"):
         who = (args[0] if args else "all").lower()
         with _LOCK:
             d = _load()
+            if re.fullmatch(r"[0-9a-f]{10}", who) and any(w.get("id") == who for w in d["waiting"]):
+                w0 = next(w for w in d["waiting"] if w.get("id") == who)        # one instruction, by its id (Settings' ✕)
+                d["waiting"] = [w for w in d["waiting"] if w.get("id") != who]
+                _save(d)
+                _bump()
+                _ledger("when", "Dropped: " + _short(describe(w0, done=True), 120), origin, w0.get("folder") or "", w0.get("name") or "")
+                return True, "Done. I've dropped that."
             keep = [w for w in d["waiting"] if not (who in ("all", "everything") or P._squash(w["name"]) == P._squash(who)
                                                    or P._loose(who, w["name"]))]
             gone = len(d["waiting"]) - len(keep)
             d["waiting"] = keep
             _save(d)
         _bump()
+        if gone:
+            _ledger("when", f"Dropped {gone} waiting instruction{'s' if gone != 1 else ''}" + ("" if who in ("all", "everything") else f" for {args[0]}"),
+                    origin)
         return (gone > 0), (f"Done. I've dropped {'that' if gone == 1 else f'those {gone}'}." if gone else
                             "I wasn't waiting on anything like that.")
     if len(args) < 3:
         return False, "When what happens, and what should I do then?"
-    rows = P._find_rows(P._board_raw(), args[0])
+    rows = P._find_rows(_rows(), args[0])
     if len(rows) != 1 or not rows[0].get("folder"):
         return False, f"I couldn't find one project called {args[0]} to watch."
     p = rows[0]
     ev, cond = parse_event(args[1])
+    tw = _timed_words(args[1])
+    if tw:
+        ev, cond = tw["on"], ""
     if not ev:
         return False, f"I can watch for {p['name']} finishing, needing you, or stopping. Which?"
     then = args[2].lower()
     rest = args[3:]
-    if then in ("tell", "send", "pass", "ask", "message"):
+    if then in ("session", "run", "start", "start session", "new session"):
+        if ev not in TIMED:
+            return False, (f"I can start a session at a time, like “every night at 2”. When {p['name']} {EVENTS[ev]}, "
+                           "I can pass a message on instead.")
+        then = "session"
+    elif then in ("tell", "send", "pass", "ask", "message"):
         then = "tell"
     elif then in ("notify", "say", "tell me", "remind", "let me know", "me"):
         then = "notify"
@@ -165,38 +259,128 @@ def act(verb, args, origin="pc"):
     if then not in THEN:
         return False, "I can pass a message on, tell you, or stop a session. Which?"
     target = None
-    if then in ("tell", "interrupt"):
+    if then in ("tell", "interrupt", "session"):
         if not rest:
             return False, "Which project should I act on then?"
-        t_rows = P._find_rows(P._board_raw(), rest[0])
+        t_rows = P._find_rows(_rows(), rest[0])
         if len(t_rows) != 1:
             return False, f"I couldn't find one project called {rest[0]}."
         target = {"name": t_rows[0]["name"], "folder": t_rows[0].get("folder") or "", "id": t_rows[0].get("id")}
+        if then == "session" and not target["folder"]:
+            return False, f"I don't know where {target['name']} is on this PC."
         msg = " | ".join(rest[1:]).strip()
         if then == "tell" and not msg:
             return False, f"What should I tell {target['name']}?"
+        if then == "session" and not msg:
+            return False, f"What should the new session in {target['name']} do?"
         import luke_screen
         msg = luke_screen.clean_typed(msg).strip()
-        if then == "tell" and luke_screen.command_like(msg):
+        if then in ("tell", "session") and luke_screen.command_like(msg):
             return False, f"I won't pass that to {target['name']} later: {luke_screen.command_like(msg)}."
     else:
         msg = " | ".join(rest).strip() or f"{p['name']} {EVENTS[ev]}."
-    w = {"id": uuid.uuid4().hex[:10], "name": p["name"], "folder": p["folder"], "on": ev, "cond": cond, "then": then,
-         "target": target, "msg": msg[:1500], "t": round(time.time()), "origin": origin,
-         "base": _snapshot(p["folder"])}
+    if ev in TIMED:
+        if tw["on"] == "at" and float(tw["at"] or 0) <= time.time():      # a time already gone is never carried out "now"
+            return False, f"{tw['label'] or 'That time'} has already passed, so I didn't set it."
+        if then == "notify" and msg == f"{p['name']} {EVENTS[ev]}.":
+            msg = ""
+        w = {"id": uuid.uuid4().hex[:10], "on": ev, "at": tw["at"], "every": tw["every"], "when_label": tw["label"],
+             "name": p["name"], "folder": p["folder"], "then": then, "target": target, "msg": msg[:1500],
+             "t": round(time.time()), "origin": origin, "said": _said_now(), "base": {}, "grace_s": GRACE_S, "cond": ""}
+    else:
+        w = {"id": uuid.uuid4().hex[:10], "name": p["name"], "folder": p["folder"], "on": ev, "cond": cond, "then": then,
+             "target": target, "msg": msg[:1500], "t": round(time.time()), "origin": origin,
+             "base": _snapshot(p["folder"])}
     with _LOCK:
         d = _load()
-        if len(d["waiting"]) >= MAX_WAITING:
+        if ev in TIMED and sum(1 for x in d["waiting"] if x.get("on") in TIMED) >= MAX_TIMED:
+            return False, f"I already have {MAX_TIMED} timed instructions; drop one first."
+        if ev not in TIMED and sum(1 for x in d["waiting"] if x.get("on") not in TIMED) >= MAX_WAITING:
             return False, f"I'm already waiting on {MAX_WAITING} things; drop one first."
         d["waiting"].append(w)
         _save(d)
     _bump()
     start()
     log(f"waiting: {p['name']} {ev}{' if …' if cond else ''} -> {then}")
+    _ledger("when", describe(w, done=True), origin, p["folder"], p["name"], {"kind": "trigger", "ref": w["id"]}, w["id"])
     return True, describe(w, done=False)
 
 
+def _ledger(action, line, who, folder="", name="", undo=None, ref=""):
+    """The record (1.3). Never raises."""
+    try:
+        import luke_timeline
+        luke_timeline.record(action, line, who=who if who in luke_timeline.WHO else "pc", folder=folder, name=name,
+                             undo=undo, ref=ref)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _said_now():
+    try:
+        import luke_timeline
+        return luke_timeline.current()[1][:400]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _as_trigger(w):
+    """What a fired instruction does is the trigger's doing, in the words it was given in (1.3)."""
+    try:
+        import luke_timeline
+        return luke_timeline.acting("trigger", w.get("said") or "")
+    except Exception:  # noqa: BLE001
+        import contextlib
+        return contextlib.nullcontext()
+
+
+def _timed_words(text):
+    """-> {on, at, every, label} when the words are a time and name no event ("at 9 tonight", "every weekday at 2"), else None."""
+    try:
+        import luke_when
+        r = luke_when.parse(text)
+    except Exception:  # noqa: BLE001
+        return None
+    if not r["ok"] or not (r["at"] or r["every"]):
+        return None
+    if r["rest"] and parse_event(r["rest"])[0]:
+        return None
+    if r["every"]:
+        return {"on": "every", "at": luke_when.next_after(r["every"], time.time()), "every": r["every"], "label": r["label"]}
+    return {"on": "at", "at": r["at"], "every": None, "label": r["label"]}
+
+
+def _when_words(w, now=None):
+    """'At 21:00 tonight' / 'At 09:00 tomorrow' / 'On Fri 19 Dec at 17:00' / 'Every weekday at 02:00'."""
+    import luke_when
+    if w.get("on") == "every" and w.get("every"):
+        lab = w["every"].get("label") or luke_when.rule_label(w["every"])
+        return lab[0].upper() + lab[1:]
+    now = time.time() if now is None else now
+    at = float(w.get("at") or now)
+    lab = luke_when.label(at, now)
+    hm = time.strftime("%H:%M", time.localtime(at))
+    if lab.startswith("Today"):
+        return f"At {hm} " + ("tonight" if time.localtime(at).tm_hour >= 18 else "today")
+    if lab.startswith("Tomorrow"):
+        return f"At {hm} tomorrow"
+    return "On " + lab[:-6] + f" at {hm}"
+
+
 def describe(w, done=False):
+    if w.get("on") in TIMED:
+        if w["then"] == "session":
+            what = f"I'll start a new session in {w['target']['name']}: “{_short(w['msg'])}”, " + (
+                "with away mode's checks on" if guard_installed() else
+                "asking before every change; away mode's checks are not installed, so risky commands are not held")
+            return (f"Will do. {_when_words(w)} {what}." if not done else f"{_when_words(w)} {what}.")
+        if w["then"] == "tell":
+            what = f"I'll pass “{_short(w['msg'])}” to {w['target']['name']}"
+        elif w["then"] == "interrupt":
+            what = f"I'll stop {w['target']['name']}"
+        else:
+            what = "I'll remind you" + (f": {_short(w['msg']).rstrip('.')}" if w.get("msg") else f" about {w['name']}")
+        return (f"Will do. {_when_words(w)} {what}." if not done else f"{_when_words(w)} {what}.")
     when = f"When {w['name']} {EVENTS[w['on']]}" + (f", if {w['cond']}," if w.get("cond") else "")
     if w["then"] == "tell":
         what = f"I'll pass “{_short(w['msg'])}” to {w['target']['name']}"
@@ -291,6 +475,12 @@ def check(cond, report):
         out = ""
         msgs = [{"role": "system", "content": CHECK_PROMPT},
                 {"role": "user", "content": f"Condition: {cond}\n\nReport:\n{clipped}"}]
+        try:                                       # what left this PC (1.3): counts only
+            import luke_egress
+            luke_egress.record("condition", luke_egress.claude_provider(), model="haiku", origin="system",
+                               chars=luke_egress.chars_of(msgs))
+        except Exception:  # noqa: BLE001
+            pass
         for k, v in luke_claude.reply(msgs, "haiku", 8, {}, "low"):
             if k == "text":
                 out += v
@@ -309,7 +499,7 @@ def _do(w):
     ev = PAST[w["on"]]
     if w["then"] == "notify":
         return f"{w['name']} {ev}. {w['msg']}" if w["msg"] and w["msg"] != f"{w['name']} {EVENTS[w['on']]}." else f"{w['name']} {ev}."
-    rows = P._find_rows(P._board_raw(), w["target"]["name"])
+    rows = P._find_rows(_rows(), w["target"]["name"])
     if len(rows) != 1:
         return f"{w['name']} {ev}, but I couldn't find {w['target']['name']} any more, so I did nothing."
     p = rows[0]
@@ -326,12 +516,49 @@ def _do(w):
 PAST = {"finished": "has finished", "needs_you": "needs you", "stopped": "has stopped"}
 
 
-def _fire(w, line):
+def _claim(w, keep_at):
+    """Take a due timed instruction for this tick, saved at once: a repeating one moves on to keep_at, a one-off is
+    taken out. -> False when it is no longer waiting at that time (already claimed, or dropped)."""
     with _LOCK:
         d = _load()
-        d["waiting"] = [x for x in d["waiting"] if x["id"] != w["id"]]
+        x = next((x for x in d["waiting"] if x.get("id") == w.get("id")), None)
+        if not x or float(x.get("at") or 0) != float(w.get("at") or 0):
+            return False
+        if keep_at:
+            x["at"] = keep_at
+        else:
+            d["waiting"] = [y for y in d["waiting"] if y.get("id") != w["id"]]
+        _save(d)
+    return True
+
+
+def _quiet(now=None):
+    """May a fired line be said aloud now (quiet hours, a calendar event)? Never raises; read outside the lock."""
+    try:
+        import luke_quiet
+        return luke_quiet.check(now, "trigger")
+    except Exception:  # noqa: BLE001
+        return {"speak": True, "why": ""}
+
+
+def _fire(w, line, keep_at=None, missed=False):
+    """Record what an instruction did. keep_at: a repeating one stays, moved on to this time. missed: it was not
+    carried out because Luke was off at its time (the page says such a line once, even when it opens later)."""
+    chk = _quiet()
+    with _LOCK:
+        d = _load()
+        if keep_at:
+            for x in d["waiting"]:
+                if x["id"] == w["id"]:
+                    x["at"] = keep_at
+        else:
+            d["waiting"] = [x for x in d["waiting"] if x["id"] != w["id"]]
         d["seq"] = int(d.get("seq") or 0) + 1
-        d["fired"] = (d["fired"] + [{"seq": d["seq"], "t": round(time.time()), "line": line.strip(), "id": w["id"]}])[-FIRED_KEEP:]
+        f = {"seq": d["seq"], "t": round(time.time()), "line": line.strip(), "id": w["id"],
+             "speak": bool(chk.get("speak", True)), "why_quiet": chk.get("why") or ""}
+        if missed:
+            f["missed"] = True
+        d["fired"] = (d["fired"] + [f])[-FIRED_KEEP:]
         _save(d)
     _STATE["prev"].pop(w["id"], None)
     log(f"fired: {w['name']} {w['on']} -> {w['then']}")
@@ -339,11 +566,7 @@ def _fire(w, line):
         _P().add_feed({"kind": "luke", "text": line.strip()})
     except Exception:  # noqa: BLE001
         pass
-    try:
-        import luke_timeline
-        luke_timeline.add(w["folder"], "sent" if w["then"] == "tell" else "turn", _short(line, 140), w["name"])
-    except Exception:  # noqa: BLE001
-        pass
+    _ledger("trigger", _short(line, 140), "trigger", w["folder"], w["name"], None, w["id"])
 
 
 def _bump():
@@ -353,11 +576,422 @@ def _bump():
         _save(d)
 
 
+def _do_timed(w):
+    """Carry out a timed instruction. -> the line to tell the user."""
+    P = _P()
+    hm = time.strftime("%H:%M")
+    if w["then"] == "notify":
+        return f"It's {hm}. " + (w["msg"] or f"You asked me to remind you about {w['name']}.")
+    rows = P._find_rows(_rows(), w["target"]["name"])
+    if len(rows) != 1:
+        return f"It's {hm}, but I couldn't find {w['target']['name']} any more, so I did nothing."
+    p = rows[0]
+    if w["then"] == "interrupt":
+        import luke_remote
+        return f"It's {hm}. " + luke_remote.interrupt_project(p["name"])
+    import luke_phone_chat
+    line, _offer = luke_phone_chat._act("luke", p, w["msg"], False, f"tell {p['name']} {w['msg']}", False, confirmed=True)
+    return f"It's {hm}, so I passed “{_short(w['msg'], 60)}” to {p['name']}. " + \
+        ("" if re.match(r"(Done|Certainly)\b", line or "") else (line or ""))
+
+
+def _missed_line(w):
+    hm = time.strftime("%H:%M", time.localtime(float(w.get("at") or 0)))
+    if w["then"] == "session":
+        return f"I was off at {hm}, so {(w.get('target') or {}).get('name') or w['name']}'s run didn't happen."
+    if w["then"] == "tell":
+        what = f"pass “{_short(w['msg'], 60)}” to {w['target']['name']}"
+    elif w["then"] == "interrupt":
+        what = f"stop {w['target']['name']}"
+    else:
+        what = "remind you" + (f": {_short(w['msg'], 60).rstrip('.')}" if w.get("msg") else f" about {w['name']}")
+    return f"I was off at {hm}, so I didn't {what}."
+
+
+def _timed_tick(now):
+    out = []
+    import luke_when
+    for w in waiting():
+        if w.get("on") not in TIMED or not w.get("at") or float(w["at"]) > now:
+            continue
+        nxt = luke_when.next_after(w["every"], now) if w.get("on") == "every" and w.get("every") else None
+        missed = now - float(w["at"]) > float(w.get("grace_s") or GRACE_S)
+        if not _claim(w, nxt):             # moved on / taken out BEFORE acting: a crash mid-action never repeats it
+            continue
+        if missed:
+            line = _missed_line(w)
+            if w["then"] == "session":
+                _new_run(w, now, state="missed", line=line)
+        else:
+            try:
+                with _as_trigger(w):
+                    line = _start_run(w, now) if w["then"] in ("session", "tell") else _do_timed(w)
+            except Exception as e:  # noqa: BLE001
+                log(f"timed {w['name']}: {type(e).__name__}: {e}")
+                line = f"It was time to act for {w['name']}, but I couldn't carry out what you asked."
+        _fire(w, line, keep_at=nxt, missed=missed)
+        out.append(line)
+    return out
+
+
+# ---------------------------------------------------------------- scheduled runs (1.3 item 15)
+# A timed "session" instruction starts a new conversation in the project at its time (in Luke's own window, with the
+# project's preset, the instruction typed as its first message). A timed "tell" to a project that is not working counts
+# as a run too. Away mode is turned on for the run (risky commands then ask: luke_guard), and put back when the last run
+# that needed it ends, if Luke turned it on. The watcher follows each run until it finishes, stops, waits for a yes,
+# or shows no progress for six hours; then its result goes to Today, the record, the phone's feed and push.
+def _hm(t):
+    return time.strftime("%H:%M", time.localtime(float(t or time.time())))
+
+
+def _term():
+    import luke_term
+    return luke_term
+
+
+def _hosted_ok():
+    """Sessions can open in Luke's own window (the server's CONFIG, else whether the host could start)."""
+    try:
+        return bool(_P().SRV.CONFIG.get("sessionsHosted"))
+    except Exception:  # noqa: BLE001
+        try:
+            return bool(_term().host_available())
+        except Exception:  # noqa: BLE001
+            return False
+
+
+def _working_here(folder):
+    """A session in Luke's window in this folder is working right now."""
+    try:
+        return any(r.get("state") == "working" and r.get("alive", True) for r in _term().find_in(folder))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _new_run(w, now, state="running", line="", term=""):
+    tgt = w.get("target") or {}
+    r = {"id": "r" + uuid.uuid4().hex[:8], "trigger_id": w.get("id") or "", "name": tgt.get("name") or w.get("name") or "",
+         "folder": tgt.get("folder") or w.get("folder") or "", "started": round(now, 1), "ended": None if state in ACTIVE else round(now, 1),
+         "state": state, "term": term, "away_set": False, "line": line, "summary": "", "commits": 0,
+         "then": w.get("then") or "", "at_hm": _hm(w.get("at") or now), "seen_work": False, "last_move": round(now, 1),
+         "needs_said": False, "sid": ""}
+    _put_run(r)
+    if state not in ACTIVE:
+        _run_over_extras(r)
+    return r
+
+
+def _put_run(r):
+    with _LOCK:
+        d = _load()
+        rs = [x for x in d.get("runs") or [] if isinstance(x, dict) and x.get("id") != r["id"]]
+        rs.append(r)
+        d["runs"] = rs[-RUNS_KEEP:]
+        d["seq"] = int(d.get("seq") or 0) + 1
+        _save(d)
+
+
+def _get_run(rid):
+    return next((r for r in runs() if r.get("id") == rid), None)
+
+
+def active_runs():
+    """Runs still being followed: working, or waiting for the user's yes."""
+    return [r for r in runs() if r.get("state") in ACTIVE]
+
+
+def _away_on(r):
+    try:
+        import luke_remote
+        if not luke_remote.away_state().get("on"):
+            luke_remote.set_away(on=True, who="schedule")
+            r["away_set"] = True
+    except Exception as e:  # noqa: BLE001
+        log(f"away for {r.get('name')}: {type(e).__name__}")
+
+
+def _away_restore(r):
+    """Put away mode back when Luke turned it on for this run and no other run is still going (else hand it on)."""
+    if not r.get("away_set"):
+        return
+    r["away_set"] = False
+    others = [x for x in active_runs() if x["id"] != r["id"]]
+    if others:
+        others[0]["away_set"] = True
+        _put_run(others[0])
+        return
+    try:
+        import luke_remote
+        if luke_remote.away_state().get("on"):
+            luke_remote.set_away(on=False, who="schedule")
+    except Exception as e:  # noqa: BLE001
+        log(f"away back for {r.get('name')}: {type(e).__name__}")
+
+
+GUARD_SETTINGS = None          # tests point this at a settings file of their own
+
+
+def guard_installed():
+    """Is the away guard's hook (luke_guard.py) in Claude Code's user settings? Without it away mode holds nothing."""
+    try:
+        from pathlib import Path
+        p = Path(GUARD_SETTINGS) if GUARD_SETTINGS else Path.home() / ".claude" / "settings.json"
+        return "luke_guard.py" in p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+def _start_run(w, now):
+    """Fire a timed session / tell instruction as a run. -> the line to tell the user."""
+    P = _P()
+    hm = _hm(w.get("at") or now)
+    tgt = w.get("target") or {}
+    rows = P._find_rows(_rows(), tgt.get("name") or "")
+    if w["then"] == "tell" and len(rows) != 1:
+        return f"It's {hm}, but I couldn't find {tgt.get('name')} any more, so I did nothing."
+    folder = (rows[0].get("folder") if len(rows) == 1 else "") or tgt.get("folder") or ""
+    name = (rows[0].get("name") if len(rows) == 1 else "") or tgt.get("name") or w.get("name") or ""
+    w = dict(w, target=dict(tgt, name=name, folder=folder))
+    busy = _working_here(folder)
+    if w["then"] == "tell" and busy:
+        return _do_timed(w)                              # queued as any tell to a busy session: not a run of its own
+    if w["then"] == "session" and busy:
+        line = f"{name} was already working at {hm}, so I didn't start another session."
+        _new_run(w, now, state="missed", line=line)
+        return line
+    if w["then"] == "session" and not _hosted_ok():
+        line = f"I couldn't start {name} at {hm}: my session window isn't available."
+        _new_run(w, now, state="failed", line=line)
+        return line
+    r = _new_run(w, now)                                 # recorded before anything is done
+    _away_on(r)
+    _put_run(r)
+    if w["then"] == "session":
+        T = _term()
+        pre = {}
+        try:
+            import luke_presets
+            pre = dict(luke_presets.get(folder) or {})
+        except Exception:  # noqa: BLE001
+            pre = {}
+        pre["prompt"] = w["msg"]
+        pre["mode"] = "default"          # nobody is at the PC: never auto or accept-edits, whatever the project's preset says
+        try:
+            res = T.open_session(folder, fresh=True, preset=pre) or {}
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "message": type(e).__name__}
+        if not res.get("ok") or not res.get("id"):
+            line = f"I couldn't start {name} at {hm}: {res.get('message') or 'my session window did not answer'}."
+            _end_run(r, "failed", now, line=line)
+            return line
+        r["term"] = res["id"]
+        _put_run(r)
+        log(f"run {r['id']}: started {name} in Luke's window ({res['id']})")
+        return f"It's {hm}. I've started a new session in {name}: “{_short(w['msg'], 60)}”."
+    line = _do_timed(w)
+    try:
+        mine = sorted(_term().find_in(folder), key=lambda x: -(x.get("started") or 0))
+        if mine:
+            r["term"] = mine[0]["id"]
+            _put_run(r)
+    except Exception:  # noqa: BLE001
+        pass
+    return line
+
+
+def _run_now(r, now):
+    """-> 'working' | 'prompt' | 'input' | 'ended' | 'stopped' | 'waiting' (not known yet)."""
+    if r.get("term"):
+        row = None
+        try:
+            row = _term().row(r["term"])
+        except Exception:  # noqa: BLE001
+            row = None
+        if row and row.get("conv"):
+            r["sid"] = row["conv"]
+        if not row:
+            return "waiting" if now - float(r["started"]) < RUN_GRACE_S else "ended"
+        if not row.get("alive", True):
+            return "ended"
+        st = row.get("state") or ""
+        return st if st in ("working", "prompt", "input") else "waiting"
+    b = _row(r["folder"]) or {}
+    if b.get("sid"):
+        r["sid"] = b["sid"]
+    if b.get("state") == "stalled" or b.get("stopped_by"):
+        return "stopped"
+    if b.get("state") == "running":
+        return "working"
+    if b.get("wait") or b.get("state") == "needs_you":
+        return "prompt"
+    if b.get("state"):
+        return "input"
+    return "waiting"
+
+
+def _runs_tick(now):
+    """Follow each scheduled run: working / waiting for a yes / finished / stopped. -> lines of runs that ended."""
+    out = []
+    for rid in [x["id"] for x in active_runs()]:
+        r = _get_run(rid)                                # read afresh: ending one run may hand away mode to another
+        if not r or r.get("state") not in ACTIVE:
+            continue
+        try:
+            st = _run_now(r, now)
+        except Exception as e:  # noqa: BLE001
+            log(f"run {r.get('id')}: {type(e).__name__}")
+            continue
+        if st != r.get("last_state") or st == "working":
+            r["last_state"] = st
+            r["last_move"] = round(now, 1)
+        if st == "working":
+            r["seen_work"] = True
+            r["state"] = "running"
+        elif st == "prompt":
+            r["state"] = "needs_you"
+            if not r.get("needs_said"):
+                r["needs_said"] = True
+                try:
+                    _P().add_feed({"kind": "event", "event": "schedule", "run_id": r["id"], "name": r["name"],
+                                   "text": f"{r['name']}'s scheduled run is waiting for your yes."})
+                except Exception:  # noqa: BLE001
+                    pass
+        elif st == "stopped":
+            out.append(_end_run(r, "stopped", now, why="Claude Code stopped it"))
+            continue
+        elif st == "ended" or (st == "input" and r.get("seen_work")):
+            out.append(_end_run(r, "finished", now))
+            continue
+        elif st == "input" and r.get("then") == "tell" and now - float(r["started"]) > 120:
+            out.append(_end_run(r, "finished", now))
+            continue
+        elif st in ("input", "waiting") and not r.get("seen_work") and now - float(r["started"]) > RUN_IDLE_S:
+            out.append(_end_run(r, "stopped", now, why="it never started working"))
+            continue
+        if now - float(r.get("last_move") or r["started"]) > RUN_STALL_S:
+            out.append(_end_run(r, "stopped", now, why="it showed no progress for six hours"))
+            continue
+        if r["state"] == "needs_you" and st == "working":
+            r["state"] = "running"
+        _put_run(r)
+    return out
+
+
+SUMMARY_PROMPT = ("You summarise the latest report of a Claude Code session that ran on a schedule while its owner was "
+                  "away. Reply with one or two plain sentences: what was done and how it ended (for example whether tests "
+                  "passed). No lists, no markdown.")
+
+
+def _claude_ok():
+    try:
+        import luke_prefs
+        if luke_prefs.get("provider") not in ("claude_code", "anthropic_api"):
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    try:
+        return bool(_P().SRV.board_may_use_claude())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _head_tail(text, n=400):
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    s = lines[0] if len(lines) == 1 else lines[0] + " … " + lines[-1]
+    return s if len(s) <= n else s[:150].rstrip() + " … " + s[-(n - 155):].lstrip()
+
+
+def _first_sentence(s):
+    m = re.match(r"(.+?[.!?])(\s|$)", str(s or "").strip())
+    out = (m.group(1) if m else str(s or "").strip()).rstrip(".!? ")
+    return _short(out, 140)
+
+
+def _summarise(r):
+    report = _report(r["folder"], r.get("sid")) if r.get("sid") else ""
+    summary = _head_tail(report)
+    if report.strip() and _claude_ok():
+        try:
+            import luke_projects
+            clipped = report if len(report) <= 6000 else report[:1500] + "\n[...]\n" + report[-4000:]
+            text, err = luke_projects.ask_claude(SUMMARY_PROMPT, clipped, purpose="schedule_summary")
+            if text and not err:
+                summary = _short(" ".join(str(text).split()), 400)
+        except Exception as e:  # noqa: BLE001
+            log(f"run summary: {type(e).__name__}")
+    return summary
+
+
+def _commits(folder, since):
+    try:
+        import luke_timeline
+        res = luke_timeline.commits(folder, since)
+        rows = res[1] if isinstance(res, tuple) else res
+        return len(rows or [])
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _end_run(r, state, now, line="", why=""):
+    """A run is over: its summary, commits, line; away mode put back; Today, the record, the feed and push told."""
+    r["state"], r["ended"] = state, round(now, 1)
+    if state in ("finished", "stopped"):
+        r["summary"] = _summarise(r)
+        r["commits"] = _commits(r["folder"], float(r["started"]) - 60)
+        n = r["commits"]
+        bits = [("no commits" if n == 0 else f"{n} commit{'s' if n != 1 else ''}")]
+        first = _first_sentence(r["summary"])
+        if first:
+            bits.append(first[0].lower() + first[1:] if first[:2] != first[:2].upper() else first)
+        if state == "finished":
+            line = f"{r['name']}'s {r['at_hm']} run finished: " + "; ".join(bits) + "."
+        else:
+            line = f"{r['name']}'s {r['at_hm']} run stopped: {why or 'it stopped'}; " + "; ".join(bits) + "."
+    r["line"] = line or r.get("line") or f"{r['name']}'s {r['at_hm']} run {state}."
+    _away_restore(r)
+    _put_run(r)
+    _run_over_extras(r)
+    log(f"run {r['id']}: {state}")
+    return r["line"]
+
+
+def _run_over_extras(r):
+    """The record, Today, the phone's feed and push. Never raises."""
+    try:
+        import luke_timeline
+        luke_timeline.record("schedule", _short(r["line"], 140), who="schedule", folder=r.get("folder") or "",
+                             name=r.get("name") or "", result="failed" if r["state"] == "failed" else "ok", ref=r["id"])
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import luke_today
+        luke_today.bump()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        P = _P()
+        f = P.add_feed({"kind": "event", "event": "result", "run_id": r["id"], "name": r.get("name") or "", "text": r["line"]})
+        if f:
+            import luke_phone_push
+            luke_phone_push._queue_push("result", dict(f, run_id=r["id"], name=r.get("name") or "", body=r["line"]))
+    except Exception as e:  # noqa: BLE001
+        log(f"run result feed: {type(e).__name__}")
+
+
+def catch_up(now=None):
+    """At start: timed instructions whose time passed while Luke was off (told, not carried out late)."""
+    return _timed_tick(time.time() if now is None else now)
+
+
 def tick(now=None):
     """One look. Returns the lines fired (for tests)."""
     now = now or time.time()
-    out = []
+    out = _timed_tick(now)
     for w in waiting():
+        if w.get("on") in TIMED:
+            continue
         if now - w["t"] > KEEP_S:
             line = f"I've stopped waiting for {w['name']} ({describe(w, done=True)}): it's been 12 hours."
             _fire(w, line)
@@ -385,7 +1019,8 @@ def tick(now=None):
                 out.append(line)
                 continue
         try:
-            line = _do(w)
+            with _as_trigger(w):
+                line = _do(w)
         except Exception as e:  # noqa: BLE001
             log(f"do {w['name']}: {type(e).__name__}: {e}")
             line = f"{w['name']} {PAST[w['on']]}, but I couldn't carry out what you asked."
@@ -394,24 +1029,92 @@ def tick(now=None):
     return out
 
 
+def _tasks():
+    try:
+        import luke_tasks
+        return luke_tasks
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _today():
+    try:
+        import luke_today
+        return luke_today
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _workbench():
+    try:
+        import luke_workbench
+        return luke_workbench
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _busy():
+    """Anything for the watcher to look after: an instruction, or a reminder still to come due."""
+    if waiting() or active_runs():
+        return True
+    T = _tasks()
+    if T and T.pending():
+        return True
+    D = _today()
+    if D and D.pending():
+        return True
+    W = _workbench()
+    return bool(W and W.active())
+
+
+def _tick_all(now=None):
+    """The watcher's one look: reminders first (luke_tasks), then timed and event instructions."""
+    now = now or time.time()
+    T = _tasks()
+    if T:
+        try:
+            T.tick(now)
+        except Exception as e:  # noqa: BLE001
+            log(f"tasks tick: {type(e).__name__}: {e}")
+    out = tick(now)
+    D = _today()
+    if D:
+        try:
+            D.brief_tick(now)
+        except Exception as e:  # noqa: BLE001
+            log(f"brief tick: {type(e).__name__}: {e}")
+    W = _workbench()
+    if W and W.active():
+        try:
+            W.tick(now)
+        except Exception as e:  # noqa: BLE001
+            log(f"workbench tick: {type(e).__name__}: {e}")
+    if active_runs():
+        try:
+            out += _runs_tick(now)
+        except Exception as e:  # noqa: BLE001
+            log(f"runs tick: {type(e).__name__}: {e}")
+    return out
+
+
 def _loop():
     while True:
         time.sleep(POLL_S)
         try:
-            if not waiting():
+            if not _busy():
                 with _LOCK:
-                    if not waiting():
+                    if not _busy():
                         _STATE["thread"] = None
                         return
-            tick()
+            _tick_all()
         except Exception as e:  # noqa: BLE001
             log(f"loop: {type(e).__name__}: {e}")
 
 
 def start():
-    """Start the watcher if something is waiting (called at server start and when an instruction is added)."""
+    """Start the watcher if something is waiting (called at server start and whenever something is added)."""
     with _LOCK:
-        if _STATE["thread"] is not None or not waiting():
+        if _STATE["thread"] is not None or not _busy():
             return
         th = threading.Thread(target=_loop, name="luke-triggers", daemon=True)
         _STATE["thread"] = th
@@ -424,5 +1127,58 @@ def page_get(path, q):
         since = int((q.get("since") or ["0"])[0])
     except (TypeError, ValueError):
         since = 0
+    now = time.time()
+    with _LOCK:
+        said = int(_load().get("missed_said") or 0)
+    try:
+        import luke_when
+        lab = luke_when.label
+    except Exception:  # noqa: BLE001
+        def lab(t, n):
+            return _hm(t)
     return {"seq": seq(), "waiting": [{"id": w["id"], "line": describe(w, done=True)} for w in waiting()],
-            "fired": fired(since)}
+            "timed": [{"id": w["id"], "line": describe(w, done=True), "then": w.get("then") or "", "name": w.get("name") or "",
+                       "next": float(w.get("at") or 0), "next_label": lab(float(w["at"]), now) if w.get("at") else "",
+                       "every": bool(w.get("every"))} for w in timed()],
+            "runs": [public_run(r) for r in runs(now - 86400)][::-1],
+            "fired": fired(since),
+            "unsaid": [f for f in fired() if f.get("missed") and f.get("seq", 0) > said]}
+
+
+def public_run(r):
+    """A run as the page and the phone get it (no internal bookkeeping)."""
+    keys = ("id", "trigger_id", "name", "started", "ended", "state", "term", "away_set", "line", "summary", "commits")
+    out = {k: r.get(k) for k in keys}
+    out["folder"] = r.get("folder") or ""
+    out["alive"] = False
+    if r.get("term"):
+        try:
+            row = _term().row(r["term"])
+            out["alive"] = bool(row and row.get("alive", True))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def phone_get():
+    """GET /phone/schedule: the timed instructions and the last day's scheduled runs. No folder or path leaves the PC."""
+    d = page_get("/phone/schedule", {})
+    out_runs = []
+    for r in d["runs"]:
+        out_runs.append({k: r.get(k) for k in ("id", "name", "started", "ended", "state", "line", "summary", "commits", "alive")}
+                        | {"session_id": ("host:" + r["term"]) if r.get("alive") and r.get("term") else ""})
+    return {"seq": d["seq"], "timed": d["timed"], "runs": out_runs}
+
+
+def ack_missed(upto):
+    """The page said the missed lines up to this seq."""
+    with _LOCK:
+        d = _load()
+        try:
+            upto = int(upto)
+        except (TypeError, ValueError):
+            return False
+        if upto > int(d.get("missed_said") or 0):
+            d["missed_said"] = min(upto, int(d.get("seq") or 0))
+            _save(d)
+    return True

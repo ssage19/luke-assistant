@@ -81,6 +81,13 @@ data class FeedItem(
     val options: List<FeedOption> = emptyList(),
     val free: Int = 0,
     @SerialName("prompt_kind") val promptKind: String = "",
+    // 1.3: a reminder, a workbench job's or a scheduled run's result, a hand-off from the PC
+    @SerialName("task_id") val taskId: String = "",
+    @SerialName("due_label") val dueLabel: String = "",
+    val line: String = "",
+    @SerialName("job_id") val jobId: String = "",
+    @SerialName("run_id") val runId: String = "",
+    val to: String = "",
 )
 
 @Serializable
@@ -338,10 +345,189 @@ data class NotifyPrefs(
     val permission: Boolean = true,
     val finished: Boolean = true,
     val luke: Boolean = false,
+    // 1.3
+    val reminder: Boolean = true,
+    val brief: Boolean = true,
+    val handoff: Boolean = true,
+    val result: Boolean = true,
 )
 
+// ---------------------------------------------------------------- 1.3: connections, tasks, Today, the record, workbench,
+// scheduled work, hand-off. Every time, count and line is worked out on the PC; the phone only draws it.
+
 @Serializable
-internal data class ErrorBody(val error: String = "", val message: String = "", @SerialName("tries_left") val triesLeft: Int? = null)
+data class ConnLast(val ok: Boolean? = null, val t: Double = 0.0)
+
+/** A connection on the PC (email, calendar, notes, MCP): its name and switch only, never a server, path or address. */
+@Serializable
+data class Connection(val id: String, val name: String = "", val kind: String = "", val on: Boolean = false, val last: ConnLast = ConnLast())
+
+@Serializable
+data class ConnectionList(val connections: List<Connection> = emptyList())
+
+@Serializable
+data class Toggled(val ok: Boolean = false, val on: Boolean = false)
+
+@Serializable
+data class Every(val freq: String = "", val label: String = "")
+
+/** One thing on the user's list, or a reminder. [firedT] set: it has come due and is not done yet. */
+@Serializable
+data class TaskItem(
+    val id: String,
+    val text: String = "",
+    val kind: String = "task",
+    val due: Double? = null,
+    @SerialName("due_hm") val dueHm: String = "",
+    @SerialName("due_label") val dueLabel: String = "",
+    val every: Every? = null,
+    val state: String = "open",
+    val overdue: Boolean = false,
+    @SerialName("snoozed_until") val snoozedUntil: Double? = null,
+    @SerialName("done_t") val doneT: Double? = null,
+    @SerialName("fired_t") val firedT: Double? = null,
+)
+
+/** A reminder that came due (the last ten). */
+@Serializable
+data class Fired(val seq: Long = 0, val t: Double = 0.0, val id: String = "", val text: String = "", val line: String = "",
+                 val speak: Boolean = false, @SerialName("why_quiet") val whyQuiet: String = "", val missed: Boolean = false)
+
+@Serializable
+data class TaskList(val seq: Long = 0, val tasks: List<TaskItem> = emptyList(), val fired: List<Fired> = emptyList())
+
+@Serializable
+data class TaskResult(val ok: Boolean = false, val text: String = "", val change: String = "", val task: TaskItem? = null)
+
+@Serializable
+data class TodayEvent(val id: String = "", val title: String = "", val start: Double = 0.0, @SerialName("start_hm") val startHm: String = "",
+                      val end: Double = 0.0, @SerialName("end_hm") val endHm: String = "", @SerialName("in_s") val inS: Double = 0.0,
+                      val where: String = "", @SerialName("all_day") val allDay: Boolean = false, val overlaps: List<String> = emptyList(),
+                      val now: Boolean = false, val past: Boolean = false)
+
+@Serializable
+data class TodayCalendar(val items: List<TodayEvent> = emptyList(), val errors: List<String> = emptyList())
+
+@Serializable
+data class TodayMailItem(val id: String = "", @SerialName("from_name") val fromName: String = "", @SerialName("from_addr") val fromAddr: String = "",
+                         val subject: String = "", val t: Double = 0.0, @SerialName("date_hm") val dateHm: String = "", val unread: Boolean = false,
+                         val tier: String = "", val why: String = "")
+
+@Serializable
+data class MailCounts(val person: Int = 0, val direct: Int = 0, val cc: Int = 0, val fyi: Int = 0)
+
+@Serializable
+data class TodayMail(val items: List<TodayMailItem> = emptyList(), val counts: MailCounts = MailCounts(), val errors: List<String> = emptyList())
+
+@Serializable
+data class TodayTasks(val overdue: List<TaskItem> = emptyList(), val today: List<TaskItem> = emptyList(), val later: Int = 0,
+                      @SerialName("done_today") val doneToday: Int = 0)
+
+@Serializable
+data class TodayProject(val id: String = "", val name: String = "", val questions: List<String> = emptyList(), val wait: String = "",
+                        val did: String = "", val standing: String = "")
+
+@Serializable
+data class TodayProjects(@SerialName("needs_you") val needsYou: List<TodayProject> = emptyList(),
+                         val overnight: List<TodayProject> = emptyList(), val running: List<TodayProject> = emptyList())
+
+/** A workbench job's or a scheduled run's result for Today (schedule: [term] names its session while [alive]). */
+@Serializable
+data class TodayResult(val kind: String = "", val id: String = "", val name: String = "", val t: Double = 0.0, val state: String = "",
+                       @SerialName("state_word") val stateWord: String = "", val line: String = "", val term: String = "",
+                       val alive: Boolean = false, val actions: List<String> = emptyList())
+
+@Serializable
+data class TodaySource(val kind: String = "", val name: String = "", val ok: Boolean? = null)
+
+@Serializable
+data class TodayBrief(val plain: String = "")
+
+/** GET /phone/today: the day, built on the PC (luke_today.py). */
+@Serializable
+data class TodayDoc(
+    val t: Double = 0.0,
+    val date: String = "",
+    @SerialName("day_label") val dayLabel: String = "",
+    val next: TodayEvent? = null,
+    val calendar: TodayCalendar = TodayCalendar(),
+    val mail: TodayMail = TodayMail(),
+    val tasks: TodayTasks = TodayTasks(),
+    val projects: TodayProjects = TodayProjects(),
+    val results: List<TodayResult> = emptyList(),
+    val sources: List<TodaySource> = emptyList(),
+    val privacy: String = "",
+    val brief: TodayBrief = TodayBrief(),
+)
+
+/**
+ * One line of the record (GET /phone/ledger): an action (tab "actions": [line], [who], [said], [result], [undone]) or
+ * a request that left the PC (tab "sent": [purpose], [provider], [model], [sources], [chars], [profile], [withheld]).
+ * Read only on the phone: Undo is at the PC.
+ */
+@Serializable
+data class LedgerEntry(
+    val id: String = "",
+    val t: Double = 0.0,
+    @SerialName("t_hm") val tHm: String = "",
+    @SerialName("t_label") val tLabel: String = "",
+    val action: String = "",
+    val line: String = "",
+    val who: String = "",
+    val said: String = "",
+    val name: String = "",
+    val result: String = "",
+    val undone: Boolean = false,
+    val purpose: String = "",
+    val provider: String = "",
+    val model: String = "",
+    val sources: List<String> = emptyList(),
+    val chars: Long = 0,
+    val profile: Boolean = false,
+    val withheld: List<String> = emptyList(),
+)
+
+/** Sent-out lines are ledger lines of the "sent" tab. */
+typealias EgressEntry = LedgerEntry
+
+@Serializable
+data class LedgerToday(val actions: Int = 0, val sent: Int = 0, @SerialName("left_pc") val leftPc: Boolean = false,
+                       @SerialName("since_hm") val sinceHm: String = "")
+
+@Serializable
+data class Ledger(val tab: String = "actions", val days: Int = 1, val items: List<LedgerEntry> = emptyList(), val today: LedgerToday = LedgerToday())
+
+@Serializable
+data class JobResult(val t: Double = 0.0, val new: List<String> = emptyList(), val changed: List<String> = emptyList())
+
+/** A workbench job (names of its copies only, never a path on the PC). Copy back is at the PC. */
+@Serializable
+data class WorkbenchJob(val id: String, val name: String = "", val state: String = "", val created: Double = 0.0, val instruction: String = "",
+                        val files: List<String> = emptyList(), val result: JobResult? = null, @SerialName("copied_t") val copiedT: Double? = null,
+                        val line: String = "", val summary: String = "", @SerialName("session_id") val sessionId: String = "")
+
+@Serializable
+data class WorkbenchList(val seq: Long = 0, val jobs: List<WorkbenchJob> = emptyList())
+
+@Serializable
+data class TimedItem(val id: String, val line: String = "", val then: String = "", val name: String = "", val next: Double = 0.0,
+                     @SerialName("next_label") val nextLabel: String = "", val every: Boolean = false)
+
+@Serializable
+data class RunItem(val id: String, val name: String = "", val started: Double = 0.0, val ended: Double? = null, val state: String = "",
+                   val line: String = "", val summary: String = "", val commits: Int = 0, val alive: Boolean = false,
+                   @SerialName("session_id") val sessionId: String = "")
+
+/** GET /phone/schedule: what is set to run at a time, and the last day's scheduled runs. */
+@Serializable
+data class ScheduleList(val seq: Long = 0, val timed: List<TimedItem> = emptyList(), val runs: List<RunItem> = emptyList())
+
+@Serializable
+data class HandoffResult(val ok: Boolean = false, val seq: Long = 0)
+
+@Serializable
+internal data class ErrorBody(val error: String = "", val message: String = "", @SerialName("tries_left") val triesLeft: Int? = null,
+                              val text: String = "")
 
 /** Any non-2xx answer. [error] is the API's machine word (`unpaired`, `permission_wait`, `expired`, ...). */
 class ApiException(val status: Int, val error: String, override val message: String, val triesLeft: Int? = null) :

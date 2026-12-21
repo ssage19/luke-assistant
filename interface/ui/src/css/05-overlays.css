@@ -62,7 +62,9 @@
 .toast.warn::before{background:var(--orange)}
 .toast.crit::before{background:var(--red)}
 .toast.info::before{background:var(--accent)}
-.toast .tact{flex:none; min-height:28px; display:inline-flex; align-items:center; padding:0 12px; border-radius:8px; background:var(--fill-2); color:var(--accent-text); font-weight:600; cursor:pointer}
+.toast .tact{flex:none; min-height:28px; display:inline-flex; align-items:center; padding:0 12px; border:0; border-radius:8px; background:var(--fill-2); color:var(--accent-text); font:inherit; font-weight:600; cursor:pointer}
+.toast .tact:focus-visible{outline:3px solid var(--ring); outline-offset:1px}
+@media (max-width:900px){ .toast .tact{min-height:44px} }
 .toast .tact:hover{background:var(--fill)}
 
 /* the alerts popover, under its button: the inbox (what your sessions wait on) first, then system alerts */

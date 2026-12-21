@@ -76,6 +76,10 @@ function cardsModel(){ const out=new Map(), now=Date.now();
   // 4. a long run that has finished: for a minute and a half, then one quiet line
   for(const [k,d] of [...CARDS.done]){ if(now-d.t>CARD_DONE_MS){ CARDS.done.delete(k); addQuiet(`${d.name} — finished ${hm(new Date(d.t))}`, d.t); continue; }
     if(!out.has(k)) out.set(k,{key:k, kind:'done', word:'Done', name:d.name, folder:d.folder, title:`${d.name} has finished`, dismiss:true}); }
+  // 5. reminders that have come due and are not done (48-tasks.js)
+  try{ for(const c of tasksCards()) out.set(c.key,c); }catch(e){}
+  // 6. a workbench job that is done and waits to be copied back (51-workbench.js)
+  try{ for(const c of wbCards()) out.set(c.key,c); }catch(e){}
   return out; }
 function usageNow(){ let best=null;
   for(const r of (TERM.rows||[])) if(r.alive&&r.usage&&r.usage.line){ if(!best||r.usage.kind==='hit') best={kind:r.usage.kind, line:r.usage.line}; }
@@ -83,7 +87,7 @@ function usageNow(){ let best=null;
   return best; }
 
 // ---------- drawing them ----------
-const CARD_ORDER={perm:0, ask:1, prompt:2, question:3, window:4, usage:5, done:6};
+const CARD_ORDER={perm:0, ask:1, reminder:2, prompt:3, question:4, window:5, result:6, usage:7, done:8};
 function cardsRender(){ const host=$('cards'); if(!host) return; let model;
   try{ model=cardsModel(); }catch(e){ console.warn('LUKE cards:',e); return; }
   // (2026-12-19) where the cards are now, so they can glide when one comes, goes or changes kind (measured only then:
@@ -97,7 +101,7 @@ function cardsRender(){ const host=$('cards'); if(!host) return; let model;
     const g=CARDS.gone.get(k); if(!g){ CARDS.gone.set(k,now); clearTimeout(CARDS.tm); CARDS.tm=setTimeout(cardsRender,CARD_GONE_MS+150); continue; }
     if(now-g<CARD_GONE_MS) continue;
     CARDS.gone.delete(k); CARDS.els.delete(k); delete CARDS.first[k]; const c=el._c, pr=CARDS.pressed.get(k); CARDS.pressed.delete(k); el.remove();
-    if(c && c.resolves) addQuiet(`${c.name} — ${pr&&pr.what?pr.what:c.kind==='perm'?'permission answered':'answered'} ${hm(new Date())}`); }
+    if(c && c.resolves && !(pr&&pr.noLine)) addQuiet(`${c.name} — ${pr&&pr.what?pr.what:c.goneWhat||(c.kind==='perm'?'permission answered':'answered')} ${hm(new Date())}`); }
   [...CARDS.els.entries()].sort((a,b)=>(CARD_ORDER[a[1]._c.kind]-CARD_ORDER[b[1]._c.kind])||(CARDS.first[a[0]]-CARDS.first[b[0]])).forEach(([k,el],i)=>{ if(host.children[i]!==el) host.insertBefore(el,host.children[i]||null); });
   host.hidden=!CARDS.els.size; try{ flipPlay(snap); }catch(e){} }
 function cardSig(c){ const pr=CARDS.pressed.get(c.key); return JSON.stringify([c.kind,c.title,c.text,c.note,c.cmds,c.qs,(c.opts||[]).map(o=>o.n+o.label),c.sig,c.yesno,!!c.free,pr?pr.what:'']); }
@@ -106,7 +110,7 @@ function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return
   el._sig=sig; el.className='lcard k-'+c.kind+(el.classList.contains('new')?' new':''); el.textContent=''; el.setAttribute('role','group'); el.setAttribute('aria-label',c.title);
   const pr=CARDS.pressed.get(c.key); if(pr) el.classList.add('answered');
   const h=document.createElement('div'); h.className='lch';
-  const w=document.createElement('span'); w.className='lcw'; w.textContent=c.word||''; const tt=document.createElement('span'); tt.className='lctitle'; tt.textContent=c.title+(pr?' · Answered':'');
+  const w=document.createElement('span'); w.className='lcw'; w.textContent=c.word||''; const tt=document.createElement('span'); tt.className='lctitle'; tt.textContent=c.title+(pr?' · '+(pr.label||'Answered'):'');
   const tm=document.createElement('span'); tm.className='lctm'; tm.textContent=hm(new Date(CARDS.first[c.key]||Date.now()));
   h.append(w,tt,tm);
   if(c.dismiss){ const x=document.createElement('button'); x.type='button'; x.className='lcx'; x.setAttribute('aria-label','Dismiss'); x.title='Dismiss'; x.textContent='✕';
@@ -128,6 +132,8 @@ function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return
     if(c.yesno){ btn('Yes','go',b=>cardAnswer(c,b,'Yes.')); btn('No','',b=>cardAnswer(c,b,'No.')); }
     btn('Reply…', c.yesno?'':'go', ()=>cardReplyBox(c,el,row)); }
   if(c.kind==='ask' && c.term && c.free) btn('Reply…','',()=>cardReplyBox(c,el,row));
+  if(c.kind==='reminder') taskCardButtons(c, el, row, btn);                                      // 48-tasks.js
+  if(c.kind==='result' && c.job) wbCardButtons(c, el, row, btn);                                 // 51-workbench.js
   if(c.open && c.term) btn('Open','',()=>{ try{ termFold(false); termActivate(c.term,{focus:true}); if(innerWidth<900) showView('sessions'); }catch(e){} }, 'Show its session');
   if((c.kind==='window'||(c.kind==='perm'&&!c.term)||c.kind==='question') && c.row) btn('Show','',()=>cardShowRow(c), 'Show it in Work in progress');
   if(!row.firstChild) row.remove(); }
@@ -171,8 +177,14 @@ function cardDone(ps){ for(const p of ps){ const k=cardKey(p.folder,p.name); CAR
 // ---------- quiet lines in the conversation ----------
 function quietLoad(){ try{ const a=JSON.parse(localStorage.getItem(QUIET_KEY)||'[]'); return Array.isArray(a)?a.filter(x=>x&&typeof x.text==='string'&&+x.t):[]; }catch(e){ return []; } }
 // mem: the id of a memory Luke learned (41-learn.js): the line carries Undo, never folds away, and says "Forgotten." once undone.
-function quietEl(text,t,mem,gone){ const d=document.createElement('div'); d.className='qline'; d.dataset.t=String(t||Date.now()); const s=document.createElement('span'); s.className='qtx'; setLong(s,gone?'Forgotten.':text,{max:120}); d.appendChild(s);
-  if(mem){ d.classList.add('qmem'); d.dataset.mem=mem; if(!gone) d.appendChild(memUndoBtn(mem,s)); } return d; }
+// mem "task:<change id>" (48-tasks.js): a change to your list, with Undo (POST /brain/task {op:"undo"}).
+// mem "rec:<ledger id>" (49-record.js): an entry of the record, with Undo (POST /brain/record/undo).
+function quietEl(text,t,mem,gone){ const d=document.createElement('div'); d.className='qline'; d.dataset.t=String(t||Date.now()); const s=document.createElement('span'); s.className='qtx';
+  const task=typeof mem==='string'&&mem.startsWith('task:'), rec=typeof mem==='string'&&mem.startsWith('rec:');
+  setLong(s,gone?((task||rec)?text:'Forgotten.'):text,{max:120}); d.appendChild(s);
+  if(mem && task){ d.classList.add('qmem','qtask'); d.dataset.mem=mem; if(!gone) d.appendChild(taskUndoBtn(mem.slice(5),s,mem)); }
+  else if(mem && rec){ d.classList.add('qmem','qrec'); d.dataset.mem=mem; if(!gone && typeof recUndoBtn==='function') d.appendChild(recUndoBtn(mem.slice(4),s,mem)); }
+  else if(mem){ d.classList.add('qmem'); d.dataset.mem=mem; if(!gone) d.appendChild(memUndoBtn(mem,s)); } return d; }
 function addQuiet(text,t,mem){ t=t||Date.now(); const log=$('log'); if(!log) return; const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<80; log.appendChild(quietEl(text,t,mem)); foldQuiet(log); if(atEnd) log.scrollTop=1e9;
   try{ const a=quietLoad(); a.push({t,text:String(text).slice(0,300),...(mem?{mem:String(mem)}:{})}); localStorage.setItem(QUIET_KEY,JSON.stringify(a.slice(-40))); }catch(e){} }
 function quietClear(){ try{ localStorage.removeItem(QUIET_KEY); }catch(e){} }
@@ -234,7 +246,7 @@ function termSummary(){ const pane=$('termPane'); if(!pane) return; let s=$('ter
   if(!s){ s=document.createElement('div'); s.id='termSum'; s.className='tsum'; s.hidden=true; s.setAttribute('role','status');
     const d=document.createElement('i'); d.className='tsdot'; const t=document.createElement('span'); t.className='tstext';
     const b=document.createElement('button'); b.type='button'; b.className='tsbtn'; b.id='termCompact'; b.onclick=()=>termCompact(!TERM.compact);
-    s.append(d,t,b); const since=$('termSince'); since.parentNode.insertBefore(s,since); termCompact(TERM.compact,true); }
+    s.append(d,t,b); try{ hoSumButton(s,b); }catch(e){} const since=$('termSince'); since.parentNode.insertBefore(s,since); termCompact(TERM.compact,true); }
   const r=termRow(TERM.active); if(!r||(typeof DIFF!=='undefined'&&DIFF.show)){ s.hidden=true; return; }
   const p=boardRowFor(r.folder,r.name), others=[...CARDS.els.values()].filter(el=>el._c&&el._c.resolves&&el._c.name!==r.name).length;
   const gist=p&&p.standing?String(p.standing).replace(/\s+/g,' ').trim():'';
@@ -245,7 +257,7 @@ function termSummary(){ const pane=$('termPane'); if(!pane) return; let s=$('ter
   else if(r.state==='working'){ st='run'; text=['Working', gist, others?`${numWord(others)} other${others>1?'s need':' needs'} you`:'nothing needs you'].filter(Boolean).join(' · '); }
   else if(r.state==='input'){ text=['Ready for your next message', gist].filter(Boolean).join(' · '); }
   else text='Starting';
-  s.className='tsum '+st; const tx=s.querySelector('.tstext'); setLong(tx, text, {fit:true}); s.hidden=false; }
+  s.className='tsum '+st; const tx=s.querySelector('.tstext'); setLong(tx, text, {fit:true}); s.hidden=false; try{ hoSumSync(r); }catch(e){} }
 function termCompact(on, init){ TERM.compact=!!on; if(!init){ try{ localStorage.setItem('luke.termCompact',TERM.compact?'1':'0'); }catch(e){} }
   const pane=$('termPane'); if(pane) pane.classList.toggle('compact',TERM.compact);
   const b=$('termCompact'); if(b){ b.textContent=TERM.compact?'Expand':'Compact'; b.setAttribute('aria-expanded',TERM.compact?'false':'true'); b.setAttribute('aria-controls','termBody');

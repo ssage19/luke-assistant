@@ -71,7 +71,31 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
 
   <aside class="desk" aria-label="Inspector">
     <button type="button" class="deskrail" id="deskOpen" title="Show the side panel" aria-label="Show the side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m11 9-3 3 3 3"/></svg><b class="deskneed" id="deskNeed" hidden></b></button>
-    <div class="card work">
+    <div class="deskseg" id="deskSeg" role="tablist" aria-label="Side panel">
+      <button type="button" role="tab" id="deskTabToday" data-desk="today" aria-selected="false" aria-controls="todayCard" tabindex="-1">Today</button>
+      <button type="button" role="tab" id="deskTabWork" data-desk="work" aria-selected="true" aria-controls="workCard" tabindex="0">Work in progress</button>
+      <button type="button" role="tab" id="deskTabRecord" data-desk="record" aria-selected="false" aria-controls="recordCard" tabindex="-1">Record</button>
+    </div>
+    <div class="card record" id="recordCard" role="tabpanel" aria-labelledby="deskTabRecord" hidden>
+      <div class="mhead"><button type="button" class="recback" id="recBack" aria-label="Back to Today"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Today</span></button><h2 class="ttl" id="recTitle">Record</h2></div>
+      <p class="recsum" id="recSum" aria-live="polite"></p>
+      <div class="recseg" id="recTabs" role="tablist" aria-label="Record">
+        <button type="button" role="tab" id="recTabActions" data-rtab="actions" aria-selected="true" aria-controls="recList" tabindex="0">Actions</button>
+        <button type="button" role="tab" id="recTabSent" data-rtab="sent" aria-selected="false" aria-controls="recList" tabindex="-1">Sent out</button>
+      </div>
+      <div class="recdays" id="recDays" role="radiogroup" aria-label="How far back">
+        <button type="button" role="radio" data-days="1" aria-checked="true">Today</button>
+        <button type="button" role="radio" data-days="7" aria-checked="false" tabindex="-1">7 days</button>
+        <button type="button" role="radio" data-days="30" aria-checked="false" tabindex="-1">30 days</button>
+      </div>
+      <div class="reclist" id="recList" role="tabpanel" aria-labelledby="recTabActions" aria-busy="true"></div>
+    </div>
+    <div class="card today" id="todayCard" role="tabpanel" aria-labelledby="deskTabToday" hidden>
+      <div class="mhead"><h2 class="ttl" id="todayTitle">Today</h2><span class="pill" id="todayDay"></span></div>
+      <div class="tdbody" id="todayBody" aria-live="polite" aria-busy="true"></div>
+      <div class="tdfoot" id="todayFoot"></div>
+    </div>
+    <div class="card work" id="workCard" role="tabpanel" aria-labelledby="deskTabWork">
       <div class="mhead"><h2 class="ttl">Work in progress</h2><span class="pill" id="sessCount">—</span><button type="button" class="deskfoldbtn" id="deskFold" aria-expanded="true" aria-controls="sessList" title="Hide the side panel" aria-label="Hide the side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></svg></button></div>
       <div class="sess" id="sessList"></div>
     </div>
@@ -101,6 +125,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
 
   <nav class="tabbar" id="tabBar" aria-label="Views">
     <button type="button" class="tab" data-view="luke" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>Luke</span></button>
+    <button type="button" class="tab" data-view="today"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg><span>Today</span></button>
     <button type="button" class="tab" data-view="projects"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Projects</span><b class="tabbadge" id="tabNeed" hidden></b></button>
     <button type="button" class="tab" data-view="sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg><span>Sessions</span></button>
     <button type="button" class="tab" data-view="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
@@ -254,6 +279,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
   <div class="sethead"><h2 id="setTitle">Settings</h2><button type="button" class="close" id="closeBtn" title="Close" aria-label="Close settings">Done</button></div>
   <nav class="setnav" id="setNav" aria-label="Settings sections">
     <button type="button" data-sec="secGeneral" class="on">General</button>
+    <button type="button" data-sec="secReminders">Reminders</button>
     <button type="button" data-sec="secVoice">Voice</button>
     <button type="button" data-sec="secListen">Listening</button>
     <button type="button" data-sec="secModel">Model</button>
@@ -275,6 +301,19 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
       <div class="set"><label for="s-appearance">Appearance</label><select id="s-appearance"><option value="dark">Dark (default)</option><option value="system">Follow the system</option><option value="light">Light</option></select><small class="foot">Dark by default. “Follow the system” matches your computer’s light or dark mode.</small></div>
       <div class="set" id="zoomSet"><label id="zoomLbl">Zoom</label><div class="zoomctl" role="group" aria-labelledby="zoomLbl"><button type="button" class="prev" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" aria-live="polite">100%</span><button type="button" class="prev" id="zoomIn" aria-label="Zoom in">+</button><button type="button" class="prev" id="zoomReset">Reset</button></div><small class="foot">Or hold Ctrl and scroll, or press Ctrl + = and Ctrl + −. Ctrl + 0 resets it.</small></div>
       <div class="set"><label for="s-length">Reply length</label><select id="s-length"><option value="brief">Brief — a sentence or two (recommended)</option><option value="normal">Normal — up to four sentences</option><option value="detailed">Detailed — as long as it takes</option></select><small class="foot">How much he says by default; you can always ask for more.</small></div>
+    </div>
+  </section>
+
+  <!-- Settings > Reminders (1.3, 48-tasks.js; server prefs speak_reminders, quiet_on, quiet_from, quiet_to) -->
+  <section class="group" id="secReminders" aria-labelledby="gh11">
+    <h3 class="ghead" id="gh11">Reminders</h3>
+    <div class="list">
+      <div class="sw"><span>Speak reminders</span><div class="toggle on" id="t-remspeak" role="switch" tabindex="0" aria-checked="true" aria-label="Speak reminders"></div><small class="foot">He says a reminder aloud when it comes due. Off: a card and your phone only.</small></div>
+      <div class="sw"><span>Quiet hours</span><div class="toggle on" id="t-quiet" role="switch" tabindex="0" aria-checked="true" aria-label="Quiet hours"></div><small class="foot">Never spoken during a calendar event; shown and sent to your phone instead.</small></div>
+      <div class="set"><div class="quiettimes" id="quietTimes" role="group" aria-label="Quiet hours"><label for="s-quietFrom">From</label><input type="time" id="s-quietFrom" value="22:00" step="60" aria-describedby="quietNote"><label for="s-quietTo">to</label><input type="time" id="s-quietTo" value="07:00" step="60" aria-describedby="quietNote"></div><small class="foot">No reminder is said aloud between these times. They can cross midnight.</small><small class="fieldnote" id="quietNote" aria-live="polite"></small></div>
+      <div class="set"><div class="quiettimes" id="briefTimes" role="group" aria-label="Brief times"><label for="s-briefMorning">Morning brief</label><input type="time" id="s-briefMorning" value="" step="60" aria-describedby="briefNote"><label for="s-briefEvening">Evening brief</label><input type="time" id="s-briefEvening" value="" step="60" aria-describedby="briefNote"></div><small class="foot">He gives you the day’s brief at these times. Leave a time empty to turn it off.</small><small class="fieldnote" id="briefNote" aria-live="polite"></small></div>
+      <div class="sw"><span>Wake the PC for scheduled work</span><div class="toggle" id="t-wakesched" role="switch" tabindex="0" aria-checked="false" aria-label="Wake the PC for scheduled work"></div><small class="foot">Needs wake timers allowed in Windows power options.</small></div>
+      <div class="set" id="schedSet"><label id="schedHead">Scheduled</label><div id="schedList" class="vlist" role="list" aria-labelledby="schedHead"></div><small class="foot">Work set to start at a time. ✕ cancels it.</small></div>
     </div>
   </section>
 

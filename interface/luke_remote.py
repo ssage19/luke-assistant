@@ -35,11 +35,12 @@ def away_state():
         return {"on": False, "t": 0.0, "stay_awake": False}
 
 
-def set_away(on=None, stay_awake=None, who="phone"):
+def set_away(on=None, stay_awake=None, who="phone", record=True):
     """Away mode: risky commands in every Claude Code session ask first (luke_guard.py reads this file), whatever the
     session's permission mode. stay_awake: the PC does not sleep while you are away (luke_power)."""
     with _LOCK:
         cur = away_state()
+        was = bool(cur.get("on"))
         if on is not None:
             cur["on"], cur["t"] = bool(on), time.time()
         if stay_awake is not None:
@@ -51,7 +52,44 @@ def set_away(on=None, stay_awake=None, who="phone"):
         log(f"away mode {'on' if on else 'off'} (from the {who})")
         P.add_feed({"kind": "event", "event": "away", "text": "Away mode is on: risky commands will ask you before they run."
                     if on else "Away mode is off."}, phone=True)
+        if record and bool(on) != was:                   # the record (1.3): Undo puts back what it was
+            try:
+                import luke_timeline
+                luke_timeline.record("away", "Away mode on" if on else "Away mode off",
+                                     who=who if who in luke_timeline.WHO else "pc",
+                                     undo={"kind": "away", "ref": "on" if was else "off"})
+            except Exception:  # noqa: BLE001
+                pass
     return cur
+
+
+# ------------------------------------------------------------------------------------------------ connections (1.3)
+def connections():
+    """GET /phone/connections: each connection's name, kind, switch and last check. Never its settings: no server,
+    user name, folder, address, command or path leaves the PC this way."""
+    import luke_connect
+    out = []
+    for c in luke_connect.conns():
+        pc = luke_connect.public(c)
+        last = pc.get("last") or {}
+        out.append({"id": pc["id"], "name": pc["name"] or "", "kind": pc["kind"], "on": bool(pc["on"]),
+                    "last": {"ok": bool(last.get("ok")) if last.get("t") else None, "t": float(last.get("t") or 0)}})
+    return {"connections": out}
+
+
+def connection_toggle(dev, d):
+    """POST /phone/connections/toggle {id, on}: switch one connection on or off from the phone."""
+    import luke_connect
+    cid, on = str(d.get("id") or "")[:40], d.get("on")
+    if not cid or not isinstance(on, bool):
+        return 400, {"error": "bad_request", "message": "Send the connection's id and on (true or false)."}
+    r = luke_connect.set_flags(cid, on=on)
+    if not r.get("ok"):
+        return 404, {"error": "not_found", "message": "That connection is not there any more."}
+    name = r["conn"]["name"] or "That connection"
+    log(f"{dev.get('device_id', '?')} connection {cid} {'on' if on else 'off'}")
+    P.add_feed({"kind": "event", "event": "connection", "text": f"{name} is {'on' if on else 'off'}."}, phone=True)
+    return 200, {"ok": True, "on": on}
 
 
 # ------------------------------------------------------------------------------------------------ the inbox

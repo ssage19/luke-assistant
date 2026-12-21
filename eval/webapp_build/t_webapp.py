@@ -364,6 +364,24 @@ try:
 except ValueError:
     check(True, "oversized payload refused")
 
+# ------------------------------------------------------------------ 4b. 1.3 (2026-12-21): what the phone clients read
+# (the routes' modules are stand-ins: standin.T13 / CALLS13)
+st, _, b = raw("GET", "/phone/today?fresh=1", GET_AUTH, host=TS)
+check(st == 200 and standin.CALLS13["today"][-1] is True and json.loads(b)["brief"]["plain"], "GET /phone/today?fresh=1 asks for a fresh copy (pull to refresh)")
+raw("GET", "/phone/today", GET_AUTH, host=TS)
+check(standin.CALLS13["today"][-1] is False, "GET /phone/today without fresh reads the cached copy")
+st, _, b = raw("POST", "/phone/task", AUTH, {"op": "explode"}, host=TS)
+check(st == 400, "POST /phone/task refuses an unknown op")
+import luke_workbench  # noqa: E402
+pub = luke_workbench.phone_public({"id": "w1", "name": "Budget", "state": "done", "term": "ab12", "sources": [{"rel": "in/a.csv", "src": "C:/x/a.csv"}]})
+check(pub["session_id"] == "host:ab12" and pub["files"] == ["in/a.csv"] and "C:/x" not in json.dumps(pub), "a workbench job names its session for the phone, never a path")
+check(luke_workbench.phone_public({"id": "w2", "name": "B", "state": "open"})["session_id"] == "", "no session yet: no session id")
+sw = open(os.path.join(str(standin.IFACE), "phone_web", "sw.js"), encoding="utf-8").read()
+check("'luke-web-13'" in sw and "'#task=' + encodeURIComponent(d.task_id)" in sw and "url = '#today'" in sw,
+      "the service worker: a new cache, a reminder's Done / Snooze link and Today for briefs and results")
+rp = W.payload("reminder", {"task_id": "t00000001", "text": "Call the garage", "due": 1}, "full")
+check([a["action"] for a in rp["actions"]] == ["done", "snooze"] and rp["task_id"] == "t00000001", "a reminder's push carries its id and two actions")
+
 # ------------------------------------------------------------------ 5. the log
 time.sleep(0.2)
 log = open(P.LOG_FILE, encoding="utf-8").read()

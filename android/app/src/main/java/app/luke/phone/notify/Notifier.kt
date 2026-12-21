@@ -24,6 +24,13 @@ object Notifier {
     const val PERMISSION = "permission"
     const val FINISHED = "finished"
     const val LUKE = "luke"
+    // 1.3 (2026-12-21)
+    const val REMINDER = "reminder"
+    const val BRIEF = "brief"
+    const val HANDOFF = "handoff"
+    const val RESULT = "result"
+    val KINDS = setOf(NEEDS_YOU, PERMISSION, FINISHED, LUKE, REMINDER, BRIEF, HANDOFF, RESULT)
+    const val EXTRA_TODAY = "luke.today"
 
     const val EXTRA_PROJECT = "luke.project_id"
     const val EXTRA_ANSWER = "luke.answer"
@@ -43,6 +50,10 @@ object Notifier {
             ch(PERMISSION, "Permission waits", "A session waits for permission (allow it at the PC)", NotificationManager.IMPORTANCE_HIGH),
             ch(FINISHED, "Finished", "A project has finished", NotificationManager.IMPORTANCE_DEFAULT),
             ch(LUKE, "Luke", "Lines Luke says while you are away", NotificationManager.IMPORTANCE_LOW),
+            ch(REMINDER, "Reminders", "A reminder has come due", NotificationManager.IMPORTANCE_HIGH),
+            ch(BRIEF, "Brief", "Your morning and evening brief", NotificationManager.IMPORTANCE_DEFAULT),
+            ch(HANDOFF, "Hand-off", "Something from the PC to continue on this phone", NotificationManager.IMPORTANCE_DEFAULT),
+            ch(RESULT, "Results", "A workbench job or a scheduled run is done", NotificationManager.IMPORTANCE_DEFAULT),
         ))
     }
 
@@ -54,6 +65,10 @@ object Notifier {
         item.kind == "event" && item.event == "needs_you" -> NEEDS_YOU
         item.kind == "event" && item.event == "permission" -> PERMISSION
         item.kind == "event" && item.event == "finished" -> FINISHED
+        item.kind == "event" && (item.event == "reminder" || item.event == "missed") -> REMINDER       // 1.3
+        item.kind == "event" && item.event == "brief" -> BRIEF
+        item.kind == "event" && item.event == "handoff" && item.to != "pc" -> HANDOFF
+        item.kind == "event" && item.event == "result" -> RESULT
         else -> null
     }
 
@@ -61,6 +76,10 @@ object Notifier {
         NEEDS_YOU -> "$name needs you"
         PERMISSION -> "$name waits for permission"
         FINISHED -> "$name has finished"
+        REMINDER -> "Reminder"
+        BRIEF -> "Your brief"
+        HANDOFF -> "Continue on your phone"
+        RESULT -> "$name: result ready"
         else -> "Luke"
     }
 
@@ -93,6 +112,11 @@ object Notifier {
 
     fun showFeedItem(ctx: Context, item: FeedItem) {
         val kind = kindOf(item) ?: return
+        when (kind) {                                    // 1.3
+            REMINDER -> { showReminder(ctx, item.taskId, "Reminder", item.text.ifBlank { item.line }, item.dueLabel); return }
+            BRIEF, RESULT -> { showOpen(ctx, kind, titleFor(kind, item.name.ifBlank { "Luke" }), item.text, today = true); return }
+            HANDOFF -> { showOpen(ctx, kind, titleFor(kind, ""), item.text, sessionId = item.sessionId, projectId = item.projectId); return }
+        }
         if (item.event == "asking" || item.event == "limit" || item.event == "reply" || item.event == "needs_you") { showRich(ctx, kind, item); return }
         show(ctx, kind, titleFor(kind, item.name.ifBlank { "Luke" }), item.text.take(300), item.projectId, item.askId)
     }
@@ -161,6 +185,68 @@ object Notifier {
             }
             b.addAction(typedAction("Reply", base(ActionReceiver.ACTION_REPLY, 30), 30))
         }
+        runCatching { NotificationManagerCompat.from(ctx).notify(nid, b.build()) }
+    }
+
+    /** A push from Luke (FCM): each kind where it belongs. */
+    fun showPush(ctx: Context, kind: String, title: String, body: String, projectId: String, askId: String, sessionId: String, taskId: String) {
+        when (kind) {
+            REMINDER -> showReminder(ctx, taskId, title.ifBlank { "Reminder" }, body, "")
+            BRIEF, RESULT -> showOpen(ctx, kind, title, body, today = true)
+            HANDOFF -> showOpen(ctx, kind, title, body, sessionId = sessionId, projectId = projectId)
+            else -> show(ctx, kind, title, body, projectId, askId)
+        }
+    }
+
+    private fun allowed(ctx: Context, kind: String): Boolean = Settings(ctx).notify(kind) &&
+        (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+    /** 1.3: a brief or a result opens Today; a hand-off from the PC opens its session (or its project). */
+    fun showOpen(ctx: Context, kind: String, title: String, body: String, sessionId: String = "", projectId: String = "", today: Boolean = false) {
+        if (!allowed(ctx, kind)) return
+        val id = (kind + sessionId + projectId).hashCode()
+        val open = PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (today) putExtra(EXTRA_TODAY, true)
+            if (sessionId.isNotBlank()) putExtra(EXTRA_SESSION, sessionId) else if (projectId.isNotBlank()) putExtra(EXTRA_PROJECT, projectId)
+        }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(ctx, kind)
+            .setSmallIcon(R.drawable.ic_stat_luke)
+            .setContentTitle(title)
+            .setContentText(body.take(300))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(600)))
+            .setColor(CYAN)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+        runCatching { NotificationManagerCompat.from(ctx).notify(id, b.build()) }
+    }
+
+    /** 1.3: a reminder, with Done and Snooze 10 min (the phone must be unlocked; the receiver checks it is still open). */
+    fun showReminder(ctx: Context, taskId: String, title: String, body: String, due: String) {
+        if (!allowed(ctx, REMINDER)) return
+        val nid = ("r:" + taskId.ifBlank { body }).hashCode()
+        val open = PendingIntent.getActivity(ctx, nid, Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val text = if (due.isNotBlank()) "$body · $due" else body
+        val b = NotificationCompat.Builder(ctx, REMINDER)
+            .setSmallIcon(R.drawable.ic_stat_luke)
+            .setContentTitle(title)
+            .setContentText(text.take(300))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.take(600)))
+            .setColor(CYAN)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        if (taskId.isNotBlank()) listOf(ActionReceiver.ACTION_TASK_DONE to "Done", ActionReceiver.ACTION_TASK_SNOOZE to "Snooze 10 min")
+            .forEachIndexed { i, (action, label) ->
+                val intent = Intent(ctx, ActionReceiver::class.java).setAction(action).putExtra(ActionReceiver.EXTRA_NID, nid)
+                    .putExtra(ActionReceiver.EXTRA_TASK, taskId).putExtra(ActionReceiver.EXTRA_NAME, "Reminder")
+                    .also { it.identifier = "$action:$nid" }
+                val pi = PendingIntent.getBroadcast(ctx, nid + 50 + i, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                b.addAction(NotificationCompat.Action.Builder(0, label, pi).setAuthenticationRequired(true).build())
+            }
         runCatching { NotificationManagerCompat.from(ctx).notify(nid, b.build()) }
     }
 

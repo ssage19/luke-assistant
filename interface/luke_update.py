@@ -120,6 +120,21 @@ def log(line):
         pass
 
 
+def _ledger(line, result="ok"):
+    """The record (1.3): one line in this install's logs/timeline.jsonl (the helper runs while Luke is stopped, so it
+    appends to the file itself). Never raises."""
+    try:
+        import secrets as _s
+        d = ROOT / "interface" / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        e = {"id": "a" + _s.token_hex(5), "t": round(time.time(), 1), "kind": "act", "action": "update", "line": line[:140],
+             "who": "system", "said": "", "folder": "", "name": "", "result": result, "undo": None, "undone": False}
+        with open(d / "timeline.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ---------------------------------------------------------------- versions and state
 def vtuple(s):
     m = re.fullmatch(r"v?(\d{1,4})\.(\d{1,4})\.(\d{1,6})", str(s or "").strip())
@@ -738,9 +753,10 @@ def apply_staged():
                      previous={"version": cur, "backup": bdir.name},
                      last={"ok": True, "version": sg["version"], "from": cur, "t": time.time()},
                      just_updated={"from": cur, "to": sg["version"], "notes": sg.get("notes", ""), "t": time.time(),
-                                   "seen": False})
+                                   "seen": False, "ledger": True})
         _prune_backups()
         log(f"updated {cur} -> {sg['version']}")
+        _ledger(f"Updated Luke from {cur} to {sg['version']}")
         return {"ok": True, "version": sg["version"], "from": cur}
 
 
@@ -765,7 +781,8 @@ def rollback_last():
             ok, out = run_page()
             if not ok:
                 log("rollback: page build failed: " + out[-300:])
-            update_state(previous=None, skip=rec.get("to") or "", staged=None, just_updated=None,
+            _ledger(f"Went back from {rec.get('to')} to {rec.get('from')}")
+            update_state(previous=None, skip=rec.get("to") or "", staged=None, just_updated=None, applying=None,
                          last={"ok": True, "version": rec.get("from"), "from": rec.get("to"), "rolled_back": True,
                                "t": time.time()})
             return {"ok": True, "version": rec.get("from"), "from": rec.get("to")}
@@ -853,7 +870,24 @@ def start(srv=None):
         recover()
     except Exception as e:  # noqa: BLE001
         log(f"recover: {e}")
+    ledger_catch_up()
     threading.Thread(target=loop, daemon=True, name="luke-update").start()
+
+
+def ledger_catch_up():
+    """An update applied by an older version's updater (before 1.3 there was no record) is written to the record on the
+    new version's first start, from `just_updated`. -> True when a line was written."""
+    try:
+        with _LOCK:
+            ju = load().get("just_updated")
+            if not isinstance(ju, dict) or ju.get("ledger") or not ju.get("to"):
+                return False
+            _ledger(f"Updated Luke from {ju.get('from') or 'an earlier version'} to {ju['to']}")
+            update_state(just_updated=dict(ju, ledger=True))
+            return True
+    except Exception as e:  # noqa: BLE001
+        log(f"ledger catch-up: {type(e).__name__}")
+        return False
 
 
 def at_start():

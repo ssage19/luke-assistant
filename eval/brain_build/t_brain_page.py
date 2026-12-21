@@ -77,6 +77,9 @@ with sync_playwright() as pw:
                                               {"ok": True, "text": {"answer": "Done. I chose “Yes” for The Anchored.", "end": "Yarrow Panel's session is closing; its conversation is kept."}.get(
                                                   (r.request.post_data_json or {}).get("verb"), "")}))))
     page.route("**/brain/turn", grab("turn", {"ok": True}))
+    # 2026-12-21: with a phone paired to the running Luke, typed test turns went to its feed as Luke lines
+    for path in ("**/phonelink/lines", "**/phonelink/page"):
+        page.route(path, lambda r: r.fulfill(content_type="application/json", body='{"ok": true}'))
     page.route("**/brain/memory", grab("memory", {"aliases": [{"words": "our game", "project": "The Anchored"}], "notes": ["Never push on Fridays"], "corrections": []}))
     page.route("**/channels", lambda r: r.fulfill(content_type="application/json", body=json.dumps(CHANNELS)))
     for path in ("**/session_send", "**/session_start", "**/term/send", "**/term/answer", "**/term/open", "**/term/close", "**/phonelink/interrupt"):

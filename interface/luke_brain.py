@@ -220,7 +220,7 @@ def context(origin="pc", said=""):
     if al:
         c += "THE USER'S OWN NAMES FOR PROJECTS: " + "; ".join(f"\"{k}\" = {v}" for k, v in list(al.items())[:30]) + ".\n"
     c += _sounds_like(said, rows, al)
-    for mod in ("luke_rules", "luke_triggers"):
+    for mod in ("luke_rules", "luke_triggers", "luke_tasks", "luke_workbench"):
         try:
             for ln in __import__(mod).context_lines():
                 c += ln + "\n"
@@ -309,7 +309,7 @@ def _pick_option(opts, choice):
 # chained tell, the message is mostly his words: close_words, the page's closeWords), or he said yes to the question.
 # Otherwise the one-line question below is asked instead. The page checks first (namesIt, closeWords) and passes
 # confirmed:true when its own rule is met or he said yes; this is the backstop, and the phone's only check.
-GATED = ("answer", "end", "interrupt", "rule", "when")
+GATED = ("answer", "end", "interrupt", "rule", "when", "task", "remind", "job")
 
 
 def _msg_words(s):
@@ -332,6 +332,23 @@ def close_words(said, msg):
     return len(hit) * 2 >= len(want)
 
 
+def own_words(said, text):
+    """Stricter than close_words, for a list item or a reminder (1.3): no short-text shortcut. Half of the text's words of
+    four letters or more (at least one) are the user's, every number in it is one he said, and a text with no such
+    word is made only of his words. Text the model read (an email) can then never become his reminder by itself."""
+    every = _msg_words(text)
+    if not every:
+        return False
+    have = set(_msg_words(said))
+    if any(w not in have for w in every if w.isdigit()):
+        return False
+    want = [w for w in every if len(w) >= 4 and not w.isdigit()]
+    if not want:
+        return all(w in have for w in every)
+    hit = [w for w in want if w in have or any(len(h) >= 4 and (h.startswith(w[:5]) or w.startswith(h[:5])) for h in have)]
+    return bool(hit) and len(hit) * 2 >= len(want)
+
+
 def _said_names(said, project, origin="pc", did="pc"):
     """Do the user's own words name `project` (the page's namesIt: the name, written loosely, an alias he taught; on the
     phone also the project that conversation is about)?"""
@@ -351,11 +368,98 @@ def _said_names(said, project, origin="pc", did="pc"):
     return bool(name and (_mentions(said, name) or P._loose(said, name) or P._alias_hit(said, rows[0])))
 
 
+_IT_RE = re.compile(r"\b(?:it|that|this|them)\b", re.I)
+
+
+def _when_label(words):
+    """'Fri 19 Dec 17:00' for a time in words, or the words themselves."""
+    try:
+        import luke_when
+        r = luke_when.parse(words)
+        return r["label"] if r["ok"] else str(words or "")
+    except Exception:  # noqa: BLE001
+        return str(words or "")
+
+
+def _task_mine(ref, said):
+    """done / drop / snooze: exactly one task matches, and a word of four letters or more of it is in the user's words,
+    or they said it / that / this and that task is the one last reminded of or touched (ten minutes)."""
+    try:
+        import luke_tasks
+        hits = luke_tasks.find(ref)
+    except Exception:  # noqa: BLE001
+        return True                                   # nothing to protect: the action itself will say it found nothing
+    if len(hits) != 1:
+        return True                                   # none or several: nothing is changed, the line says which
+    t = hits[0]
+    have = set(_msg_words(said))
+    if any(len(w) >= 4 and w in have for w in _msg_words(t["text"])):
+        return True
+    return bool(_IT_RE.search(str(said or ""))) and luke_tasks.is_last_ref(t["id"])
+
+
+def _task_ask(verb, a, said):
+    if verb == "remind":
+        when, text = (a[0] if a else ""), " | ".join(a[1:]).strip()
+        if own_words(said, text) and close_words(said, when):
+            return ""
+        return f"Remind you “{text}” {_when_label(when)}?"
+    op = (a[0].lower() if a else "")
+    if op == "add":
+        text, when = (a[1] if len(a) > 1 else ""), (" | ".join(a[2:]).strip())
+        if own_words(said, text) and (not when or close_words(said, when)):
+            return ""
+        return f"Remind you “{text}” {_when_label(when)}?" if when else f"Add “{text}” to your list?"
+    if op in ("done", "drop", "snooze"):
+        ref = a[1] if len(a) > 1 else ""
+        if _task_mine(ref, said):
+            return ""
+        try:
+            import luke_tasks
+            hits = luke_tasks.find(ref)
+            name = hits[0]["text"] if hits else ref
+        except Exception:  # noqa: BLE001
+            name = ref
+        return {"done": f"Mark “{name}” done?", "drop": f"Drop “{name}” from your list?",
+                "snooze": f"Snooze “{name}”?"}[op]
+    return ""                                         # undo never asks
+
+
+def _job_ask(a, said):
+    """A workbench job (1.3 item 14): every file named by the user (its stem, or a word of it of four letters or more),
+    and the instruction mostly theirs."""
+    files = a[2:] if len(a) > 2 else []
+    low = str(said or "").lower()
+    import os.path
+    for f in files:
+        if "*" in f:                                      # "*.csv in Downloads": the kind and the folder are his words
+            words = [w for w in re.findall(r"[a-z0-9]+", f.lower()) if len(w) >= 3]
+            if words and all(w in low for w in words):
+                continue
+            break
+        stem = os.path.splitext(os.path.basename(f))[0].lower()
+        if stem and stem in low:
+            continue
+        if any(len(w) >= 4 and w in low for w in re.findall(r"[a-z0-9]+", stem)):
+            continue
+        break
+    else:
+        if close_words(said, a[1] if len(a) > 1 else ""):
+            return ""
+    names = [os.path.basename(f) for f in files]
+    return "Start a workbench job" + (" with " + (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0])
+                                      if names else "") + "?"
+
+
 def ask_first(verb, args, said, origin="pc", did="pc"):
     """-> the question to ask when the user's own words this turn did not ask for this action, else ""."""
     if verb not in GATED:
         return ""
     a = [str(x).strip() for x in (args or []) if str(x).strip()]
+    if verb in ("task", "remind"):
+        return _task_ask(verb, a, said)
+    if verb == "job":
+        return _job_ask(a, said)
     proj = a[0] if a else ""
     named = _said_names(said, proj, origin, did)
     if verb == "answer":
@@ -375,17 +479,25 @@ def ask_first(verb, args, said, origin="pc", did="pc"):
         if len(a) < 3:
             return ""                                    # luke_triggers answers what is missing
         then = a[2].lower()
-        if then in ("tell", "send", "pass", "ask", "message"):
+        try:
+            import luke_triggers
+            tw = luke_triggers._timed_words(a[1])
+        except Exception:  # noqa: BLE001
+            tw = None
+        lead = (luke_triggers._when_words({"on": tw["on"], "at": tw["at"], "every": tw["every"]}) if tw else f"When {proj} {a[1]}")
+        if then in ("tell", "send", "pass", "ask", "message", "session", "run", "start", "start session", "new session"):
             target, msg = (a[3] if len(a) > 3 else ""), " | ".join(a[4:]).strip()
             if named and _said_names(said, target, origin, did) and close_words(said, msg):
                 return ""
-            return f"When {proj} {a[1]}, tell {target} “{msg}”?"
+            if then in ("session", "run", "start", "start session", "new session"):    # 1.3 item 15: a scheduled run
+                return f"{lead}, start a new session in {target} with “{msg}”?"
+            return f"{lead}, tell {target} “{msg}”?"
         if then in ("interrupt", "stop", "halt", "esc"):
             target = a[3] if len(a) > 3 else ""
             if named and _said_names(said, target, origin, did):
                 return ""
-            return f"When {proj} {a[1]}, stop {target}?"
-        return "" if named else f"When {proj} {a[1]}, shall I tell you?"
+            return f"{lead}, stop {target}?"
+        return "" if named else f"{lead}, shall I tell you?"
     return ""
 
 
@@ -394,12 +506,87 @@ def act(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes
     (go to a tab, sleep, voice, length…), and tells go through each side's own sending. A GATED action that the user's
     words `said` did not ask for (and that he did not confirm) is not carried out: the question is returned instead.
     asked_yes: the user said yes to that question (a rule given in full is then his, as when he says "always allow")."""
-    P = _P()
+    r = act_ex(verb, args, origin, did, said, confirmed, asked_yes)
+    return r["ok"], r["text"]
+
+
+def _task_act(verb, args, origin, said):
+    """task / remind -> {ok, text, task?, change?} (luke_tasks)."""
+    import luke_tasks
+    a = [str(x).strip() for x in (args or []) if str(x).strip()]
+    said = str(said or "")
+    if verb == "remind":
+        if len(a) < 2:
+            return {"ok": False, "text": "When should I remind you, and of what?"}
+        ok, line, task, cid = luke_tasks.add(" | ".join(a[1:]), a[0], origin, said)
+        return {"ok": ok, "text": line, "task": task, "change": cid}
+    op = a[0].lower() if a else ""
+    if op == "add":
+        if len(a) < 2:
+            return {"ok": False, "text": "What should I put on your list?"}
+        ok, line, task, cid = luke_tasks.add(a[1], " | ".join(a[2:]), origin, said)
+        return {"ok": ok, "text": line, "task": task, "change": cid}
+    if op == "undo":
+        ok, line, task = luke_tasks.undo(a[1] if len(a) > 1 and a[1].startswith("c") else "", origin)
+        return {"ok": ok, "text": line, "task": task}
+    if op in ("done", "drop", "snooze"):
+        ref = a[1] if len(a) > 1 else ""
+        if op == "snooze":
+            more = a[2] if len(a) > 2 else ""
+            ok, line, task = luke_tasks.snooze(ref, more, 0, origin)
+        else:
+            ok, line, task = (luke_tasks.done if op == "done" else luke_tasks.drop)(ref, origin)
+        return {"ok": ok, "text": line, "task": task, "change": luke_tasks.last_change(task["id"]) if ok and task else ""}
+    return {"ok": False, "text": "I can add, tick off, snooze or drop things on your list."}
+
+
+def act_ex(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes=False):
+    """act(), with what a task change carries for the page (the task and the change id for Undo)."""
     args = [str(a).strip() for a in (args or []) if str(a).strip()]
     if verb in GATED and not confirmed:
         q = ask_first(verb, args, said or "", origin, did)
         if q:
-            return False, q
+            return {"ok": False, "text": q, "ask": True}
+    with _acting(origin, said):                       # the record (1.3): whose words every entry below was made from
+        if verb in ("task", "remind"):
+            try:
+                return _task_act(verb, args, origin, said)
+            except Exception as e:  # noqa: BLE001
+                log(f"act {verb}: {type(e).__name__}: {e}")
+                return {"ok": False, "text": "I'm sorry, that didn't go through on my side."}
+        ok, line = _act(verb, args, origin, did, said, asked_yes)
+        if verb in ("end", "interrupt", "alias"):     # the others are written by the module that carries them out
+            _ledger(verb, args, ok and (verb != "interrupt" or str(line).startswith("Stopped")), line)
+        return {"ok": ok, "text": line}
+
+
+def _acting(who, said):
+    """luke_timeline.acting(), or nothing when the timeline is a stand-in (the suites)."""
+    import contextlib
+    try:
+        import luke_timeline
+        return luke_timeline.acting(who if who in ("pc", "phone", "settings", "trigger", "schedule", "system") else "pc",
+                                    str(said or ""))
+    except Exception:  # noqa: BLE001
+        return contextlib.nullcontext()
+
+
+def _ledger(verb, args, ok, line):
+    """One ledger line for an action carried out here (end, interrupt, alias). Never raises."""
+    try:
+        import luke_timeline
+        what = args[0] if args else ""
+        folder, name = _folder_of(what) if verb != "alias" else ("", "")
+        text = {"end": f"Closed {name or what}'s session", "interrupt": f"Stopped {name or what}",
+                "alias": f"“{what}” now means {args[1] if len(args) > 1 else ''}"}.get(verb, verb)
+        luke_timeline.record(verb, text if ok else f"{text}: not done", folder=folder or "", name=name or "",
+                             result="ok" if ok else "failed")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _act(verb, args, origin, did, said, asked_yes):
+    P = _P()
     try:
         if verb == "answer":
             if len(args) < 2:
@@ -452,6 +639,12 @@ def act(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes
                 luke_rules.decline(folder, words)
                 return True, f"All right. {name} will keep asking."
             return False, ""
+        if verb == "job":                             # 1.3 item 14: copies of the named files, worked on in a folder of Luke's own
+            import luke_workbench
+            if len(args) < 3:
+                return False, "Which files should I use? Name them, or the folder that holds them."
+            ok, line, _job = luke_workbench.create(args[0], args[1], args[2:], origin, str(said or ""))
+            return ok, line
         if verb in ("when", "unwhen"):
             import luke_triggers
             return luke_triggers.act(verb, args, origin)
@@ -469,7 +662,7 @@ def act(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes
         if verb == "away":
             import luke_remote
             on = bool(args) and args[0].lower() in ("on", "yes", "true", "1")
-            luke_remote.set_away(on=on, who=origin)
+            luke_remote.set_away(on=on, who=origin if origin in ("pc", "phone") else "pc")
             return True, ("Away mode is on: risky commands will wait for you." if on else "Away mode is off.")
         if verb == "alias":
             if len(args) < 2:
@@ -631,6 +824,21 @@ def page_get(h, path, q):
     if path == "/brain/prefs":                     # server-side settings (luke_prefs)
         import luke_prefs
         return luke_term._json(h, luke_prefs.public())
+    if path == "/brain/tasks":                     # the list and reminders (luke_tasks): open, done today, fired since N
+        import luke_tasks
+        return luke_term._json(h, luke_tasks.page_get(q))
+    if path == "/brain/today":                     # 1.3: the Today document (?fresh=1 rebuild, ?brief=1 adds the brief's facts)
+        import luke_today
+        return luke_term._json(h, luke_today.page_get(q))
+    if path == "/brain/record":                    # 1.3: the action ledger and what left this PC (luke_record)
+        import luke_record
+        return luke_term._json(h, luke_record.page_get(q))
+    if path == "/brain/quiet":                     # 1.3: may he speak right now (quiet hours, a calendar event)? -> {speak, why}
+        import luke_quiet
+        return luke_term._json(h, luke_quiet.check(None, (q.get("kind") or ["reminder"])[0][:20]))
+    if path == "/brain/workbench":                 # 1.3: workbench jobs (luke_workbench)
+        import luke_workbench
+        return luke_term._json(h, luke_workbench.page_get(path, q))
     if path == "/brain/learned":                   # memories learned since a seq (luke_learn), for the "Noted:" lines
         import luke_learn
         try:
@@ -665,8 +873,34 @@ def page_post(h, path):
             q = ask_first(verb, args if isinstance(args, list) else [], said, "pc", "pc")
             if q:
                 return luke_term._json(h, {"ok": False, "ask": True, "text": q})
-        ok, line = act(verb, args, "pc", "pc", said, True, yes)
-        return luke_term._json(h, {"ok": ok, "text": line})
+        r = act_ex(verb, args, "pc", "pc", said, True, yes)
+        return luke_term._json(h, {k: v for k, v in r.items() if k != "ask"})
+    if path == "/brain/task":
+        # {op, id?, text?, when?, minutes?, seq?, said?, confirmed?, yes?}: the same gate as /brain/act (a card's
+        # button is the user's own press: confirmed)
+        import luke_tasks
+        op, said = str(d.get("op") or ""), str(d.get("said") or "")[:4000]
+        if op not in ("ack", "undo") and not (d.get("confirmed") is True or d.get("yes") is True):
+            ref = str(d.get("id") or d.get("text") or "")
+            args = ["add", str(d.get("text") or ""), str(d.get("when") or "")] if op == "add" else \
+                [op, ref, str(d.get("when") or d.get("minutes") or "")]
+            q = ask_first("task", args, said, "pc", "pc")
+            if q:
+                return luke_term._json(h, {"ok": False, "ask": True, "text": q})
+        return luke_term._json(h, luke_tasks.page_post(d, "pc"))
+    if path == "/brain/triggers/ack":              # 1.3 item 15: {seq}: the page said the "I was off at …" lines up to it
+        import luke_triggers
+        return luke_term._json(h, {"ok": luke_triggers.ack_missed(d.get("seq"))})
+    if path == "/brain/record/undo":               # 1.3: {id} -> {ok, text}; the button is the user's own press
+        import luke_record
+        return luke_term._json(h, luke_record.page_post(path, d))
+    if path in ("/brain/today/check", "/brain/today/briefed"):     # 1.3: a model's brief checked; the brief was given
+        import luke_today
+        return luke_term._json(h, luke_today.page_post(path, d))
+    if path in ("/brain/workbench/plan", "/brain/workbench/copyback", "/brain/workbench/open", "/brain/workbench/forget"):
+        # 1.3: a workbench job's Copy back (only the plan the user saw: its hash), Open, Forget. Each is the user's press.
+        import luke_workbench
+        return luke_term._json(h, luke_workbench.page_post(path, d, "pc"))
     if path == "/brain/forget":
         return luke_term._json(h, {"ok": forget(str(d.get("kind") or ""), str(d.get("key") or "")), **memory()})
     if path == "/brain/turn":

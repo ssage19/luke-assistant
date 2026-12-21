@@ -421,7 +421,8 @@ def read_stats():
             "recommend": recommend, "model_up": model_up, "model": model_state(), "psutil": bool(psutil),
             "ui": ui_version(), "wake": wake_state(), "talk": talk_state(), "events": events_state(), "term": luke_term.stats_part(),
             "rules": _part("luke_rules", lambda m: {"seq": m.seq()}), "triggers": _part("luke_triggers", lambda m: m.stats_part()),
-            "learn": _part("luke_learn", lambda m: m.stats_part())}
+            "learn": _part("luke_learn", lambda m: m.stats_part()), "tasks": _part("luke_tasks", lambda m: m.stats_part()),
+            "today": _part("luke_today", lambda m: m.stats_part())}
 
 
 def _part(mod, f):
@@ -771,6 +772,23 @@ def claude_relay(handler, method, body):
     if not api or luke_providers.leaves_pc(prov):
         withhold_profile(messages, opt)
     messages, cinfo = luke_connect.augment(messages, prov, chat_once=(lambda m, t: luke_providers.chat_once(prov, m, t)) if api else None)
+    try:                                       # what left this PC (1.3): counts, names and ids only (luke_egress)
+        import luke_egress
+        sys_text = messages[0]["content"] if messages and isinstance(messages[0], dict) and isinstance(messages[0].get("content"), str) else ""
+        is_brief = (handler.headers.get("X-Luke-Purpose") or "").strip().lower() == "brief"
+        b_src, b_items = [], []
+        if is_brief:                           # the brief's facts came from Today, not from augment: name them too
+            try:
+                import luke_today
+                b_src, b_items = luke_today.last_brief_sources()
+            except Exception:  # noqa: BLE001
+                pass
+        luke_egress.record("brief" if is_brief else "reply", prov,
+                           model=(luke_providers.model_of(prov) if api else str(opt.get("model") or "")), origin="pc",
+                           chars=luke_egress.chars_of(messages),
+                           sources=list(cinfo.get("sources") or []) + b_src + (["memory"] if "# What you know about the user" in sys_text else []),
+                           items=list(cinfo.get("items") or []) + b_items, profile=bool(opt.get("share")), withheld=cinfo.get("withheld") or [])
+    except Exception as e: print(f"egress: not recorded ({type(e).__name__})", file=sys.stderr)  # noqa: BLE001,E701
     holder, done, started, complete = {}, threading.Event(), False, False
     stop_fn = luke_providers.stop if api else luke_claude.stop
 
@@ -1613,7 +1631,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(n) or b"{}") if n <= 8000 else {}
             except ValueError:
                 data = {}
-            ok, detail = session_send(str(data.get("to") or ""), data.get("text"))
+            with luke_timeline.acting("pc", str(data.get("said") or "")[:600]):     # the record (1.3): the page's tell, in his words
+                ok, detail = session_send(str(data.get("to") or ""), data.get("text"))
             return self._json({"ok": ok, "name": detail if ok else None, "message": None if ok else detail})
         if self.path.split("?", 1)[0] == "/vocab":
             try:
@@ -1778,9 +1797,21 @@ def main():
         import luke_rules
         import luke_triggers
         luke_rules.enable(HERE / "luke_rules.json")
+        try:                                  # the record (1.3): the action ledger and what left this PC, in logs/
+            luke_timeline.enable(HERE / "logs" / "timeline.jsonl")
+            import luke_egress
+            luke_egress.enable(HERE / "logs" / "egress.jsonl")
+        except Exception as e: print(f"record: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
         luke_prefs.enable(HERE / "luke_prefs.json", legacy_marker=HERE / "luke_state.json")    # an older install keeps what it had
         luke_triggers.enable(HERE / "luke_triggers.json")
-        luke_triggers.start()
+        try:                                  # the list and reminders (1.3)
+            import luke_tasks
+            luke_tasks.enable(HERE / "luke_tasks.json")
+            import luke_today                 # the Today page and the brief at a set time (1.3)
+            luke_today.enable(HERE / "luke_today.json")
+            import luke_workbench             # workbench jobs (1.3): copies of your files, worked on in a folder of Luke's own
+            luke_workbench.enable(HERE / "luke_workbench.json")
+        except Exception as e: print(f"reminders: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
         import luke_memory                    # speech models unused for 15 minutes are let go (never the ones in use)
         luke_memory.manage("piper", _VOICES)
         luke_memory.manage("whisper", _STT)
@@ -1801,6 +1832,13 @@ def main():
     except Exception as e: print(f"updates: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
     try: luke_phone.start(sys.modules[__name__])   # the phone API on 127.0.0.1:8755 (publish with tailscale serve)
     except Exception as e: print(f"phone: did not start ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
+    try:                                      # what came due while Luke was off is said once (after the phone, for its feed)
+        import luke_tasks
+        import luke_triggers
+        luke_tasks.catch_up()
+        luke_triggers.catch_up()
+        luke_triggers.start()
+    except Exception as e: print(f"reminders: catch-up failed ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
     srv = QuietServer(("127.0.0.1", PORT), Handler)
     if claude_only():
         print(f"{NAME} HUD:  http://127.0.0.1:{PORT}")

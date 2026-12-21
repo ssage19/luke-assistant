@@ -41,6 +41,14 @@ class ActionReceiver : BroadcastReceiver() {
                         if (row == null || (ask.isNotEmpty() && row.askId != ask)) "That question has changed. Open Luke to look again."
                         else api.reply(pid, intent.getStringExtra(EXTRA_TEXT).orEmpty()).text.ifBlank { "Sent." }
                     }
+                    ACTION_TASK_DONE, ACTION_TASK_SNOOZE -> {
+                        // 1.3: only while that reminder is still open on the PC (it may have been dealt with elsewhere)
+                        val tid = intent.getStringExtra(EXTRA_TASK).orEmpty()
+                        val open = api.tasks().tasks.any { it.id == tid && it.state == "open" }
+                        if (!open) "That reminder has already been dealt with."
+                        else if (intent.action == ACTION_TASK_DONE) api.task("done", tid).text.ifBlank { "Done." }
+                        else api.task("snooze", tid, minutes = 10).text.ifBlank { "Snoozed for ten minutes." }
+                    }
                     ACTION_REPLY -> {
                         if (typed.isBlank()) "Nothing was typed."
                         else api.reply(intent.getStringExtra(EXTRA_PROJECT).orEmpty(), typed).text.ifBlank { "Sent." }
@@ -70,6 +78,9 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_ANSWER = "app.luke.phone.ANSWER"
         const val ACTION_REPLY = "app.luke.phone.REPLY"
         const val ACTION_YESNO = "app.luke.phone.YESNO"
+        const val ACTION_TASK_DONE = "app.luke.phone.TASK_DONE"         // 1.3: a reminder's Done
+        const val ACTION_TASK_SNOOZE = "app.luke.phone.TASK_SNOOZE"     // 1.3: a reminder's Snooze 10 min
+        const val EXTRA_TASK = "luke.task"
         const val EXTRA_TEXT = "luke.say"
         const val EXTRA_ASK = "luke.ask"
         const val KEY_TEXT = "luke.text"

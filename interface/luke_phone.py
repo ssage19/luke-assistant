@@ -59,7 +59,8 @@ VOICE_MAX_S = 30.0
 TEXT_MAX = 2000
 PUSH_BODY = 200
 FILES_LINE = "(a reply about files — open Luke on the PC to see it)"
-PREFS_DEFAULT = {"needs_you": True, "permission": True, "finished": True, "luke": False}
+PREFS_DEFAULT = {"needs_you": True, "permission": True, "finished": True, "luke": False, "reminder": True, "brief": True,
+                 "handoff": True, "result": True}
 FINISH_MIN_S = 180                       # as the page: "X has finished." only for a run of three minutes or more
 OLD_AT_START = {"needs_you": 900, "permission": 900, "finished": 300}    # already this old when first seen: never pushed
 LIMITS = {"read": 240, "chat": 20, "voice": 10, "speak": 20, "prepare": 20, "send": 10, "small": 10, "act": 30}
@@ -88,6 +89,7 @@ _PAGE_PREFS = {"voice": "", "rate": None, "claudeModel": "", "claudeEffort": "",
 _BOARD = {"t": 0.0, "rows": []}
 _DIRTY = {"t": 0.0, "pending": False}
 _STATE = {"srv": None, "error": "", "watch": False}
+_HANDOFF = {"n": 0, "pc": None, "phone": None}   # 1.3: the newest hand-off each way (see "hand-off" below)
 
 # Sections of this module that live in their own since 2026-12-17 (see the top). They read this module as P.
 import luke_phone_chat   # noqa: E402  a chat turn from the phone
@@ -204,6 +206,7 @@ def remove_device(device_id, why="removed at the PC"):
             if not _DB["devices"]:
                 _FEED.clear()                       # nobody left to read the conversation: do not keep it
                 _WATCHERS.clear()
+                _HANDOFF["pc"] = _HANDOFF["phone"] = None
                 _STORE.remove()
     if gone:
         log(f"{device_id} revoked ({why})")
@@ -385,7 +388,8 @@ def add_feed(item, phone=False):
 def _snapshot():
     with _LOCK:
         watch = [{k: w[k] for k in ("did", "p", "chan", "sent", "t0")} for w in _WATCHERS.values() if w.get("did")]
-        return {"v": 1, "seq": dict(_SEQ), "feed": list(_FEED), "watch": watch}
+        return {"v": 1, "seq": dict(_SEQ), "feed": list(_FEED), "watch": watch,
+                "handoff": {"n": _HANDOFF["n"], "pc": _HANDOFF["pc"], "phone": _HANDOFF["phone"]}}
 
 
 _STORE = luke_persist.Store("phone feed", _snapshot)
@@ -403,7 +407,8 @@ def _restore():
         for k in ("n", "phone"):
             if isinstance(seq.get(k), int):
                 _SEQ[k] = max(_SEQ[k], seq[k])
-    devs = {d["device_id"] for d in _DB["devices"]}
+    _handoff_restore(data.get("handoff"))
+    devs ={d["device_id"] for d in _DB["devices"]}
     n = 0
     for w in data.get("watch") or []:
         if not isinstance(w, dict) or w.get("did") not in devs or not isinstance(w.get("p"), dict) or not w["p"].get("id"):
@@ -418,6 +423,130 @@ def _restore():
 
 def _public(it):
     return {k: v for k, v in it.items() if not k.startswith("_")}
+
+
+# ------------------------------------------------------------------------------------------------ hand-off (1.3)
+# "Continue on the PC" from the phone: the session (a hosted one, "host:<id>") or the project, and an unsent draft, wait
+# here until Luke's window is in front; the page then opens that session, puts the draft into the message box (never
+# sends it) and takes it. "Take this with me" from the PC: one feed line and a push to the phone. Kept in
+# luke_phone_state.json ("handoff") with the feed; one each way; gone after HANDOFF_S, or with the last phone.
+HANDOFF_S = 1800
+HANDOFF_KEYS = ("seq", "to", "t", "session_id", "project_id", "name", "folder", "draft", "device")
+
+
+def _handoff_target(sid, pid):
+    """(session_id, row, channel) for a live hosted session id or a board row id; (None, None, None) when neither is."""
+    sid, pid = str(sid or "")[:80], str(pid or "")[:40]
+    c = None
+    if sid.startswith("host:"):
+        c = next((x for x in _channels() if x.get("id") == sid and x.get("hosted")), None)
+    row = None
+    if pid:
+        row = next((r for r in _board_raw() if r.get("id") == pid), None)
+    if c is not None and row is None:
+        row = _row_for_folder(c.get("cwd"))
+    if c is None and row is None:
+        return None, None, None
+    if c is None and row is not None:               # the project's own hosted session, when one is open
+        c = next((x for x in _channels() if x.get("hosted") and _same(x.get("cwd"), row.get("folder"))), None)
+    return (c["id"] if c else ""), row, c
+
+
+def _handoff_live(rec, now=None):
+    return bool(rec) and not rec.get("taken") and luke_persist.fresh(rec.get("t"), HANDOFF_S, now)
+
+
+def _handoff_public(rec):
+    return {k: rec.get(k) for k in HANDOFF_KEYS} if rec else None
+
+
+def _handoff_restore(data):
+    if not isinstance(data, dict):
+        return
+    with _LOCK:
+        if isinstance(data.get("n"), int):
+            _HANDOFF["n"] = max(_HANDOFF["n"], data["n"])
+        for k in ("pc", "phone"):
+            r = data.get(k)
+            if isinstance(r, dict) and isinstance(r.get("seq"), int) and _handoff_live(r):
+                _HANDOFF[k] = {**{x: r.get(x) for x in HANDOFF_KEYS}, "taken": False}
+
+
+def _handoff_make(to, sid, row, c, draft, device):
+    name = (row or {}).get("name") or (c or {}).get("name") or Path((c or {}).get("cwd") or "").name
+    folder = (row or {}).get("folder") or (c or {}).get("cwd") or ""
+    with _LOCK:
+        _HANDOFF["n"] += 1
+        rec = {"seq": _HANDOFF["n"], "to": to, "t": round(time.time(), 1), "session_id": sid, "project_id": (row or {}).get("id") or "",
+               "name": _clean(name, 120), "folder": str(folder)[:600], "draft": draft, "device": device, "taken": False}
+        _HANDOFF[to] = rec
+    _STORE.changed()
+    _STORE.flush()
+    return rec
+
+
+def handoff_from_phone(dev, d):
+    """POST /phone/handoff {to:"pc", session_id?, project_id?, draft?} -> (code, body)."""
+    if str(d.get("to") or "pc") != "pc":
+        return 400, {"error": "bad_request", "message": "A phone hands off to the PC only."}
+    import luke_screen
+    draft = luke_screen.clean_typed(d.get("draft")).strip()[:TEXT_MAX]
+    sid, row, c = _handoff_target(d.get("session_id"), d.get("project_id"))
+    if sid is None:
+        return 404, {"error": "not_found", "message": "That session or project is not here any more."}
+    rec = _handoff_make("pc", sid, row, c, draft, dev["device_id"])
+    log(f"{dev['device_id']} handoff to the PC: {rec['name']}" + (f" ({len(draft)} characters of draft)" if draft else ""))
+    _ledger_handoff(f"Continued {rec['name']} on the PC from your phone.", "phone", rec)
+    return 200, {"ok": True, "seq": rec["seq"]}
+
+
+def handoff_pending():
+    """The hand-off waiting for the PC, or None (expired or taken ones are not)."""
+    with _LOCK:
+        rec = _HANDOFF["pc"]
+        return _handoff_public(rec) if _handoff_live(rec) else None
+
+
+def handoff_take(seq):
+    with _LOCK:
+        rec = _HANDOFF["pc"]
+        if not _handoff_live(rec) or rec.get("seq") != seq:
+            return False
+        rec["taken"] = True
+    _STORE.changed()
+    _STORE.flush()
+    log(f"handoff {seq} taken by the PC")
+    return True
+
+
+def handoff_to_phone(d):
+    """POST /phonelink/handoff {to:"phone", session_id?, project_id?} -> (code, body): one feed line and a push."""
+    if str(d.get("to") or "phone") != "phone":
+        return 400, {"ok": False, "error": "bad_request", "text": "The PC hands off to the phone only."}
+    with _LOCK:
+        paired = bool(_DB["devices"])
+    if not paired:
+        return 409, {"ok": False, "error": "no_phone", "text": "No phone is paired."}
+    sid, row, c = _handoff_target(d.get("session_id"), d.get("project_id"))
+    if sid is None:
+        return 404, {"ok": False, "error": "not_found", "text": "That session is not open any more."}
+    rec = _handoff_make("phone", sid, row, c, "", "pc")
+    text = f"Continue {rec['name']} on your phone."
+    it = add_feed({"kind": "event", "event": "handoff", "to": "phone", "session_id": sid, "project_id": rec["project_id"],
+                   "name": rec["name"], "text": text})
+    if it:
+        _queue_push("handoff", it)
+    log(f"handoff to the phone: {rec['name']}")
+    _ledger_handoff(f"Sent {rec['name']} to your phone.", "pc", rec)
+    return 200, {"ok": True, "seq": rec["seq"], "text": "Sent to your phone."}
+
+
+def _ledger_handoff(line, who, rec):
+    try:
+        import luke_timeline
+        luke_timeline.record("handoff", line, who=who, folder=rec.get("folder") or "", name=rec.get("name") or "", ref=str(rec["seq"]))
+    except Exception as e:  # noqa: BLE001
+        log(f"handoff: not recorded ({type(e).__name__})")
 
 
 def feed_since(since, wait=0):
@@ -842,6 +971,15 @@ def _do_open(did, p, fresh, expect=None, announce=True):
     return {"term": det["term"], "how": how, "name": name, "mode": det.get("mode")}, None
 
 
+def _carry(fn):
+    """The record (1.3): a delivery made later is still the doing of whoever asked for it."""
+    try:
+        import luke_timeline
+        return luke_timeline.carry(fn)
+    except Exception:  # noqa: BLE001
+        return fn
+
+
 def _deliver_loop(did, p, hid, text, done):
     """Type `text` into the hosted session `hid` once it is at its input box (up to OPEN_WAIT_S)."""
     import luke_term
@@ -894,7 +1032,7 @@ def _deliver_later(did, p, hid, text):
             return None
         _GOING[key] = time.time()
     done = {"ev": threading.Event(), "result": None}
-    threading.Thread(target=_deliver_loop, args=(did, p, hid, text, done), daemon=True, name="phone-deliver").start()
+    threading.Thread(target=_carry(_deliver_loop), args=(did, p, hid, text, done), daemon=True, name="phone-deliver").start()
     return done
 
 
@@ -1084,7 +1222,7 @@ SUMMARY_PROMPT = ("You turn a report from a Claude Code session into a message f
                   "Plain words: no markdown, no file lists, no preamble.")
 
 
-def _phone_summary(name, text):
+def _phone_summary(name, text, purpose="summary"):
     t = str(text or "").strip()
     if len(t) <= 420:
         return t
@@ -1100,11 +1238,22 @@ def _phone_summary(name, text):
                 elif k in ("done", "error"):
                     break
             out = out.strip()
+            _egress(purpose, "haiku", msgs)
             if out:
                 return out[:900]
     except Exception as e:  # noqa: BLE001
         log(f"reply summary: {type(e).__name__}")
     return t[:320].rstrip() + " … " + t[-240:].lstrip()
+
+
+def _egress(purpose, model, msgs):
+    """What left this PC (1.3, luke_egress): counts only. Never raises."""
+    try:
+        import luke_egress
+        luke_egress.record(purpose, luke_egress.claude_provider(), model=model, origin="system",
+                           chars=luke_egress.chars_of(msgs))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _plain(t):
@@ -1341,7 +1490,8 @@ def phone_session_answer(dev, d, watch=True):
     log(f"{did} answered: {name} option {n}{' with typed words' if opt.get('free') else ''}")
     try:
         import luke_timeline
-        luke_timeline.add(c.get("cwd") or "", "perm", f"Answered from the phone: “{_clean(text or opt.get('label'), 80)}”", name)
+        luke_timeline.add(c.get("cwd") or "", "perm", ("Answered: " if did in ("pc", "luke") else "Answered from the phone: ")
+                          + f"“{_clean(text or opt.get('label'), 80)}”", name, who="pc" if did == "pc" else None)
     except Exception:  # noqa: BLE001
         pass
     offer = None
@@ -1433,7 +1583,9 @@ def start(srv_module):
 
 def stats_part():
     with _LOCK:
-        return {"seq": _SEQ["phone"], "paired": len(_DB["devices"]), "up": _STATE["srv"] is not None}
+        ho = _HANDOFF["pc"]
+        return {"seq": _SEQ["phone"], "paired": len(_DB["devices"]), "up": _STATE["srv"] is not None,
+                "handoff": ho["seq"] if _handoff_live(ho) else 0}
 
 
 def state():

@@ -165,6 +165,21 @@ PAIRS = [
     ("--label", ["--sheet-cell", "--accent-tint"], "the chosen kind card's name"),
     ("--label", ["--sheet-cell", "--accent-tint"], "the chosen kind card's line"),
     ("--label-2", ["--bg"], "'Used: …' under a reply"),
+    # Today (1.3, 16-today.css)
+    ("--label", ["--bg-2", "--segment-track", "--segment-selected"], "the side panel's chosen segment (Today | Work in progress)"),
+    ("--label", ["--bg-2", "--segment-track"], "the side panel's other segment"),
+    ("--label-2", ["--bg-2"], "a Today section heading, the footer and its sources"),
+    ("--accent-text", ["--bg-2"], "Today's Record link"),
+    ("--label", ["--bg-cell"], "a Today row's title"),
+    ("--label-2", ["--bg-cell"], "a Today row's time, subject, source caption; a past event"),
+    ("--accent-text", ["--bg-cell"], "the next event's countdown"),
+    ("--green-text", ["--bg-cell"], "'Now' while the next event is on"),
+    ("--orange-text", ["--bg-cell"], "'Overlaps …' and 'Needs you' on Today"),
+    ("--red-text", ["--bg-cell"], "an overdue task, a source that couldn't be read"),
+    ("--label-2", ["--bg-cell", "--fill-3"], "a Today project row under the pointer"),
+    ("--label", ["--bg-2", "--fill-2"], "the Add field's words"),
+    ("--placeholder", ["--bg-2", "--fill-2"], "the Add field's placeholder"),
+    ("--on-accent", ["--accent-fill"], "the Add button"),
 ]
 
 
@@ -187,6 +202,8 @@ GRAPHICS = [
     ("--accent", ["--sheet-cell", "--accent-tint"], "the chosen kind card's ring (Connections)"),
     ("--red", ["--sheet-cell", "--fill-2"], "a Connections field that needs fixing"),
     ("--accent-text", ["--sheet-cell", "--fill-2"], "a connection's kind icon"),
+    ("--label-2", ["--bg-cell"], "a Today task's check button (1.3)"),
+    ("--accent", ["--bg-cell"], "the unread dot on a Today mail row (with the word in its row's name)"),
     # a session tab's status dot (green, amber, grey, red, hollow) is not the only carrier: the state is in its
     # accessible name and tooltip, as on the board rows, whose dots are the same system colours
 ]

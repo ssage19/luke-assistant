@@ -55,6 +55,9 @@ with sync_playwright() as pw:
     page.route("**/session_send", grab("send", {"ok": True, "delivered": True}))
     page.route("**/term/send", grab("send", {"ok": True}))
     page.route("**/v1/chat/completions", grab("model", {}))
+    # 2026-12-21: never into the running Luke's phone feed or its turns record
+    for path in ("**/phonelink/lines", "**/phonelink/page", "**/brain/turn"):
+        page.route(path, lambda r: r.fulfill(content_type="application/json", body='{"ok": true}'))
     page.goto("http://127.0.0.1:8750/", wait_until="domcontentloaded")
     page.wait_for_function("() => typeof TERM !== 'undefined' && TERM.rows && TERM.rows.length === 2 && CFG && CFG.sessionsHosted", timeout=30000)
 

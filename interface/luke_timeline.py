@@ -1,16 +1,26 @@
-"""What happened in each project, one line per thing, for its row panel and for "what happened today in X?".
+"""What happened in each project, one line per thing, for its row panel and for "what happened today in X?"; and
+(1.3) the action ledger: one line for everything Luke did on the user's behalf, for Today's Record.
 
 Kinds: start, end, turn (a turn finished), sent (a message Luke typed or passed in), perm (a prompt answered from
 Luke's window), limit (the usage limit, as Claude Code said it), fail (a turn ended by another error), commit (read
-from git when asked for, never stored).
+from git when asked for, never stored), act (an action of Luke's: record()), undone (marks an act entry undone).
 
-Kept in memory and in a small log file (logs\\timeline.jsonl, at most MAX_LINES lines; older lines are dropped when it
-is rewritten). Only one clipped line of text is ever kept per entry: never a whole prompt, reply or command.
-Commits are read with luke_projects' read-only git, and only in folders the user has allowed Luke to read.
+The ledger (actions()) is every act line, every sent line (action "tell") and every perm line (action "answer"): a
+tell is written once, as its sent line, never twice. Act lines may carry no folder (an away switch, a memory); those
+with a folder also show in that project's activity.
+
+Kept in memory and in a small log file (logs\\timeline.jsonl). When it is rewritten (every 100 writes) lines older than
+KEEP_DAYS are dropped, then it is cut to MAX_LINES lines and MAX_BYTES. Only one clipped line of text is ever kept per
+entry: never a whole prompt, reply or command. Commits are read with luke_projects' read-only git, and only in folders
+the user has allowed Luke to read. Other processes (luke_guard, the updater's helper) append lines of their own, so
+actions() reads the file itself.
 """
+import contextlib
+import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from collections import deque
@@ -19,16 +29,30 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LOG = HERE / "logs" / "timeline.jsonl"
-MAX_LINES = 1500                    # in the file
+_DEFAULT_LOG = LOG
+_FILE_ON = [False]                  # the file is written once the server calls enable() (or a test points LOG elsewhere)
+KEEP_DAYS = 30                      # in the file
+MAX_LINES = 20000
+MAX_BYTES = 8_000_000
 MAX_MEM = 3000                      # in memory, over every project
 LINE_MAX = 140
-KINDS = ("start", "end", "turn", "sent", "perm", "limit", "near", "fail", "commit")
+SAID_MAX = 200
+KINDS = ("start", "end", "turn", "sent", "perm", "limit", "near", "fail", "commit", "act", "undone")
+ACTIONS = ("tell", "open", "answer", "end", "interrupt", "away", "alias", "rule", "when", "trigger", "task", "remind",
+           "memory", "guard", "update", "workbench", "copyback", "schedule", "handoff", "connection")
+WHO = ("pc", "phone", "settings", "trigger", "schedule", "system")
+RESULTS = ("ok", "failed", "asked", "refused")
+UNDO_KINDS = ("rule", "memory", "trigger", "task", "away", "connection")
 DEDUPE_S = {"start": 25, "end": 25, "turn": 20, "limit": 600, "near": 1800, "fail": 30}
 _LOCK = threading.Lock()
 _ITEMS = deque(maxlen=MAX_MEM)
 _LOADED = [False]
 _WRITES = [0]
+_UNDONE = set()                     # ids marked undone by this process (the file holds the rest)
+_CACHE = {"key": None, "rows": [], "undone": set()}
+_LEDGER = deque(maxlen=MAX_MEM)     # ledger rows while there is no file (the suites)
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CTX = threading.local()
 
 
 def key(folder):
@@ -40,48 +64,177 @@ def clip(text, n=LINE_MAX):
     return s if len(s) <= n else s[: n - 1].rsplit(" ", 1)[0] + "…"
 
 
+def enable(path=None):
+    """Write the log file (luke_server.main). Until then entries are kept in memory only, so the suites that import
+    the modules writing here never touch the user's log."""
+    global LOG
+    if path:
+        LOG = Path(path)
+    _FILE_ON[0] = True
+
+
+def file_on():
+    return _FILE_ON[0] or LOG != _DEFAULT_LOG
+
+
+def new_id():
+    return "a" + secrets.token_hex(5)
+
+
+# ------------------------------------------------------------------------ who is acting, and in whose words
+@contextlib.contextmanager
+def acting(who=None, said=None):
+    """Within this block, entries written without who/said take these (luke_brain.act, a phone request, a trigger)."""
+    prev = (getattr(_CTX, "who", None), getattr(_CTX, "said", None))
+    _CTX.who = who if who in WHO else prev[0]
+    _CTX.said = said if said is not None else prev[1]
+    try:
+        yield
+    finally:
+        _CTX.who, _CTX.said = prev
+
+
+def current():
+    return getattr(_CTX, "who", None) or "pc", getattr(_CTX, "said", None) or ""
+
+
+def who_or(default):
+    """The acting() person when one is set, else `default` (a connection switched in Settings: "settings")."""
+    w = getattr(_CTX, "who", None)
+    return w if w in WHO else default
+
+
+def carry(fn):
+    """fn wrapped so that a thread it runs in acts for the same person, in the same words, as the caller."""
+    who, said = getattr(_CTX, "who", None), getattr(_CTX, "said", None)
+
+    def run(*a, **kw):
+        with acting(who, said):
+            return fn(*a, **kw)
+    return run
+
+
+def _who(who):
+    w = who if who is not None else getattr(_CTX, "who", None)
+    return w if w in WHO else "pc"
+
+
+def _said(said):
+    s = said if said is not None else getattr(_CTX, "said", None)
+    return clip(s or "", SAID_MAX)
+
+
+# ------------------------------------------------------------------------ the file
+def _tail_lines(path, max_bytes=MAX_BYTES):
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - max_bytes))
+        data = f.read()
+    lines = data.decode("utf-8", "replace").splitlines()
+    if size > max_bytes and lines:
+        lines = lines[1:]                     # the first one was cut
+    return lines
+
+
+def _old_id(e):
+    return "a" + hashlib.sha1(f"{e.get('t')}|{e.get('kind')}|{e.get('folder')}|{e.get('line')}".encode("utf-8", "replace")).hexdigest()[:10]
+
+
 def _load():
     if _LOADED[0]:
         return
     _LOADED[0] = True
+    if not file_on():
+        return
     try:
-        if LOG.stat().st_size > 2_000_000:
-            return
-        for ln in LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-MAX_LINES:]:
-            try:
-                e = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(e, dict) and e.get("kind") in KINDS and e.get("folder"):
-                _ITEMS.append({"t": float(e.get("t") or 0), "folder": str(e["folder"])[:400], "name": clip(e.get("name"), 80),
-                               "kind": e["kind"], "line": clip(e.get("line"))})
+        lines = _tail_lines(LOG)[-MAX_LINES:]
+    except OSError:
+        return
+    for ln in lines:
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        if e.get("kind") == "undone":
+            _UNDONE.add(str(e.get("ref") or ""))
+            continue
+        if e.get("kind") in KINDS and (e.get("folder") or e.get("kind") == "act"):
+            _ITEMS.append(_mem(e))
+
+
+def _mem(e):
+    out = {"t": float(e.get("t") or 0), "folder": str(e.get("folder") or "")[:400], "name": clip(e.get("name"), 80),
+           "kind": e["kind"], "line": clip(e.get("line")), "id": str(e.get("id") or _old_id(e))[:12]}
+    if e["kind"] == "act":
+        out["action"] = str(e.get("action") or "")[:20]
+    return out
+
+
+def _rewrite():
+    """Lines older than KEEP_DAYS dropped, then at most MAX_LINES lines and MAX_BYTES. Never raises."""
+    try:
+        lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+    cut = time.time() - KEEP_DAYS * 86400
+    keep = []
+    for ln in lines:
+        try:
+            t = float((json.loads(ln) or {}).get("t") or 0)
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if t >= cut:
+            keep.append(ln)
+    keep = keep[-MAX_LINES:]
+    size = sum(len(x.encode("utf-8")) + 1 for x in keep)
+    i = 0
+    while size > MAX_BYTES and i < len(keep):
+        size -= len(keep[i].encode("utf-8")) + 1
+        i += 1
+    keep = keep[i:]
+    if len(keep) == len(lines):
+        return
+    try:
+        tmp = LOG.with_suffix(".tmp")
+        tmp.write_text("\n".join(keep) + ("\n" if keep else ""), encoding="utf-8")
+        os.replace(tmp, LOG)
     except OSError:
         pass
 
 
 def _append_file(e):
+    if e.get("kind") in ("act", "sent", "perm"):
+        _LEDGER.append(e)
+    if not file_on():
+        return
     try:
         LOG.parent.mkdir(exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
         _WRITES[0] += 1
-        if _WRITES[0] % 100 == 0:                     # now and then: keep only the last MAX_LINES lines
-            lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()
-            if len(lines) > MAX_LINES:
-                tmp = LOG.with_suffix(".tmp")
-                tmp.write_text("\n".join(lines[-MAX_LINES:]) + "\n", encoding="utf-8")
-                os.replace(tmp, LOG)
+        if _WRITES[0] % 100 == 0:                     # now and then: drop old lines, keep it small
+            _rewrite()
     except OSError:
         pass
 
 
-def add(folder, kind, line, name=None, t=None, dedupe=True):
-    """One entry. Returns it, or None when it was a repeat of the same thing a moment ago."""
-    if kind not in KINDS or kind == "commit" or not folder:
+def add(folder, kind, line, name=None, t=None, dedupe=True, who=None, said=None):
+    """One entry. Returns it, or None when it was a repeat of the same thing a moment ago. who/said (optional, else the
+    acting() context): who asked for it and in what words, for the ledger (a sent line is the ledger's "tell")."""
+    if kind not in KINDS or kind in ("commit", "act", "undone") or not folder:
         return None
     t = float(t or time.time())
     folder = str(folder)[:400]
-    e = {"t": round(t, 1), "folder": folder, "name": clip(name or Path(folder).name or folder, 80), "kind": kind, "line": clip(line)}
+    e = {"t": round(t, 1), "folder": folder, "name": clip(name or Path(folder).name or folder, 80), "kind": kind,
+         "line": clip(line), "id": new_id()}
+    if kind in ("sent", "perm"):
+        e["who"] = _who(who)
+        s = _said(said)
+        if s:
+            e["said"] = s
     k = key(folder)
     with _LOCK:
         _load()
@@ -94,7 +247,7 @@ def add(folder, kind, line, name=None, t=None, dedupe=True):
                     if kind in ("limit", "near") and old["line"] != e["line"]:
                         continue
                     return None
-        _ITEMS.append(e)
+        _ITEMS.append(_mem(e))
     _append_file(e)
     return e
 
@@ -103,10 +256,139 @@ def entries(folder, since=0.0, limit=80):
     k = key(folder)
     with _LOCK:
         _load()
-        out = [dict(e) for e in _ITEMS if key(e["folder"]) == k and e["t"] >= since]
+        out = [dict(e) for e in _ITEMS if e["folder"] and key(e["folder"]) == k and e["t"] >= since]
     return out[-limit:]
 
 
+# ------------------------------------------------------------------------ the action ledger (1.3)
+def _undo_ok(undo):
+    if not isinstance(undo, dict) or undo.get("kind") not in UNDO_KINDS:
+        return None
+    ref = str(undo.get("ref") or "")
+    if not ref or len(ref) > 2000:
+        return None
+    return {"kind": undo["kind"], "ref": ref}
+
+
+def record(action, line, who=None, said=None, folder="", name="", result="ok", undo=None, ref=""):
+    """One thing Luke did (or was asked to do and did not). -> the entry, or None when `action` is not a known one.
+    Never raises."""
+    try:
+        if action not in ACTIONS:
+            return None
+        folder = str(folder or "")[:400]
+        e = {"id": new_id(), "t": round(time.time(), 1), "kind": "act", "action": action, "line": clip(line),
+             "who": _who(who), "said": _said(said), "folder": folder,
+             "name": clip(name or (Path(folder).name if folder else ""), 80),
+             "result": result if result in RESULTS else "ok", "undo": _undo_ok(undo), "undone": False}
+        if ref:
+            e["ref"] = clip(ref, 80)
+        with _LOCK:
+            _load()
+            _ITEMS.append(_mem(e))
+        _append_file(e)
+        return e
+    except Exception:  # noqa: BLE001  (the record must never cost the action)
+        return None
+
+
+def _parse_file():
+    """Every ledger row in the file (cached while the file is unchanged): (rows oldest first, undone ids)."""
+    if not file_on():
+        rows = [_ledger_row(e) for e in _LEDGER]
+        return rows, set()
+    try:
+        st = LOG.stat()
+        ck = (str(LOG), st.st_size, st.st_mtime_ns)
+    except OSError:
+        return [], set()
+    if _CACHE["key"] == ck:
+        return _CACHE["rows"], _CACHE["undone"]
+    rows, undone = [], set()
+    try:
+        lines = _tail_lines(LOG)
+    except OSError:
+        return [], set()
+    for ln in lines:
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        k = e.get("kind")
+        if k == "undone":
+            undone.add(str(e.get("ref") or ""))
+        elif k in ("act", "sent", "perm"):
+            rows.append(_ledger_row(e))
+    _CACHE.update(key=ck, rows=rows, undone=undone)
+    return rows, undone
+
+
+def _ledger_row(e):
+    k = e.get("kind")
+    action = str(e.get("action") or "") if k == "act" else ("tell" if k == "sent" else "answer")
+    undo = _undo_ok(e.get("undo")) if k == "act" else None
+    return {"id": str(e.get("id") or _old_id(e))[:12], "t": float(e.get("t") or 0), "kind": "act",
+            "action": action if action in ACTIONS else "update", "line": clip(e.get("line")),
+            "who": e.get("who") if e.get("who") in WHO else ("system" if action in ("guard", "update") else "pc"),
+            "said": clip(e.get("said") or "", SAID_MAX), "folder": str(e.get("folder") or "")[:400],
+            "name": clip(e.get("name"), 80), "result": e.get("result") if e.get("result") in RESULTS else "ok",
+            "undo": undo, "undone": False, **({"ref": clip(e["ref"], 80)} if e.get("ref") else {})}
+
+
+def actions(since=0, limit=200):
+    """The ledger, newest first: [entry] with `undone` merged in."""
+    with _LOCK:
+        rows, undone = _parse_file()
+        mine = set(_UNDONE)
+    out = []
+    for r in reversed(rows):
+        if r["t"] < since:
+            continue
+        out.append(dict(r, undone=r["id"] in undone or r["id"] in mine))
+        if len(out) >= max(1, int(limit)):
+            break
+    return out
+
+
+def get(entry_id):
+    """One ledger entry by its id (the last 30 days), or None."""
+    for r in actions(0, MAX_LINES):
+        if r["id"] == entry_id:
+            return r
+    return None
+
+
+def mark_undone(entry_id):
+    """Mark one entry undone (a line in the file). -> True when it was not marked before."""
+    entry_id = str(entry_id or "")[:12]
+    if not entry_id:
+        return False
+    with _LOCK:
+        _load()
+        if entry_id in _UNDONE:
+            return False
+        _UNDONE.add(entry_id)
+    _append_file({"t": round(time.time(), 1), "kind": "undone", "ref": entry_id})
+    return True
+
+
+def mark_undone_ref(kind, ref):
+    """Something was undone another way (a quiet line's Undo, ✕ in Settings): the entries whose undo it was are marked.
+    -> how many. Never raises."""
+    try:
+        n = 0
+        for r in actions(0, MAX_LINES):
+            u = r.get("undo") or {}
+            if u.get("kind") == kind and u.get("ref") == str(ref) and not r["undone"]:
+                n += bool(mark_undone(r["id"]))
+        return n
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+# ------------------------------------------------------------------------ commits and a project's day
 def commits(folder, since):
     """Commits since `since` in an ALLOWED folder: (ok, [{t, kind, line}], need_access). Read-only git, as look() does."""
     import luke_files
@@ -159,7 +441,8 @@ def _n(n, one, many=None):
 
 
 def spoken(name, items, commits_read, today=True):
-    """A short, true summary for Luke to say. Counts and the latest commit only; never a guess."""
+    """A short, true summary for Luke to say. Counts and the latest commit only; never a guess. Act entries are left
+    out (a tell is counted once, as its sent line)."""
     when = "today" if today else "in the last day"
     c = {k: [e for e in items if e["kind"] == k] for k in KINDS}
     bits = []

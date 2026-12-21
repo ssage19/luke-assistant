@@ -196,6 +196,8 @@ fun LukeRoot(vm: LukeViewModel) {
                                 Screen.CHANGES -> ChangesScreen(vm)
                                 Screen.DIFF -> DiffScreen(vm)
                                 Screen.NEW_TASK -> NewTaskScreen(vm)
+                                Screen.TODAY -> TodayScreen(vm)
+                                Screen.RECORD -> RecordScreen(vm)
                             }
                         }
                     }
@@ -210,7 +212,8 @@ fun LukeRoot(vm: LukeViewModel) {
         if (vm.screen !in setOf(Screen.PAIR, Screen.ANSWER, Screen.SESSION, Screen.DIFF) && !imeOpen) Tabs(vm)
         else Spacer(Modifier.fillMaxWidth().navigationBarsPadding())
     }
-    if (vm.screen == Screen.BOARD || vm.screen == Screen.SETTINGS || vm.screen == Screen.SESSIONS) BackHandler { vm.screen = Screen.HOME }
+    if (vm.screen == Screen.BOARD || vm.screen == Screen.SETTINGS || vm.screen == Screen.SESSIONS || vm.screen == Screen.TODAY) BackHandler { vm.screen = Screen.HOME }
+    if (vm.screen == Screen.RECORD) BackHandler { vm.screen = Screen.SETTINGS }
     if (vm.screen == Screen.SESSION) BackHandler { vm.closeSession() }
     if (vm.screen == Screen.CHANGES) BackHandler { vm.closeChanges() }
     if (vm.screen == Screen.DIFF) BackHandler { vm.backToChanges() }
@@ -309,16 +312,18 @@ private fun TopBar(vm: LukeViewModel) {
     }
 }
 
-/** The bottom tab bar: four places, each an icon with its word under it. Tabs navigate, never act. */
+/** The bottom tab bar: five places, each an icon with its word under it. Tabs navigate, never act. (1.3: Today is the
+ *  second; a tab of its own keeps the conversation calm, and the Luke tab stays the one the app opens on.) */
 @Composable
 private fun Tabs(vm: LukeViewModel) {
     val need = vm.board.count { it.status.hot }
     val tabs = listOf(
-        Triple(Screen.HOME, "Luke", Lucide.messageCircle), Triple(Screen.BOARD, "Projects", Lucide.layoutList),
+        Triple(Screen.HOME, "Luke", Lucide.messageCircle), Triple(Screen.TODAY, "Today", Lucide.calendarDays), Triple(Screen.BOARD, "Projects", Lucide.layoutList),
         Triple(Screen.SESSIONS, "Sessions", Lucide.terminal), Triple(Screen.SETTINGS, "Settings", Lucide.settings),
     )
     val litIndex = when (vm.screen) {
-        Screen.HOME -> 0; Screen.BOARD, Screen.ANSWER -> 1; Screen.SESSIONS, Screen.SESSION, Screen.NEW_TASK -> 2; Screen.SETTINGS -> 3
+        Screen.HOME -> 0; Screen.TODAY -> 1; Screen.BOARD, Screen.ANSWER -> 2; Screen.SESSIONS, Screen.SESSION, Screen.NEW_TASK -> 3
+        Screen.SETTINGS, Screen.RECORD -> 4
         else -> -1
     }
     Column(Modifier.fillMaxWidth().background(C.bg2)) {
@@ -328,12 +333,15 @@ private fun Tabs(vm: LukeViewModel) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 4.dp)) {
             tabs.forEach { (s, t, ic) ->
                 val lit = vm.screen == s || (s == Screen.SESSIONS && vm.screen in setOf(Screen.SESSION, Screen.NEW_TASK)) ||
-                    (s == Screen.BOARD && vm.screen == Screen.ANSWER)
+                    (s == Screen.BOARD && vm.screen == Screen.ANSWER) || (s == Screen.SETTINGS && vm.screen == Screen.RECORD)
                 val count = if (s == Screen.BOARD) need else if (s == Screen.SESSIONS) vm.sessions.count { it.needsYou } else 0
                 val ink = if (lit) C.coreText else C.label2           // the selected tab in the line's cyan (4.74:1 light)
                 Column(
                     Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Tab) { if (s == Screen.SESSIONS) vm.openSessions() else vm.screen = s; if (s == Screen.BOARD) vm.refreshBoard() }
+                        .clickable(role = Role.Tab) {
+                            when (s) { Screen.SESSIONS -> vm.openSessions(); Screen.TODAY -> vm.openToday(); else -> vm.screen = s }
+                            if (s == Screen.BOARD) vm.refreshBoard()
+                        }
                         .semantics(mergeDescendants = true) {
                             selected = lit
                             contentDescription = t + if (count > 0) ", $count need you" else ""
@@ -444,7 +452,10 @@ fun PairScreen(vm: LukeViewModel) {
 // ============================================================================ HOME (conversation)
 
 /** Feed events a live card covers: not drawn as lines (2026-12-18). */
-private val COVERED = setOf("needs_you", "permission", "asking", "limit")
+private val COVERED = setOf("needs_you", "permission", "asking", "limit", "reminder")     // 1.3: a reminder is a card too
+/** 1.3: a brief, a hand-off from the PC and a scheduled run's result are Luke's own lines (a workbench result is a card). */
+private val LUKE_EVENTS = setOf("brief", "handoff", "result")
+private fun lukeEvent(it: FeedItem) = it.kind == "event" && it.event in LUKE_EVENTS
 
 /** A line of the conversation: a feed item, or a quiet line a card left behind. */
 private data class HomeRow(val key: String, val t: Double, val item: FeedItem?, val quiet: String?)
@@ -462,7 +473,7 @@ fun HomeScreen(vm: LukeViewModel) {
     var pendingAt by remember { mutableLongStateOf(0L) }
     val list = rememberLazyListState()
     // A session asking, a permission, a question and the usage limit are live cards above (2026-12-18), never feed lines.
-    val lines = vm.feed.filter { it.kind != "event" || (it.event != "answered" && it.event !in COVERED) }
+    val lines = vm.feed.filter { it.kind != "event" || (it.event != "answered" && it.event !in COVERED && !(it.event == "result" && it.jobId.isNotBlank())) }
     var earlierOpen by rememberSaveable { mutableStateOf(false) }
     val dayStart = remember { java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
         set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis / 1000.0 }
@@ -475,7 +486,7 @@ fun HomeScreen(vm: LukeViewModel) {
     val inFeed = liveRaw != null && liveRaw.turn.isNotEmpty() && lines.any { it.kind == "luke" && it.turn == liveRaw.turn }
     val live = if (inFeed && liveRaw?.offer == null) null else liveRaw
     // (2026-12-19) the PC's message style: runs of three or more quiet lines fold into one row; older long replies fold
-    val isQuiet = { r: HomeRow -> r.item == null || (r.item.kind != "you" && r.item.kind != "luke") }
+    val isQuiet = { r: HomeRow -> r.item == null || (r.item.kind != "you" && r.item.kind != "luke" && !lukeEvent(r.item)) }
     val runs = Fold.quietRuns(shown.map(isQuiet))
     val openRuns = remember { mutableStateListOf<String>() }
     val openReplies = remember { mutableStateListOf<String>() }
@@ -708,14 +719,30 @@ private fun FeedLine(it: FeedItem, vm: LukeViewModel, folded: Boolean = false, o
                     icon = Lucide.terminal, description = "Read ${it.name}'s whole answer and reply to it") { vm.openSessionFor(it.projectId, it.name) }
             }
         }
-        else -> {
+        else -> if (lukeEvent(it)) {
+            // 1.3: the brief, "Continue X on your phone" and a scheduled run's result are Luke's lines, with Open Session
+            LukeRail {
+                Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
+                    Who("Luke", C.accentText, it.t)
+                    Spacer(Modifier.height(4.dp))
+                    Text(it.text, style = T.body, color = C.label)
+                }
+                val sid = if (it.event == "handoff") it.sessionId else if (it.event == "result" && it.runId.isNotBlank()) vm.runSession(it.runId) else ""
+                if (sid.isNotBlank()) LButton("Open Session", Modifier.padding(top = 6.dp), Btn.PLAIN, icon = Lucide.terminal,
+                    description = "Open ${it.name.ifBlank { "that" }} session") { vm.openSession(sid) }
+                else if (it.event == "handoff" && it.projectId.isNotBlank()) LButton("Show Project", Modifier.padding(top = 6.dp), Btn.PLAIN) {
+                    vm.openProject(it.projectId, false)
+                }
+            }
+        } else {
             // What was done (sent, opened, finished, stalled, away…): one quiet line; long ones cut to one line with More.
             val who = when (it.event) {
                 "finished" -> "Done"; "stalled" -> "Stalled"; "sent" -> "Sent to Claude"; "not_sent" -> "Not sent"
-                "away" -> "Away mode"; "opened" -> "Opened"; "waiting" -> "Waiting"
+                "away" -> "Away mode"; "opened" -> "Opened"; "waiting" -> "Waiting"; "missed" -> "Missed"
+                "task", "connection", "schedule", "folder" -> ""              // (1.3) the line says it
                 else -> it.event.replaceFirstChar { c -> c.uppercase() }.replace('_', ' ')
             }
-            QuietLine("$who · ${it.text}", it.t)
+            QuietLine(if (who.isBlank()) it.text else "$who · ${it.text}", it.t)
         }
     }
 }
@@ -944,6 +971,8 @@ private fun ProjectRow(p: Project, vm: LukeViewModel, focused: Boolean) {
             if (s == Status.DONE && p.finished != null) Note("Ran ${p.finished.ranS / 60} min")
             if (p.canSend && p.opens.isEmpty()) LButton("Open Session", style = Btn.PLAIN, icon = Lucide.terminal,
                 description = "Read and type into ${p.name}'s session") { vm.openSessionFor(p.id, p.name) }
+            // 1.3: hand the project to the PC: it opens there when you are at your desk
+            LButton("Continue on PC", style = Btn.PLAIN, icon = Lucide.monitorUp, description = "Continue ${p.name} on the PC") { vm.handoff(projectId = p.id) }
         }
     }
 }
@@ -1141,6 +1170,10 @@ fun SettingsScreen(vm: LukeViewModel) {
                 Triple("permission", "A permission waits", ""),
                 Triple("finished", "A long run has finished", ""),
                 Triple("luke", "Luke says something", ""),
+                Triple("reminder", "Reminders", ""),                                   // 1.3
+                Triple("brief", "Morning and evening brief", ""),
+                Triple("handoff", "Hand-off", "Something to continue on this phone"),
+                Triple("result", "Results", "A workbench job or a scheduled run is done"),
             ).forEachIndexed { i, (k, t, f) ->
                 if (i > 0) Hairline()
                 SwitchRow(t, vm.notifyOn[k] == true, f) { vm.setNotify(k, it) }
@@ -1164,6 +1197,10 @@ fun SettingsScreen(vm: LukeViewModel) {
                 }
             }
         }
+
+        ConnectionSettings(vm)                                      // 1.3
+        ScheduledSettings(vm)
+        RecordLink(vm)
 
         AwaySettings(vm)
         PhoneSettings(vm)

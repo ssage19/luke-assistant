@@ -193,8 +193,21 @@ check(st["previous"]["version"] == "1.0.0" and not (U.udir() / "staged").exists(
 pub = U.public()
 check(pub["version"] == "1.1.0" and not pub["available"] and pub["previous"]["version"] == "1.0.0", "public state after the update", pub)
 
-# rollback by the user
+# 2026-12-21 (validation): the record. An apply by this updater writes its line once; one by an older updater
+# (no record before 1.3) is written on the new version's first start, from just_updated.
+def _tl():
+    f = U.ROOT / "interface" / "logs" / "timeline.jsonl"
+    return [json.loads(x)["line"] for x in f.read_text(encoding="utf-8").splitlines()] if f.exists() else []
+check(_tl().count("Updated Luke from 1.0.0 to 1.1.0") == 1 and not U.ledger_catch_up(),
+      "the record holds the update once; the first start adds nothing more", _tl())
+U.update_state(just_updated={k: v for k, v in st["just_updated"].items() if k != "ledger"})
+check(U.ledger_catch_up() and _tl().count("Updated Luke from 1.0.0 to 1.1.0") == 2 and not U.ledger_catch_up(),
+      "an update applied by an older updater is written to the record at the first start, once", _tl())
+
+# rollback by the user (2026-12-21: the helper's 'applying' must not outlive it)
+U.update_state(applying={"action": "rollback", "t": time.time()})
 r = U.rollback_last()
+check(U.load().get("applying") is None, "Roll Back clears 'applying', so the background checks carry on", U.load().get("applying"))
 check(r["ok"] and (root / "VERSION").read_text().strip() == "1.0.0" and (root / "old_only.txt").exists()
       and not (root / "interface/new_module.py").exists(), "Roll Back puts 1.0.0 back exactly", r)
 check(user_hash(root) == before_user, "  ... user data still unchanged")
@@ -350,8 +363,19 @@ if shutil.which("git") and (ROOT_REPO / ".git").exists():
     sys.path.insert(0, str(ROOT_REPO / "scripts"))
     import release  # noqa: E402
     ver = (ROOT_REPO / "VERSION").read_text().strip()
-    paths = release.build_package(ver, "Notes from the changelog.", ref="HEAD", dist=TMP / "dist", root=ROOT_REPO,
-                                  seed=TEST_SEED)
+    # 2026-12-21 (validation): a git set to core.autocrlf=true (this PC's system config) must not make a CRLF package.
+    _env = {k: os.environ.get(k) for k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")}
+    os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="true")
+    try:
+        paths = release.build_package(ver, "Notes from the changelog.", ref="HEAD", dist=TMP / "dist", root=ROOT_REPO,
+                                      seed=TEST_SEED)
+    finally:
+        for k, v in _env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    _lic = __import__("zipfile").ZipFile(paths[0]).read(f"luke-{ver}/LICENSE")
+    _blob = subprocess.run(["git", "cat-file", "blob", "HEAD:LICENSE"], cwd=ROOT_REPO, capture_output=True).stdout
+    check(_lic == _blob and bytes([13, 10]) not in _lic, "the package holds the repository's own bytes even under core.autocrlf=true",
+          (len(_lic), len(_blob)))
     zb = paths[0].read_bytes()
     man = json.loads(paths[2].read_text())
     names = __import__("zipfile").ZipFile(paths[0]).namelist()

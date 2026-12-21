@@ -23,6 +23,7 @@ sys.path.insert(0, str(IFACE))
 SCRATCH = HERE / "scratch" / f"run-{os.getpid()}"
 SCRATCH.mkdir(parents=True, exist_ok=True)
 os.environ["LUKE_CONNECT_STORE"] = str(SCRATCH / "connections.json")
+os.environ["LUKE_CONNECT_LOG"] = str(SCRATCH / "connect.log")       # never the real logs folder (2026-12-21)
 
 import luke_connect as C  # noqa: E402
 import luke_connect_cal as CAL  # noqa: E402
@@ -246,12 +247,12 @@ ims = TS(("127.0.0.1", 0), Imap)
 threading.Thread(target=ims.serve_forever, daemon=True).start()
 MCFG = {"host": "127.0.0.1", "port": str(ims.server_address[1]), "user": "me@example.com", "tls": "none", "folder": "INBOX"}
 items = MAIL.search(MCFG, "app-pass", since_days=30, limit=10)
-check([i["id"] for i in items] == ["102", "101"], f"newest first ({[i['id'] for i in items]})")
+check([i["id"] for i in items] == ["0.102", "0.101"], f"newest first, ids '<folder>.<uid>' (changed on purpose 1.3) ({[i['id'] for i in items]})")
 shop = items[0]
 check("Order 4421 shipped" in shop["snippet"] and "evil" not in shop["snippet"], f"HTML turned to text, scripts dropped ({shop['snippet']})")
 check(shop["unread"] and not items[1]["unread"], "unread flag read from FLAGS")
 dan = MAIL.search(MCFG, "app-pass", sender="Dan", since_days=30)
-check([i["id"] for i in dan] == ["101"] and dan[0]["from"].startswith("Dan Reyes"), "FROM search")
+check([i["id"] for i in dan] == ["0.101"] and dan[0]["from"].startswith("Dan Reyes"), "FROM search")
 full = MAIL.read(MCFG, "app-pass", "101")
 check("The layout looks good" in full["text"] and full["subject"] == "KiCad review", "read one in full")
 up = [c.upper() for c in Imap.cmds]

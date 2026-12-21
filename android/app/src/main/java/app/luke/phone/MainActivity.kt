@@ -111,6 +111,11 @@ class MainActivity : ComponentActivity() {
             vm.startTapTalk()
             return
         }
+        if (intent.getBooleanExtra(Notifier.EXTRA_TODAY, false)) {         // 1.3: a brief or a result
+            intent.removeExtra(Notifier.EXTRA_TODAY)
+            vm.openToday()
+            return
+        }
         intent.getStringExtra(Notifier.EXTRA_SESSION)?.takeIf { it.isNotBlank() }?.let { sid ->
             intent.removeExtra(Notifier.EXTRA_SESSION)
             vm.openSession(sid)

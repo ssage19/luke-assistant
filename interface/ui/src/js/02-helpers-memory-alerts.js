@@ -37,7 +37,7 @@ function notify(text, level='info', key){
 }
 function resolveAlert(key){ if(alerts.delete(key)){ unseen.delete(key); updateBell(); renderAlerts(); } }
 function showToast(text,level,act){ const el=$('toast'); el.className='toast show '+level; el.textContent=text;
-  if(act&&act.text&&typeof act.go==='function'){ const a=document.createElement('span'); a.className='tact'; a.textContent=act.text;      // one way back, for a few seconds
+  if(act&&act.text&&typeof act.go==='function'){ const a=document.createElement('button'); a.type='button'; a.className='tact'; a.textContent=act.text;   // a button: Tab and Enter reach it (2026-12-21)      // one way back, for a few seconds
     a.onclick=()=>{ clearTimeout(toastTimer); el.className='toast'; try{ act.go(); }catch(e){ console.warn('LUKE toast:',e); } }; el.appendChild(a); }
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>{el.className='toast';},act?10000:4500); }
 // The inbox lives in the Alerts popover (2026-12-19): its count is part of the badge for as long as anything waits.

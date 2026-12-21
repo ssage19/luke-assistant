@@ -2,7 +2,11 @@
 const BRIEF_RE=/^(?:please\s+)?(?:(?:brief|breathe|breeze) me|(?:give me|what(?:'s| is)) (?:a|an|the|my) (?:daily |morning )?(?:briefing|brief|rundown|update)|what did i miss|(?:daily|morning) briefing|catch me up)[\s.!?]*$/i;
 const BRIEF_LAB={waiting:'Waiting on you',running:'Running',finished:'Finished',stopped:'Stopped'};
 // auto = the first visit of the day. Returns false when there was nothing to report (the caller then just greets).
+// 1.3: with a server that has Today (/brain/today), the brief is the day's facts, worded by the model only when the
+// server's check passes (briefToday in 47-today.js); an older server keeps the transcript-only path below.
 async function briefing(auto){
+  { let td=null; try{ td=await termApi('/brain/today?brief=1&fresh=1'); }catch(e){}
+    if(td && td.v && td.brief && Array.isArray(td.brief.facts) && typeof briefToday==='function') return briefToday(td, auto); }
   const away=prevSeen?(Date.now()-prevSeen)/3600000:16, hours=Math.max(auto?8:12, Math.min(48, away+0.5));
   let d=null; try{ d=await (await fetch('/briefing?hours='+hours.toFixed(1))).json(); }catch(e){}
   try{ localStorage.setItem('luke.lastBrief', String(Date.now())); }catch(e){}
@@ -28,7 +32,7 @@ async function briefing(auto){
   const ask=`[Give the user a spoken briefing in ${auto?'two sentences at most':'three sentences at most'}${auto?`, opening with a natural greeting along the lines of "${timeOfDay()}"`:''}. Go through the groups below in order. A project belongs ONLY to the group it is listed under: never say a project is waiting on the user unless it is under WAITING ON THE USER, and if that group says "none", say in a few words that nothing is waiting on them. For each project say what it is for and where it stands, in a clause or a sentence; for one that is waiting, say what it needs from them. Close with a few words on the machine only if the reading below is not steady. Plain everyday words, one person to another. No lists, no IDs, no sizes.]\n\nThe user's Claude Code projects over the last ${Math.round(d.hours)} hours:\n\n${group('waiting','WAITING ON THE USER')}\n\n${group('finished','FINISHED')}\n\n${group('running','STILL RUNNING')}\n\n${group('stopped','STOPPED PARTWAY')}\n\nMachine: ${machine}.`;
   const my=++runId; busy=true; greeting=true; app.classList.add('thinking'); setState('THINKING','on'); updateStop();
   const bodyEl=addMsg('assistant',''), msgEl=bodyEl.parentElement; bodyEl.classList.add('cursor');
-  const r=await streamReply(bodyEl,[{role:'system',content:persona()},{role:'user',content:ask}],300,false);
+  const r=await streamReply(bodyEl,[{role:'system',content:persona()},{role:'user',content:ask}],300,false,{purpose:'brief'});
   if(my!==runId){ bodyEl.classList.remove('cursor'); if(!r.acc) msgEl.remove(); return true; }
   currentAbort=null; greeting=false; const acc=r.acc; if(acc) r.finish();
   bodyEl.classList.remove('cursor'); bodyEl.innerHTML=mdLite(acc||'The summary above is what I have.'); msgEl.dataset.raw=acc;

@@ -120,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._out(200, {"name": "LUKE", "api": P.API, "paired": bool(self._dev)})
         if path not in ("/phone/board", "/phone/feed", "/phone/turn", "/phone/speak", "/phone/prefs", "/phone/sessions", "/phone/session",
                         "/phone/inbox", "/phone/changes", "/phone/diff", "/phone/digest", "/phone/projects", "/phone/status",
-                        "/phone/webpush/key", "/phone/folders"):
+                        "/phone/webpush/key", "/phone/folders", "/phone/connections", "/phone/tasks",
+                        "/phone/today", "/phone/ledger", "/phone/workbench", "/phone/schedule"):
             return self._nobody(404)
         if not self._dev:
             return self._out(401, {"error": "unpaired", "message": "This phone is not paired."})
@@ -187,6 +188,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._out(404, {"error": "not_found", "message": str(e)})
         if path == "/phone/status":
             return self._out(200, luke_remote.status(did))
+        if path == "/phone/tasks":                               # 1.3: the list and the last reminders
+            import luke_tasks
+            return self._out(200, luke_tasks.phone_get())
+        if path == "/phone/ledger":                              # 1.3: the record, read only (no Undo from the phone)
+            import luke_record
+            return self._out(200, luke_record.view(q, phone=True))
+        if path == "/phone/schedule":                            # 1.3 item 15: timed instructions and scheduled runs
+            import luke_triggers
+            return self._out(200, luke_triggers.phone_get())
+        if path == "/phone/workbench":                           # 1.3: workbench jobs, names only (copy back is PC only)
+            import luke_workbench
+            return self._out(200, luke_workbench.phone_get())
+        if path == "/phone/today":                               # 1.3: the Today document and the plain brief
+            import luke_today
+            return self._out(200, luke_today.phone_get(fresh=(q.get("fresh") or [""])[0] == "1"))
+        if path == "/phone/connections":                         # 1.3: names and switches only, never settings
+            return self._out(200, luke_remote.connections())
         if path == "/phone/feed":
             try:
                 since = max(0, int((q.get("since") or ["0"])[0] or 0))
@@ -204,13 +222,24 @@ class Handler(BaseHTTPRequestHandler):
         return self._out(200, part)
 
     def do_POST(self):
+        try:                                       # the record (1.3): what a phone request does is the phone's doing
+            import luke_timeline
+            ctx = luke_timeline.acting("phone", "")
+        except Exception:  # noqa: BLE001
+            import contextlib
+            ctx = contextlib.nullcontext()
+        with ctx:
+            return self._do_post()
+
+    def _do_post(self):
         if not self._gate():
             return
         path = urlparse(self.path).path
         known = ("/phone/pair", "/phone/unpair", "/phone/chat", "/phone/voice", "/phone/send/prepare", "/phone/send",
                  "/phone/fcm_token", "/phone/prefs", "/phone/session/send", "/phone/session/answer", "/phone/reply",
                  "/phone/session/interrupt", "/phone/session/end", "/phone/access", "/phone/new", "/phone/away", "/phone/session/upload",
-                 "/phone/memory/forget", "/phone/webpush/subscribe", "/phone/webpush/unsubscribe", "/phone/folder/new")
+                 "/phone/memory/forget", "/phone/webpush/subscribe", "/phone/webpush/unsubscribe", "/phone/folder/new",
+                 "/phone/connections/toggle", "/phone/task", "/phone/handoff", "/phone/schedule/drop")
         if path not in known:
             return self._nobody(404)
         if path == "/phone/pair":
@@ -262,7 +291,8 @@ class Handler(BaseHTTPRequestHandler):
         d = self._json_body()
         if d is None:
             return self._out(413, {"error": "too_large", "message": "Too long."})
-        if path in ("/phone/reply", "/phone/session/interrupt", "/phone/session/end", "/phone/access", "/phone/new", "/phone/away"):
+        if path in ("/phone/reply", "/phone/session/interrupt", "/phone/session/end", "/phone/access", "/phone/new", "/phone/away",
+                    "/phone/connections/toggle"):
             import luke_remote
             if not P.rate_ok(did, "act", P.LIMITS["act"]):            # quick actions: their own allowance (2026-12-16)
                 return self._slow()
@@ -276,11 +306,35 @@ class Handler(BaseHTTPRequestHandler):
                 code, body = luke_remote.allow(dev, d)
             elif path == "/phone/new":
                 code, body = luke_remote.new_task(dev, d)
+            elif path == "/phone/connections/toggle":
+                code, body = luke_remote.connection_toggle(dev, d)
             else:
                 st = luke_remote.set_away(d.get("on") if isinstance(d.get("on"), bool) else None,
                                           d.get("stay_awake") if isinstance(d.get("stay_awake"), bool) else None)
                 code, body = 200, dict(st, ok=True)
             return self._out(code, body)
+        if path == "/phone/handoff":                            # 1.3: "Continue on the PC" {to:"pc", session_id?, project_id?, draft?}
+            if not P.rate_ok(did, "act", P.LIMITS["act"]):
+                return self._slow()
+            code, body = P.handoff_from_phone(dev, d)
+            return self._out(code, body)
+        if path == "/phone/task":                               # 1.3: {op, id?, text?, when?, minutes?, seq?} (a tap is his own)
+            import luke_tasks
+            if not P.rate_ok(did, "act", P.LIMITS["act"]):
+                return self._slow()
+            if str(d.get("op") or "") not in ("add", "done", "snooze", "drop", "undo", "ack"):
+                return self._out(400, {"error": "bad_request", "message": "Unknown op."})
+            r = luke_tasks.page_post(d, "phone")
+            P.log(f"{did} task {d.get('op')}: {'ok' if r.get('ok') else 'refused'}")
+            return self._out(200 if r.get("ok") else 409, r)
+        if path == "/phone/schedule/drop":                      # 1.3 item 15: {id}: one timed instruction taken out (his tap)
+            import luke_triggers
+            if not P.rate_ok(did, "act", P.LIMITS["act"]):
+                return self._slow()
+            wid = str(d.get("id") or "")[:12]
+            ok, text = luke_triggers.act("unwhen", [wid], "phone") if re.fullmatch(r"[0-9a-f]{10}", wid) else (False, "")
+            P.log(f"{did} schedule drop: {'ok' if ok else 'refused'}")
+            return self._out(200 if ok else 404, {"ok": ok, "text": text or "There is no such instruction."})
         if path == "/phone/folder/new":                         # 1.2.0: a new project folder under a chosen place
             import luke_newproj
             if not P.rate_ok(did, "act", P.LIMITS["act"]) or not P.rate_ok(did, "mkdir", 10, 3600.0):
@@ -396,6 +450,8 @@ def page_get(h, path, q):
     if path == "/phonelink/roots":                       # Settings > Phones > Where new projects go (1.2.0)
         import luke_newproj
         return luke_term._json(h, {"roots": luke_newproj.roots()})
+    if path == "/phonelink/handoff":                     # 1.3: a hand-off from the phone waiting for this window
+        return luke_term._json(h, {"handoff": P.handoff_pending()})
     if path == "/phonelink/gist":
         return luke_term._json(h, reply_gist((q.get("folder") or [""])[0][:600], (q.get("sid") or [""])[0][:40]))
     return luke_term._json(h, {"error": "not found"}, 404)
@@ -416,7 +472,7 @@ def reply_gist(folder, sid=""):
     if not d.get("reply"):
         return {}
     name = (row or {}).get("name") or Path(folder).name
-    return {"name": name, "text": P._plain(P._phone_summary(name, d["reply"]))}
+    return {"name": name, "text": P._plain(P._phone_summary(name, d["reply"], "gist"))}
 
 
 def page_post(h, path):
@@ -439,6 +495,12 @@ def page_post(h, path):
         add, rem = str(d.get("add") or "")[:600].strip(), str(d.get("remove") or "")[:600].strip()
         ok, msg, roots = luke_newproj.set_roots(add or None, rem or None)
         return luke_term._json(h, {"ok": ok, "message": msg, "roots": roots})
+    if path == "/phonelink/handoff/take":                # 1.3: the page has opened it (once)
+        seq = d.get("seq")
+        return luke_term._json(h, {"ok": type(seq) is int and P.handoff_take(seq)})
+    if path == "/phonelink/handoff":                     # 1.3: "Take this with me" {to:"phone", session_id?, project_id?}
+        code, body = P.handoff_to_phone(d)
+        return luke_term._json(h, body, code)
     if path == "/phonelink/code":
         made = P.make_code()
         return luke_term._json(h, dict(made, ok=True, links=P.pair_links(made["code"], P.serve_address())))

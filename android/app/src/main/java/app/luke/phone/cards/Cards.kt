@@ -5,6 +5,8 @@ import app.luke.phone.api.Project
 import app.luke.phone.api.PromptCard
 import app.luke.phone.api.PromptOption
 import app.luke.phone.api.SessionRow
+import app.luke.phone.api.TaskItem
+import app.luke.phone.api.WorkbenchJob
 import java.net.URI
 import java.net.URLDecoder
 
@@ -76,14 +78,44 @@ object Cards {
 
     const val USAGE_MS = 3 * 3600_000L
     const val DONE_MS = 90_000L
+    const val RESULT_MS = 12 * 3600_000L
+
+    /** 1.3: a reminder that has come due, one card each (from the list itself: it goes when it is done or snoozed). */
+    fun reminders(tasks: List<TaskItem>): List<LiveCard> = tasks.filter { it.state == "open" && it.firedT != null }.map { t ->
+        LiveCard(key = "r:${t.id}", kind = Kind.REMINDER, word = "Reminder", name = t.text, title = t.text, taskId = t.id, resolves = true,
+            text = t.every?.label?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: t.dueLabel)
+    }
+
+    /** 1.3: a workbench job's result (feed event "result" with a job id), until dismissed, copied back or started again. */
+    fun results(feed: List<FeedItem>, jobs: List<WorkbenchJob>, sessions: List<SessionRow>, nowMs: Long, dismissed: Set<String>): List<LiveCard> {
+        val byId = jobs.associateBy { it.id }
+        val out = LinkedHashMap<String, LiveCard>()
+        for (i in feed) {
+            if (i.kind != "event" || i.event != "result" || i.jobId.isBlank() || nowMs - (i.t * 1000).toLong() > RESULT_MS) continue
+            val k = "w:${i.jobId}"
+            val j = byId[i.jobId]
+            if (k in dismissed || (j != null && j.state != "done" && j.state != "failed")) continue
+            val name = i.name.ifBlank { j?.name ?: "A job" }
+            val sid = j?.sessionId?.takeIf { s -> s.isNotBlank() && sessions.any { it.id == s } }.orEmpty()
+            val made = j?.result?.let { it.new.isNotEmpty() || it.changed.isNotEmpty() } == true
+            out[k] = LiveCard(key = k, dismissKey = k, kind = Kind.RESULT, word = "Result", name = name, dismiss = true,
+                title = name + if (j?.state == "failed") " didn't finish" else " is done",
+                text = j?.summary?.ifBlank { null } ?: j?.line?.ifBlank { null } ?: i.text,
+                note = if (made) "Copy back at the PC." else "", sessionId = sid, open = sid.isNotBlank())
+        }
+        return out.values.toList()
+    }
 
     private fun runTitle(name: String, n: Int) =
         if (n > 1) "$name wants to run ${numWord(n)} commands" else if (n == 1) "$name wants to run a command" else "$name wants your permission"
 
     /** One card per project, most urgent first: prompts on Luke's own sessions, the board's waits and questions,
      *  the account's usage (3 hours), a long run that has just finished (90 seconds). */
-    fun model(sessions: List<SessionRow>, board: List<Project>, feed: List<FeedItem>, nowMs: Long, dismissed: Set<String>): List<LiveCard> {
+    fun model(sessions: List<SessionRow>, board: List<Project>, feed: List<FeedItem>, nowMs: Long, dismissed: Set<String>,
+              tasks: List<TaskItem> = emptyList(), jobs: List<WorkbenchJob> = emptyList()): List<LiveCard> {
         val out = LinkedHashMap<String, LiveCard>()
+        for (c in reminders(tasks)) out[c.key] = c
+        for (c in results(feed, jobs, sessions, nowMs, dismissed)) out[c.key] = c
         for (s in sessions) {
             val p = s.prompt ?: continue
             if (s.state != "prompt") continue
@@ -179,7 +211,8 @@ object Cards {
     fun questionOf(text: String): String = Regex("""“([^”]+)”""").findAll(text).lastOrNull()?.groupValues?.get(1) ?: text
 }
 
-enum class Kind { PERM, ASK, PROMPT, QUESTION, WINDOW, USAGE, DONE }
+/** In the PC page's order (38-cards.js CARD_ORDER, 1.3): the cards sort by it. */
+enum class Kind { PERM, ASK, REMINDER, PROMPT, QUESTION, WINDOW, RESULT, USAGE, DONE }
 
 data class LiveCard(
     val key: String,
@@ -205,6 +238,7 @@ data class LiveCard(
     val open: Boolean = false,
     val dismiss: Boolean = false,
     val dismissKey: String = "",
+    val taskId: String = "",            // 1.3: a reminder's task
 )
 
 /**

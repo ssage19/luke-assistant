@@ -209,6 +209,136 @@ def read_text(path, limit=HARD_LIMIT):
             "text": text[:limit], "truncated": len(text) > limit or total is None, "chars": total}
 
 
+def _is_link(p):
+    """A symlink or (Windows) a junction or any other reparse point."""
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return True
+    if os.path.islink(p):
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & 0x400)      # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _plain_file(p):
+    """A regular file reached without a link anywhere on the way (its real path is the one written), inside an allowed
+    folder, and not a secret. -> the Path, or None."""
+    try:
+        ab = Path(os.path.abspath(p))
+        real = ab.resolve(strict=True)
+    except OSError:
+        return None
+    if os.path.normcase(str(real)) != os.path.normcase(str(ab)) or _is_link(ab):
+        return None                                              # a link or junction somewhere on the way
+    if root_of(real) is None or in_secret_dir(real) or is_secret(real) or not real.is_file():
+        return None
+    try:
+        if os.stat(real).st_nlink > 1:
+            return None          # a hard link: its other name may be outside every allowed folder (2026-12-21)
+    except OSError:
+        return None
+    return real
+
+
+def find_files(refs, limit=20, skip=()):
+    """The files the user named, for a workbench job (1.3 item 14). -> (found [Path], missing [ref], ambiguous {ref: [Path]}).
+
+    A ref is an absolute path (used only inside an allowed folder, never a secret, a link or a junction), a file name
+    ("statement-oct.csv"), a stem ("statement-oct"), a relative path ending ("Downloads/budget.csv"), or a glob of names
+    together with a folder word that names exactly one folder ("Downloads/*.csv", "*.csv in Downloads"). A name that
+    matches more than one file is ambiguous: never guessed. `skip`: folders never searched (the workbench itself)."""
+    import fnmatch
+    found, missing, amb = [], [], {}
+    skip = [Path(s) for s in skip if s]
+    roots = [Path(r) for r in allowed()]
+
+    def skipped(p):
+        return any(_within(p, s) for s in skip)
+
+    def add(p):
+        if p not in found:
+            found.append(p)
+
+    for ref in refs or []:
+        ref = str(ref or "").strip().strip("\"'“”‘’").strip()
+        if not ref:
+            continue
+        if Path(ref).is_absolute():
+            p = _plain_file(ref)
+            if p is None or skipped(p):
+                missing.append(ref)
+            else:
+                add(p)
+            continue
+        folder_word, pat = "", ref
+        m = re.match(r"^(.*?)\s+(?:in|from|inside)\s+(?:my\s+|the\s+)?(.+)$", ref, re.I)
+        if "*" in ref and m and "*" in m.group(1):
+            pat, folder_word = m.group(1).strip(), m.group(2).strip()
+        parts = [x for x in re.split(r"[\\/]+", pat) if x]
+        if len(parts) > 1 and not folder_word and "*" in parts[-1]:
+            folder_word, parts = "/".join(parts[:-1]), parts[-1:]
+        if "*" in pat:
+            if not folder_word:
+                amb[ref] = []                                    # a glob with no folder: which folder?
+                continue
+            fw = folder_word.lower().replace("\\", "/").strip("/")
+            dirs = []
+            for r in roots:
+                if r.name.lower() == fw.split("/")[-1] and r.as_posix().lower().endswith(fw):
+                    dirs.append(r)
+                for rel, is_dir, *_ in _index(r):
+                    if is_dir and ("/" + Path(rel).as_posix().lower()).endswith("/" + fw):
+                        dirs.append(r / rel)
+            dirs = [d for d in dirs if not skipped(d) and not in_secret_dir(d)]
+            dirs = list(dict.fromkeys(dirs))
+            if len(dirs) > 1:
+                amb[ref] = dirs[:8]
+                continue
+            if not dirs:
+                missing.append(ref)
+                continue
+            got = 0
+            try:
+                names = sorted(os.listdir(dirs[0]))
+            except OSError:
+                names = []
+            for n in names:
+                if fnmatch.fnmatch(n.lower(), parts[-1].lower()):
+                    p = _plain_file(dirs[0] / n)
+                    if p is not None and got < limit:
+                        add(p)
+                        got += 1
+            if not got:
+                missing.append(ref)
+            continue
+        want = [x.lower() for x in parts]
+        hits = []
+        for r in roots:
+            for rel, is_dir, *_ in _index(r):
+                if is_dir:
+                    continue
+                rp = [x.lower() for x in Path(rel).parts]
+                name = rp[-1]
+                last = want[-1]
+                if not (name == last or (("." not in last or Path(last).suffix == "") and Path(name).stem == last)):
+                    continue
+                if len(want) > 1 and rp[-len(want):-1] != want[:-1] and not (Path(r).name.lower() == want[0] and rp[:-1] == want[1:-1]):
+                    continue
+                full = r / rel
+                if skipped(full):
+                    continue
+                p = _plain_file(full)
+                if p is not None and p not in hits:
+                    hits.append(p)
+        if len(hits) == 1:
+            add(hits[0])
+        elif hits:
+            amb[ref] = hits[:8]
+        else:
+            missing.append(ref)
+    return found, missing, amb
+
+
 def _listing(folder, n=60):
     items = []
     try:

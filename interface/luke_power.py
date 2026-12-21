@@ -64,6 +64,22 @@ def _wanted():
             return True, f"{run[0]} is running"
     except Exception:  # noqa: BLE001
         pass
+    try:                                       # 1.3 item 15: a scheduled run is working (or waiting for a yes)
+        import luke_triggers
+        act = luke_triggers.active_runs()
+        if act:
+            return True, f"{act[0].get('name') or 'A project'}'s scheduled run is working"
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                       # 1.3: a reminder or a timed instruction within ten minutes
+        import time
+        import luke_tasks
+        import luke_triggers
+        due = [t for t in (luke_tasks.next_due(), luke_triggers.next_at()) if t]
+        if due and min(due) - time.time() <= 600:
+            return True, "a reminder is due at " + time.strftime("%H:%M", time.localtime(min(due)))
+    except Exception:  # noqa: BLE001
+        pass
     return False, ""
 
 
@@ -146,7 +162,81 @@ def _loop():
                 _STATE["why"] = why
         except Exception as e:  # noqa: BLE001
             _log(f"power: {type(e).__name__}")
+        try:
+            wake_tick()
+        except Exception as e:  # noqa: BLE001
+            _log(f"power: wake timer: {type(e).__name__}")
         time.sleep(20)
+
+
+# ------------------------------------------------------------------------------------------------ waking for scheduled work
+# 1.3 item 15. With the pref wake_for_schedule on (Windows only), a waitable timer with "resume" set wakes the PC two
+# minutes before the next timed instruction (luke_triggers.next_at()). The handle is held by this process (the power
+# thread re-arms it whenever that time changes); Windows wakes only when wake timers are allowed in its power options.
+WAKE_EARLY_S = 120
+TIMER_ALL_ACCESS = 0x1F0003
+_WAKE = {"t": None, "h": None, "said": False}
+_IS_WINDOWS = os.name == "nt"
+
+
+def _kernel32():
+    return ctypes.windll.kernel32
+
+
+def schedule_wake(t):
+    """Arm (or with t=None, cancel) the wake timer for `t` - WAKE_EARLY_S. -> True when a timer is armed."""
+    if not _IS_WINDOWS:
+        if t and not _WAKE["said"]:
+            _WAKE["said"] = True
+            _log("power: waking the PC for scheduled work is Windows only; nothing was armed")
+        return False
+    k = _kernel32()
+    if t is None:
+        if _WAKE["h"]:
+            try:
+                k.CancelWaitableTimer(_WAKE["h"])
+                k.CloseHandle(_WAKE["h"])
+            except Exception:  # noqa: BLE001
+                pass
+        _WAKE.update(t=None, h=None)
+        return False
+    if not _WAKE["h"]:
+        h = k.CreateWaitableTimerExW(None, None, 0, TIMER_ALL_ACCESS)
+        if not h:
+            _log("power: could not make a wake timer")
+            return False
+        _WAKE["h"] = h
+    due_s = max(float(t) - WAKE_EARLY_S, time.time() + 5)
+    due = ctypes.c_longlong(int((due_s + 11644473600) * 10_000_000))        # absolute: 100 ns since 1601 (UTC)
+    ok = bool(k.SetWaitableTimer(_WAKE["h"], ctypes.byref(due), 0, None, None, 1))     # fResume = 1: wakes the PC
+    _WAKE["t"] = float(t) if ok else None
+    _log(f"power: wake timer {'set for ' + time.strftime('%H:%M', time.localtime(due_s)) if ok else 'refused by Windows'}")
+    return ok
+
+
+def wake_tick():
+    """Keep the wake timer on the next timed instruction while the pref is on; cancel it otherwise."""
+    try:
+        import luke_prefs
+        on = bool(luke_prefs.get("wake_for_schedule"))
+    except Exception:  # noqa: BLE001
+        on = False
+    nxt = None
+    if on:
+        try:
+            import luke_triggers
+            nxt = luke_triggers.next_at()
+        except Exception:  # noqa: BLE001
+            nxt = None
+    if nxt != _WAKE["t"] and nxt != _WAKE.get("tried"):
+        _WAKE["tried"] = nxt
+        if nxt is None and _WAKE["t"] is None:
+            return
+        schedule_wake(nxt)
+
+
+def wake_state():
+    return {"armed": _WAKE["t"] is not None, "t": _WAKE["t"]}
 
 
 def start():

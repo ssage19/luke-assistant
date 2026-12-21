@@ -87,12 +87,15 @@ private fun LiveCardView(vm: LukeViewModel, c: LiveCard) {
     val reveal = remember(c.key) { Seen.fresh("card", c.key) }
     var replying by rememberSaveable(c.key) { mutableStateOf(false) }
     var reply by rememberSaveable(c.key) { mutableStateOf("") }
-    val edge = when { done != null -> C.purple; c.kind == Kind.USAGE -> C.red; c.kind == Kind.DONE -> C.accent; else -> C.orange }
+    val edge = when { done != null -> C.purple; c.kind == Kind.USAGE -> C.red; c.kind == Kind.DONE || c.kind == Kind.REMINDER -> C.accent
+        c.kind == Kind.RESULT -> C.green; else -> C.orange }
+    val doneWord = when (done) { null -> ""; "done" -> "Done"; "snoozed" -> "Snoozed"; else -> "Answered" }
+    var later by rememberSaveable(c.key) { mutableStateOf(false) }
     LCard(Modifier.maskReveal(reveal).pulse(done).then(if (Motion.reduced) Modifier else Modifier.animateContentSize(tween(300, easing = SheetEasing)))
-        .semantics { contentDescription = c.title + if (done != null) ", answered" else "" }, wash = edge) {
+        .semantics { contentDescription = (if (c.kind == Kind.REMINDER) "Reminder: " else "") + c.title + if (done != null) ", ${doneWord.lowercase()}" else "" }, wash = edge) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // (2026-12-19) the title alone: the status word beside it ("Needs you", "Permission") said the same again
-            Text(c.title + if (done != null) " · Answered" else "", style = T.headline, color = C.label, modifier = Modifier.weight(1f))
+            Text(c.title + if (done != null) " · $doneWord" else "", style = T.headline, color = C.label, modifier = Modifier.weight(1f))
             if (c.dismiss) LIconButton(Lucide.x, "Dismiss", tint = C.label2, size = 48.dp) { vm.dismissCard(c) }
         }
         if (c.cmds.isNotEmpty()) {
@@ -135,11 +138,24 @@ private fun LiveCardView(vm: LukeViewModel, c: LiveCard) {
                     }
                     LButton("Reply…", style = if (c.yesNo) Btn.TINTED else Btn.FILLED, enabled = !off) { replying = true }
                 }
+                Kind.REMINDER -> {
+                    // 1.3: Done / Snooze 10 min / Later… (in an hour, this evening, tomorrow morning); the PC works out the time
+                    LButton("Done", style = Btn.FILLED, enabled = !off, description = "Mark “${c.title}” done") { vm.pressTask(c, "done") }
+                    LButton("Snooze 10 min", style = Btn.TINTED, enabled = !off, description = "Remind me again in ten minutes") { vm.pressTask(c, "snooze", minutes = 10) }
+                    LButton("Later…", style = Btn.TINTED, enabled = !off, description = "Choose a later time") { later = !later }
+                }
                 else -> {}
             }
-            if (c.open && c.sessionId.isNotBlank()) LButton("Open", style = Btn.PLAIN, description = "Open ${c.name}'s session") { vm.openSession(c.sessionId) }
+            if (c.open && c.sessionId.isNotBlank()) LButton(if (c.kind == Kind.RESULT) "Open Session" else "Open", style = Btn.PLAIN,
+                description = "Open ${c.name}'s session") { vm.openSession(c.sessionId) }
             if ((c.kind == Kind.WINDOW || (c.kind == Kind.PERM && c.sessionId.isBlank())) && c.projectId.isNotBlank())
                 LButton("Show", style = Btn.PLAIN, description = "Show ${c.name} in Projects") { vm.openProject(c.projectId, false) }
+        }
+        if (later && !off && c.kind == Kind.REMINDER) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.semantics { contentDescription = "Remind me later" }) {
+            listOf("In 1 hour" to "in 1 hour", "This evening" to "this evening", "Tomorrow morning" to "tomorrow morning").forEach { (label, w) ->
+                LButton(label, style = Btn.TINTED) { later = false; vm.pressTask(c, "snooze", whenText = w) }
+            }
         }
         if (replying && !off) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             fun go() {

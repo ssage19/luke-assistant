@@ -324,6 +324,29 @@ try:
     routed.clear()
     line, _o = PC._act("d1", P_ROW, "!rm -rf .", False, "tell kestrel forge !rm -rf .", False, confirmed=True)
     check(not routed and "shell command" in line, "a ! message is never passed on, even confirmed", line)
+    # 2026-12-21 (validation, check 4): an open with nothing to pass on is gated too
+    PC._ASKED.clear(); routed.clear()
+    line, _o = PC._act("d1", P_ROW, "", False, "any emails today?", False)
+    check(line == "Open Kestrel Forge? Reply yes to do it." and not routed, "an open his words did not ask for: asked, nothing routed", line)
+    PH._board_raw = lambda: [P_ROW]
+    PC._answer_asked("d1", "yes")
+    PH._board_raw = lambda: []
+    check(routed == ["Kestrel Forge"], "... his yes opens it", routed)
+    routed.clear()
+    line, _o = PC._act("d1", P_ROW, "", False, "open kestrel forge", False)
+    check(routed == ["Kestrel Forge"], "an open he named: straight", line)
+    routed.clear(); PC._ASKED.clear()
+    line, _o = PC._act("d1", P_ROW, "", False, "what does kestrel forge's calendar say", False, untrusted=True)
+    check(not routed and line.startswith("Open Kestrel Forge?"), "a reply drawn on a connection: an open is asked even when named", line)
+    PC._ASKED.clear()
+    line, _o = PC._act("d1", P_ROW, "run the tests", False, "tell kestrel forge to run the tests", False, untrusted=True)
+    check(not routed and line.startswith("Tell Kestrel Forge:"), "... and so is a tell", line)
+    PC._ASKED.clear()
+    rc = (IFACE / "luke_phone_chat.py").read_text(encoding="utf-8")
+    check('untrusted=bool(cinfo.get("sources"))' in rc and 'not close_words(text, " | ".join(a["args"]))' in rc,
+          "the phone turn passes the connection flag, and a remember not in his words is asked")
+    check("confirm:!S.takeCharge||!namedIt" in js and "a.verb==='remember' && x[0] && !closeWords" in js,
+          "the page: an open you did not name, and a note not in your words, are asked first")
 finally:
     PH.route = real_route
 about = PC._about.__code__.co_consts

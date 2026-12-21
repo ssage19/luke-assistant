@@ -81,7 +81,9 @@ def build_package(ver, notes, ref="HEAD", dist=None, date=None, root=ROOT, seed=
     dist.mkdir(parents=True, exist_ok=True)
     zname = f"luke-{ver}.zip"
     zpath = dist / zname
-    r = subprocess.run(["git", "archive", "--format=zip", f"--prefix=luke-{ver}/", "-o", str(zpath), ref], cwd=root,
+    # core.autocrlf pinned (2026-12-21): with this PC's system setting (true) the archive came out CRLF and an update
+    # rewrote every file; the package is always the repository's own bytes (.gitattributes still applies).
+    r = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=zip", f"--prefix=luke-{ver}/", "-o", str(zpath), ref], cwd=root,
                        capture_output=True, text=True)
     if r.returncode:
         die("git archive failed: " + r.stderr.strip()[-300:])

@@ -50,7 +50,8 @@ def route(rt):
     if path.endswith("/channels"):
         return rt.fulfill(status=200, content_type="application/json", body='{"channels": []}')
     if any(x in u for x in ("/chat/completions", "/speak", "/term/open", "/term/answer", "/term/send", "/term/close",
-                            "/session_start", "/session_send", "/term/notify", "/brain/act", "/brain/warm")):
+                            "/session_start", "/session_send", "/term/notify", "/brain/act", "/brain/warm",
+                            "/phonelink/lines", "/phonelink/page", "/brain/turn")):    # 2026-12-21: never the real phone feed
         return rt.fulfill(status=200, content_type="application/json", body="{}")
     return rt.fallback()
 

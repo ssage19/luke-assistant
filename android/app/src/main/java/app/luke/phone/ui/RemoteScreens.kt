@@ -62,6 +62,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.luke.phone.Down
@@ -617,5 +619,127 @@ fun DesktopSettings(vm: LukeViewModel) {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))) }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------- 1.3 (2026-12-21): Settings > More
+
+/** The connections set up on the PC: each a switch (shown at once, put back with a toast if the PC refuses). Nothing is
+ *  added, edited or tested here. */
+@Composable
+fun ConnectionSettings(vm: LukeViewModel) {
+    LaunchedEffect(Unit) { vm.loadConnections() }
+    val cs = vm.connections ?: return
+    if (cs.isEmpty()) return
+    val nowS = System.currentTimeMillis() / 1000.0
+    Group(header = "Connections", footer = "Add or change connections on the PC.") {
+        cs.forEachIndexed { i, c ->
+            if (i > 0) Hairline()
+            val (line, bad) = app.luke.phone.cards.Day.connLine(c, nowS)
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp)
+                    .toggleable(value = c.on, role = Role.Switch) { vm.toggleConnection(c, it) }
+                    .semantics { stateDescription = if (c.on) "On" else "Off" }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(c.name, style = T.body, color = C.label)
+                    val kind = line.substringBefore(" · ")
+                    val last = line.substringAfter(" · ", "")
+                    Row {
+                        Text(kind, style = T.footnote, color = C.label2)
+                        if (last.isNotBlank()) Text(" · $last", style = T.footnote, color = if (bad) C.redText else C.label2)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                LSwitch(c.on)
+            }
+        }
+    }
+}
+
+/** What is set to run at a time, each with ✕ to cancel it. Schedules are made by asking Luke. */
+@Composable
+fun ScheduledSettings(vm: LukeViewModel) {
+    LaunchedEffect(Unit) { vm.refreshSchedule() }
+    val ts = vm.schedule?.timed.orEmpty()
+    if (ts.isEmpty()) return
+    Group(header = "Scheduled", footer = "Ask Luke to schedule work; cancel it here.") {
+        ts.forEachIndexed { i, t ->
+            if (i > 0) Hairline()
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LongLine(t.line, T.body, C.label, maxChars = 90)
+                    if (t.nextLabel.isNotBlank()) Text("Next: ${t.nextLabel}", style = T.footnote, color = C.label2)
+                }
+                LIconButton(Lucide.x, "Cancel: ${t.line}", tint = C.label2) { vm.dropScheduled(t) }
+            }
+        }
+    }
+}
+
+@Composable
+fun RecordLink(vm: LukeViewModel) {
+    Group(header = "Record") {
+        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).clickable(role = Role.Button) { vm.openRecord() }
+            .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Record", style = T.body, color = C.label)
+                Text("What Luke did, and what left the PC", style = T.footnote, color = C.label2)
+            }
+            Icon(Lucide.chevronRight, null, tint = C.label3, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** The record, read only: what Luke did (Actions) and which requests left the PC (Sent out). Undo is at the PC. */
+@Composable
+fun RecordScreen(vm: LukeViewModel) {
+    val d = vm.ledger
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        BackRow("Settings") { vm.screen = app.luke.phone.Screen.SETTINGS }
+        Text("Record", style = T.largeTitle, color = C.label, modifier = Modifier.semantics { heading() })
+        if (d != null) Text(app.luke.phone.cards.Day.recordSentence(d.today), style = T.subhead, color = C.label2,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Segmented(listOf("actions" to "Actions", "sent" to "Sent out"), vm.ledgerTab, { vm.setLedger(tab = it) })
+        Segmented(listOf("1" to "Today", "7" to "7 days", "30" to "30 days"), vm.ledgerDays.toString(), { vm.setLedger(days = it.toInt()) })
+        val shown = d?.takeIf { it.tab == vm.ledgerTab && it.days == vm.ledgerDays }
+        when {
+            shown == null && vm.ledgerError.isNotBlank() -> StateCard("The record is unavailable", vm.ledgerError, Tone.BAD)
+            shown == null -> SkeletonRows(3, "Reading the record")
+            shown.items.isEmpty() -> StateCard(if (vm.ledgerTab == "sent") "Nothing left this PC" else "Nothing done for you",
+                if (vm.ledgerTab == "sent") "No request left this PC in that time." else "Luke did nothing for you in that time.")
+            else -> Group {
+                shown.items.forEachIndexed { i, e ->
+                    if (i > 0) Hairline()
+                    val time = if (vm.ledgerDays == 1) e.tHm.ifBlank { clock(e.t) } else e.tLabel.ifBlank { e.tHm }
+                    GroupRow {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(time, style = T.footnote, color = C.label2, modifier = Modifier.width(if (vm.ledgerDays == 1) 52.dp else 112.dp))
+                            if (vm.ledgerTab == "sent") {
+                                Text(app.luke.phone.cards.Day.purposeWord(e.purpose), style = T.body, color = C.label, modifier = Modifier.weight(1f))
+                                if (e.profile) Text("Profile shared", style = T.caption, color = C.orangeText)
+                            } else {
+                                Text(e.line, style = T.body, color = if (e.undone) C.label2 else C.label, modifier = Modifier.weight(1f),
+                                    textDecoration = if (e.undone) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                                val w = app.luke.phone.cards.Day.resultWord(e)
+                                if (w.isNotBlank()) Text(w, style = T.caption, color = if (e.undone) C.label2 else if (e.result == "asked") C.orangeText else C.redText)
+                            }
+                        }
+                        if (vm.ledgerTab == "sent") {
+                            Note(app.luke.phone.cards.Day.sentLine(e))
+                            if (e.sources.isNotEmpty()) Note("From " + e.sources.joinToString(", "))
+                            if (e.withheld.isNotEmpty()) Note("Held back: " + e.withheld.joinToString(", "))
+                        } else {
+                            if (e.said.isNotBlank()) Note("Your words: “${e.said}”")
+                            val who = app.luke.phone.cards.Day.whoLine(e)
+                            if (who.isNotBlank()) Note(who)
+                        }
+                    }
+                }
+            }
+        }
+        Note("Undo at the PC, in Luke's Record.", modifier = Modifier.padding(horizontal = 16.dp))
     }
 }

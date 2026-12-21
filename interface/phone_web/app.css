@@ -184,7 +184,7 @@ input.code{font:500 1.375rem/1.2 var(--font); letter-spacing:.12em; font-variant
 .status:empty{display:none}
 
 /* ---------------------------------------------------------------- tab bar */
-.tabbar{position:fixed; left:0; right:0; bottom:0; z-index:6; display:grid; grid-template-columns:repeat(4,1fr); max-width:720px; margin:0 auto;
+.tabbar{position:fixed; left:0; right:0; bottom:0; z-index:6; display:grid; grid-template-columns:repeat(5,1fr); max-width:720px; margin:0 auto;
   padding-bottom:var(--safe-b); background:var(--bar-bg); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
   border-top:.5px solid var(--separator)}
 .tabbar button{position:relative; min-height:var(--tabbar-h); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
@@ -311,7 +311,7 @@ body.typing main{padding-bottom:0}
 .srow .grow{flex:1; display:flex; flex-direction:column; gap:3px; min-width:0}
 .srow .name{font:600 1.0625rem/1.3 var(--font); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .srow .sub{font-size:.9375rem; line-height:1.33; color:var(--label-2); overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
-.srow .chev{color:var(--label-3)} .srow .chev svg.i{width:18px; height:18px}
+.srow .chev{color:var(--label-2)} .srow .chev svg.i{width:18px; height:18px}
 .navrow{display:flex; align-items:center; justify-content:space-between; margin:4px -8px 0}
 .nav-back{display:inline-flex; align-items:center; gap:2px; min-height:44px; padding:0 8px; border:0; background:none; color:var(--accent-text);
   font:400 1.0625rem/1 var(--font); cursor:pointer}
@@ -386,7 +386,7 @@ body.typing main{padding-bottom:0}
 .qline{display:flex; align-items:baseline; gap:8px; font-size:.8125rem; line-height:1.38; color:var(--label-2)}
 .qline .qtx{flex:1; min-width:0}
 .qline time{flex:none; font-size:.75rem}
-.qline .qundo{flex:none; min-height:32px; padding:0 12px; border-radius:999px; background:var(--fill-2, rgba(120,120,128,.16)); color:var(--accent-text, var(--accent)); font:inherit; font-weight:600; cursor:pointer}
+.qline .qundo{flex:none; min-height:44px; padding:0 12px; border-radius:999px; background:var(--fill-2, rgba(120,120,128,.16)); color:var(--accent-text, var(--accent)); font:inherit; font-weight:600; cursor:pointer}
 .showearlier{align-self:center; min-height:44px; padding:0 16px; border:0; border-radius:var(--r-ctl); background:var(--fill-2); color:var(--accent-text);
   font:400 .9375rem/1 var(--font); cursor:pointer}
 .earlier{display:flex; flex-direction:column; gap:18px}
@@ -477,7 +477,7 @@ body.typing main{padding-bottom:0}
    Nine effects, all of them still under prefers-reduced-motion (the rule in the motion block above turns every transition
    and animation off; the script's glide / flip / reveal check it too). Nothing here runs at rest. */
 /* 1. the selected tab's marker: a short cyan bar at the tab bar's top edge that slides from tab to tab */
-.tabmark{position:absolute; top:0; left:0; width:25%; height:3px; display:flex; justify-content:center; pointer-events:none;
+.tabmark{position:absolute; top:0; left:0; width:20%; height:3px; display:flex; justify-content:center; pointer-events:none;
   transform:translateX(calc(var(--ti, 0) * 100%))}
 .tabmark::before{content:''; width:28px; height:3px; border-radius:0 0 3px 3px; background:var(--core)}
 .tabmark.ready{transition:transform .3s var(--ease)}
@@ -547,3 +547,59 @@ body.typing main{padding-bottom:0}
 .sheet.task > .fl{display:block; margin-top:6px}
 .sheet.task > .act-row{margin:4px 16px 0}
 .mk .cell.off .cell-title{color:var(--label-2)}
+
+/* ---------------------------------------------------------------- 1.3: Today, your list, reminders, results, the record */
+.navacts{display:inline-flex; align-items:center; gap:4px}
+.iconbtn{min-width:44px; padding:0 10px}
+.iconbtn svg.i{width:22px; height:22px}
+#v-today .lede,#v-record .lede{margin:-4px 0 4px; color:var(--label-2); font-size:.9375rem; line-height:1.38}
+.pull{margin:4px 16px 0; text-align:center; font-size:.8125rem; color:var(--label-2)}
+.td-next{display:flex; flex-direction:column; gap:4px}
+.td-next .t{font:600 1.0625rem/1.3 var(--font)}
+.td-when{display:flex; flex-wrap:wrap; gap:6px 10px; font-size:.9375rem; color:var(--label-2)}
+.td-in{color:var(--core-text); font-weight:600; font-variant-numeric:tabular-nums}
+.td-row{display:flex; align-items:flex-start; gap:12px}
+.td-time{flex:none; width:96px; font-size:.875rem; line-height:1.4; color:var(--label-2); font-variant-numeric:tabular-nums}
+.td-main{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px}
+.td-main .t{font-size:1rem; line-height:1.35; overflow-wrap:anywhere}
+.td-main .s{font-size:.8125rem; line-height:1.38; color:var(--label-2); overflow-wrap:anywhere}
+.td-row.past .t{color:var(--label-2)}   /* as the PC's .tdrow.past; opacity took the time under 4.5:1 (2026-12-21) */
+.td-warn{font-size:.8125rem; line-height:1.38; color:var(--orange-text)}
+.td-bad,.td-bad.footnote{color:var(--red-text)}
+.td-now{flex:none; font:600 .75rem/1.33 var(--font); color:var(--green-text)}
+button.td-row{width:100%; border:0; background:none; color:var(--label); text-align:left; cursor:pointer; font:inherit}
+.tk{display:flex; align-items:center; gap:10px; padding-top:6px; padding-bottom:6px}
+.tk .td-main{padding:6px 0}
+.check{flex:none; width:44px; height:44px; margin:0 -6px 0 -10px; display:inline-flex; align-items:center; justify-content:center; padding:0; border:0;
+  background:none; color:var(--label-2); cursor:pointer; border-radius:50%}
+.check::before{content:''; width:22px; height:22px; border-radius:50%; box-shadow:inset 0 0 0 1.5px var(--label-2)}
+.check[aria-pressed="true"]::before{background:var(--green-text); box-shadow:none}   /* 3:1 in light (2026-12-21) */
+.tkx{flex:none; min-width:44px; min-height:44px; margin-right:-10px; border:0; background:none; color:var(--label-2); cursor:pointer; font-size:.9375rem}
+.tk.done .td-main .t{text-decoration:line-through; color:var(--label-2)}
+.tk.overdue .s{color:var(--red-text)}
+.tdadd{display:flex; gap:8px; align-items:center; margin:8px 0 0}
+.tdadd .fl{flex:1}
+.tdline{display:flex; align-items:center; gap:8px; margin:6px 16px 0; font-size:.8125rem; line-height:1.38; color:var(--label-2)}
+.tdline span{flex:1; min-width:0}
+.qundo{flex:none; min-height:44px; min-width:44px; padding:0 8px; border:0; background:none; color:var(--accent-text); font:500 .875rem/1 var(--font); cursor:pointer}
+.word{flex:none; font:500 .75rem/1.33 var(--font); color:var(--label-2); white-space:nowrap}
+.word.run{color:var(--green-text)} .word.hot{color:var(--orange-text)} .word.bad{color:var(--red-text)}
+.brief{margin:8px 0 0; padding:12px 14px; border-radius:var(--r-cell); background:var(--bg-cell); font-size:.9375rem; line-height:1.45;
+  box-shadow:inset 3px 0 0 var(--accent)}
+.tdfoot{display:flex; align-items:center; gap:8px; margin:14px 16px 0; font-size:.8125rem; color:var(--label-2)}
+.tdfoot .btn{min-height:44px; padding:0 8px}
+.lcard.k-reminder{box-shadow:inset 3px 0 0 var(--accent)}
+.lcard.k-result{box-shadow:inset 3px 0 0 var(--green-text)}
+.lcmenu{display:flex; flex-wrap:wrap; gap:8px}
+.rec-seg{margin:10px 0 0}
+.rec-row{display:flex; flex-direction:column; gap:3px}
+.rec-row .top{display:flex; gap:10px; align-items:baseline}
+.rec-row .when{flex:none; font-size:.8125rem; color:var(--label-2); font-variant-numeric:tabular-nums}
+.rec-row .l{flex:1; min-width:0; font-size:.9375rem; line-height:1.38; overflow-wrap:anywhere}
+.rec-row .s{font-size:.8125rem; line-height:1.38; color:var(--label-2); overflow-wrap:anywhere}
+.rec-row.undone .l{text-decoration:line-through; color:var(--label-2)}
+.conn-last.bad{color:var(--red-text)}
+#recordBtn{text-align:left; color:var(--label)}
+#recordBtn .chev{color:var(--label-2)} #recordBtn .chev svg.i{width:18px; height:18px}
+.td-t2{flex:none; font-size:.8125rem; line-height:1.4; color:var(--label-2); font-variant-numeric:tabular-nums}
+.segmented button[aria-selected="true"]{background:var(--segment-selected); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.12),0 3px 8px rgba(0,0,0,.06)}

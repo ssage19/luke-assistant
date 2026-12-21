@@ -133,6 +133,39 @@ class LukeApi(
             put("id", id); put("sig", sig); put("n", n); if (text.isNotBlank()) put("text", text.trim().take(2000))
         }.toString())
 
+    // ---------------------------------------------------------------- 1.3 (2026-12-21)
+    /** The connections set up on the PC: names and switches only. */
+    fun connections(): ConnectionList = get("connections")
+    fun toggleConnection(id: String, on: Boolean): Toggled =
+        post("connections/toggle", buildJsonObject { put("id", id); put("on", on) }.toString())
+    /** The list and the last reminders that came due. */
+    fun tasks(): TaskList = get("tasks")
+    /** One change to the list: add (with the user's own words for when), done, snooze, drop, undo. A tap is his own. */
+    fun task(op: String, id: String = "", text: String = "", whenText: String = "", minutes: Int = 0): TaskResult {
+        require(op in setOf("add", "done", "snooze", "drop", "undo", "ack")) { "not a task op: $op" }
+        return post("task", buildJsonObject {
+            put("op", op)
+            if (id.isNotBlank()) put("id", id)
+            if (text.isNotBlank()) put("text", text.trim().take(600))
+            if (whenText.isNotBlank()) put("when", whenText.trim().take(200))
+            if (minutes > 0) put("minutes", minutes)
+        }.toString())
+    }
+    /** The day, built on the PC; [fresh] asks for a new copy (pull to refresh: the PC rebuilds one older than 15 s). */
+    fun today(fresh: Boolean = false): TodayDoc = get(if (fresh) "today?fresh=1" else "today")
+    fun ledger(tab: String, days: Int): Ledger =
+        get("ledger?tab=${if (tab == "sent") "sent" else "actions"}&days=${days.coerceIn(1, 30)}&limit=200")
+    fun workbench(): WorkbenchList = get("workbench")
+    fun scheduled(): ScheduleList = get("schedule")
+    fun dropScheduled(id: String): Done = post("schedule/drop", buildJsonObject { put("id", id) }.toString())
+    /** "Continue on PC": a session ("host:<id>") or a project, and the unsent draft (never sent: the PC puts it in the box). */
+    fun handoff(sessionId: String = "", projectId: String = "", draft: String = ""): HandoffResult = post("handoff", buildJsonObject {
+        put("to", "pc")
+        if (sessionId.isNotBlank()) put("session_id", sessionId)
+        if (projectId.isNotBlank()) put("project_id", projectId)
+        if (draft.isNotBlank()) put("draft", draft.take(2000))
+    }.toString())
+
     fun fcmToken(t: String) { post<SendResult>("fcm_token", buildJsonObject { put("token", t) }.toString()) }
 
     fun prefs(): NotifyPrefs = get("prefs")
@@ -168,12 +201,12 @@ class LukeApi(
         val word = e?.error?.ifBlank { null } ?: when (r.code) {
             401 -> "unpaired"; 404 -> "not_found"; 429 -> "slow_down"; else -> "http_${r.code}"
         }
-        val msg = e?.message?.ifBlank { null } ?: friendly(word, r.code)
+        val msg = e?.message?.ifBlank { null } ?: e?.text?.ifBlank { null } ?: friendly(word, r.code)
         return ApiException(r.code, word, msg, e?.triesLeft)
     }
 
     companion object {
-        private val ROUTE_RE = Regex("""^(hello|pair|unpair|board|feed|chat|turn|voice|speak|send|send/prepare|fcm_token|prefs|sessions|session|session/send|session/answer|inbox|reply|session/interrupt|session/end|changes|diff|access|digest|projects|new|status|away|session/upload|folders|folder/new)(\?[A-Za-z0-9_=&%.\-]*)?$""")
+        private val ROUTE_RE = Regex("""^(hello|pair|unpair|board|feed|chat|turn|voice|speak|send|send/prepare|fcm_token|prefs|sessions|session|session/send|session/answer|inbox|reply|session/interrupt|session/end|changes|diff|access|digest|projects|new|status|away|session/upload|folders|folder/new|connections|connections/toggle|tasks|task|today|ledger|workbench|schedule|schedule/drop|handoff)(\?[A-Za-z0-9_=&%.\-]*)?$""")
 
         // %20 rather than "+", and "*" escaped: the route check above allows only letters, digits and _ = & % . -
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("*", "%2A")

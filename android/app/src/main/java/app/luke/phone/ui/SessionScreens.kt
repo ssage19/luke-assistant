@@ -255,6 +255,11 @@ fun SessionScreen(vm: LukeViewModel) {
                 else if (pid.isNotBlank()) LButton("Changes", style = Btn.PLAIN, icon = Lucide.gitCompare, description = "What changed in $name") { vm.openChanges(pid) }
                 val more = buildList {
                     if (state == "working" && pid.isNotBlank()) add("Changes" to { vm.openChanges(pid) })
+                    // 1.3: hand it to the PC with what is in the box (never sent: it waits in the PC's box)
+                    val sid = vm.sessionId.orEmpty()
+                    if (sid.startsWith("host:") || pid.isNotBlank()) add("Continue on PC" to {
+                        if (sid.startsWith("host:")) vm.handoff(sessionId = sid, draft = text) else vm.handoff(projectId = pid, draft = text)
+                    })
                     if (row?.hosted != false) add("End Session…" to { askEnd = true })
                 }
                 MoreMenu(more, "More actions for $name")

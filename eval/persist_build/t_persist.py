@@ -59,6 +59,45 @@ try:
     check(luke_persist.Store("x", dict).enable(f) is None, "a damaged file is read as nothing, never an error")
     st.disable()
 
+    # 2026-12-21 (validation): the timer's flush and the caller's own flush used to collide on <file>.tmp
+    # (PermissionError on Windows, the write lost). Writes are serialised now, and an older snapshot never wins.
+    import contextlib
+    import io
+    race = {"n": 0}
+    rs = luke_persist.Store("race", lambda: dict(race, pad="x" * 20000), every=0.002)
+    rf = TMP / "race.json"
+    rs.enable(rf)
+    fails, buf = 0, io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        for i in range(400):
+            race["n"] = i
+            rs.changed()
+            time.sleep(0.0019)
+            if not rs.flush():
+                fails += 1
+            rs._warned = False
+    time.sleep(0.05)
+    rs.disable()
+    check(fails == 0 and "could not be written" not in buf.getvalue(), "a caller's flush beside the timer's never fails", (fails, buf.getvalue()[:200]))
+    check(json.loads(rf.read_text(encoding="utf-8"))["n"] == 399, "the last state is the one on disk")
+    slow = {"n": 1}
+    gate = __import__("threading").Event()
+
+    def snap_slow():
+        v = dict(slow)
+        if v["n"] == 1:
+            gate.wait(2)          # the older snapshot is held until a newer one has been written
+        return v
+    ss = luke_persist.Store("order", snap_slow, every=60)
+    sf = TMP / "order.json"
+    ss.enable(sf)
+    th = __import__("threading").Thread(target=ss.flush)
+    th.start(); time.sleep(0.05)
+    slow["n"] = 2
+    ss.flush(); gate.set(); th.join()
+    check(json.loads(sf.read_text(encoding="utf-8"))["n"] == 2, "an older snapshot finishing late does not overwrite a newer one")
+    ss.disable()
+
     # ---------------------------------------------------------------- session events
     E.reset()
     ef = TMP / "events.json"

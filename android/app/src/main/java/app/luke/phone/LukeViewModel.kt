@@ -34,6 +34,14 @@ import app.luke.phone.api.Changes
 import app.luke.phone.api.InboxItem
 import app.luke.phone.api.FolderList
 import app.luke.phone.api.FolderMade
+import app.luke.phone.api.Connection
+import app.luke.phone.api.Ledger
+import app.luke.phone.api.ScheduleList
+import app.luke.phone.api.TaskItem
+import app.luke.phone.api.TaskList
+import app.luke.phone.api.TimedItem
+import app.luke.phone.api.TodayDoc
+import app.luke.phone.api.WorkbenchJob
 import app.luke.phone.audio.Recorder
 import app.luke.phone.audio.Speaker
 import app.luke.phone.notify.LiveService
@@ -54,7 +62,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { PAIR, HOME, BOARD, SESSIONS, SESSION, ANSWER, SETTINGS, CHANGES, DIFF, NEW_TASK }
+enum class Screen { PAIR, HOME, TODAY, BOARD, SESSIONS, SESSION, ANSWER, SETTINGS, CHANGES, DIFF, NEW_TASK, RECORD }
 /** Why Luke can't be reached: the PC (asleep, off, no Tailscale) or Luke himself (the PC answers, he does not). */
 enum class Down { NONE, PC, LUKE }
 enum class Conn { UNKNOWN, ONLINE, OFFLINE }
@@ -133,6 +141,22 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
     private val cardGone = HashMap<String, Long>()
     private var lastCards = emptyMap<String, LiveCard>()
 
+    // 1.3 (2026-12-21): the list and reminders, Today, workbench jobs, scheduled work, connections, the record
+    var tasks by mutableStateOf<TaskList?>(null); private set
+    var today by mutableStateOf<TodayDoc?>(null); private set
+    var todayAt by mutableStateOf(0L); private set          // when the copy arrived (the countdown runs from the PC's clock)
+    var todayLoading by mutableStateOf(false); private set
+    private var todayFreshAt = 0L
+    var jobs by mutableStateOf<List<WorkbenchJob>?>(null); private set
+    var schedule by mutableStateOf<ScheduleList?>(null); private set
+    var connections by mutableStateOf<List<Connection>?>(null); private set
+    var ledger by mutableStateOf<Ledger?>(null); private set
+    var ledgerTab by mutableStateOf("actions"); private set
+    var ledgerDays by mutableStateOf(1); private set
+    var ledgerError by mutableStateOf(""); private set
+    var taskLine by mutableStateOf<Pair<String, String>?>(null); private set     // (what was done, change id for Undo)
+    val taskBusy = mutableStateMapOf<String, String>()
+
     private var seq = 0L
     private var feedJob: Job? = null
     private var boardJob: Job? = null
@@ -176,7 +200,11 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Main) {
                     if (seq == 0L) feed.clear()
                     val known = feed.map { it.seq }.toHashSet()
-                    feed.addAll(f.items.filter { it.seq !in known })
+                    val fresh = f.items.filter { it.seq !in known }
+                    feed.addAll(fresh)
+                    // 1.3: a reminder's card comes from the list itself; a result names its job or run
+                    if (fresh.any { it.kind == "event" && it.event in setOf("reminder", "missed", "task") }) refreshTasks()
+                    if (fresh.any { it.kind == "event" && it.event == "result" }) { refreshJobs(); refreshSchedule() }
                     while (feed.size > 300) feed.removeAt(0)
                     seq = maxOf(seq, f.seq)
                     online()
@@ -200,7 +228,9 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
             refreshBoardNow()
             // the Luke tab's cards are live: its sessions are read with the board (the Sessions screens loop on their own)
             if (screen != Screen.SESSIONS && screen != Screen.SESSION) refreshSessionsNow()
-            if (n++ % 4 == 0) refreshStatus()
+            if (n % 4 == 0) { refreshStatus(); refreshTasksNow() }       // 1.3: and the list (a reminder's card)
+            if (n == 0 && jobs == null) refreshJobsNow()
+            n++
             delay(8_000)
         }
     }
@@ -211,7 +241,7 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
      *  leaves one quiet line. */
     fun recomputeCards() {
         val now = System.currentTimeMillis()
-        val list = runCatching { Cards.model(sessions, board, feed.toList(), now, dismissed) }.getOrDefault(emptyList())
+        val list = runCatching { Cards.model(sessions, board, feed.toList(), now, dismissed, tasks?.tasks.orEmpty(), jobs.orEmpty()) }.getOrDefault(emptyList())
         val byKey = list.associateBy { it.key }
         for ((k, c) in lastCards) if (k !in byKey && k !in cardGone) {
             cardGone[k] = now
@@ -222,6 +252,7 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
                     cards = cards.filter { it.key != k }
                     val what = pressed.remove(k); pressedAt.remove(k)
                     when {
+                        c.kind == Kind.REMINDER -> if (what != "snoozed") addQuiet("${c.name} — ${what ?: "cleared"}")
                         c.resolves -> addQuiet("${c.name} — ${what ?: if (c.kind == Kind.PERM) "permission answered" else "answered"}")
                         c.kind == Kind.DONE -> addQuiet("${c.name} — finished")
                     }
@@ -385,6 +416,7 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
         settings.clearPairing()
         PollWorker.cancel(ctx)
         feed.clear(); board = emptyList(); live = null; seq = 0; status = null; cards = emptyList(); lastCards = emptyMap()
+        tasks = null; today = null; jobs = null; schedule = null; connections = null; ledger = null; taskLine = null; taskBusy.clear(); pressed.clear()
         flow.cancel(); send = flow.state
         pairError = why
         screen = Screen.PAIR
@@ -833,6 +865,144 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.BOARD
     }
 
+    // ---------------------------------------------------------------- 1.3 (2026-12-21): Today, the list, results, schedule,
+    // connections, the record, hand-off. A tap is the user's own action: nothing asks again; each change is optimistic and
+    // goes back (with a toast) when Luke refuses it.
+
+    fun refreshTasks() { viewModelScope.launch(Dispatchers.IO) { refreshTasksNow() } }
+    private suspend fun refreshTasksNow() {
+        val l = try { api().tasks() } catch (e: CancellationException) { throw e } catch (e: Exception) { return }
+        withContext(Dispatchers.Main) { tasks = l; recomputeCards() }
+    }
+    fun refreshJobs() { viewModelScope.launch(Dispatchers.IO) { refreshJobsNow() } }
+    private suspend fun refreshJobsNow() {
+        val l = try { api().workbench().jobs } catch (e: CancellationException) { throw e } catch (e: Exception) { return }
+        withContext(Dispatchers.Main) { jobs = l; recomputeCards() }
+    }
+    fun refreshSchedule() { viewModelScope.launch(Dispatchers.IO) {
+        val l = try { api().scheduled() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
+        withContext(Dispatchers.Main) { schedule = l }
+    } }
+
+    fun openToday() { screen = Screen.TODAY; if (today == null || System.currentTimeMillis() - todayAt > 60_000) refreshToday(false) }
+
+    /** Today, its list, jobs and runs. [fresh] (pull to refresh) asks the PC for a new copy, at most every 15 s. */
+    fun refreshToday(fresh: Boolean) {
+        val now = System.currentTimeMillis()
+        val f = fresh && now - todayFreshAt >= 15_000
+        if (f) todayFreshAt = now
+        todayLoading = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val d = try { api().today(f) } catch (e: CancellationException) { throw e } catch (e: Exception) { handleError(e); null }
+            withContext(Dispatchers.Main) { todayLoading = false; if (d != null) { today = d; todayAt = System.currentTimeMillis(); online() } }
+            refreshTasksNow(); refreshJobsNow()
+            val sc = try { api().scheduled() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (sc != null) withContext(Dispatchers.Main) { schedule = sc }
+        }
+    }
+
+    /** The countdown to [Today]'s next event, from the PC's own clock at fetch time plus the time since. */
+    fun nextIn(nowMs: Long = System.currentTimeMillis()): String {
+        val d = today ?: return ""
+        val n = d.next ?: return ""
+        return app.luke.phone.cards.Day.until(n, d.t, todayAt, nowMs)
+    }
+
+    /** A reminder card's Done / Snooze 10 min / a later time ([whenText]). */
+    fun pressTask(c: LiveCard, op: String, minutes: Int = 0, whenText: String = "") {
+        if (c.taskId.isBlank() || c.key in pressed) return
+        mark(c, if (op == "done") "done" else "snoozed")
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val r = api().task(op, c.taskId, whenText = whenText, minutes = minutes)
+                if (op == "snooze") withContext(Dispatchers.Main) { addQuiet(r.text.ifBlank { "Snoozed." }) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                withContext(Dispatchers.Main) { unmark(c); toast(errorText(e)) }
+            }
+            refreshTasksNow()
+        }
+    }
+
+    /** The check button (done) or ✕ (drop) on your list. */
+    fun taskOp(t: TaskItem, op: String) {
+        if (t.id in taskBusy) return
+        taskBusy[t.id] = op
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().task(op, t.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                withContext(Dispatchers.Main) { taskBusy.remove(t.id); toast(errorText(e)) }; null
+            }
+            if (r != null) { refreshTasksNow(); withContext(Dispatchers.Main) { taskBusy.remove(t.id); taskLine = r.text.ifBlank { "Done." } to r.change } }
+        }
+    }
+
+    /** Add to your list: the words are the PC's to read for a time ("call the garage at five"). */
+    fun addTask(text: String, done: (Boolean) -> Unit = {}) {
+        val t = text.trim(); if (t.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val line = try { val r = api().task("add", text = t, whenText = t); r.text.ifBlank { "Added." } to r.change }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { errorText(e) to "" }
+            refreshTasksNow()
+            withContext(Dispatchers.Main) { taskLine = line; done(line.second.isNotBlank()) }
+        }
+    }
+
+    fun undoTask(change: String) {
+        if (change.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().task("undo", change) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                withContext(Dispatchers.Main) { toast(errorText(e)) }; null
+            }
+            if (r != null) { refreshTasksNow(); withContext(Dispatchers.Main) { taskLine = r.text.ifBlank { "Undone." } to "" } }
+        }
+    }
+
+    fun loadConnections() { viewModelScope.launch(Dispatchers.IO) {
+        val l = try { api().connections().connections } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        withContext(Dispatchers.Main) { if (l != null) connections = l else if (connections == null) connections = emptyList() }
+    } }
+
+    /** A connection's switch: shown at once, put back with a toast when the PC refuses. */
+    fun toggleConnection(c: Connection, on: Boolean) {
+        connections = connections?.map { if (it.id == c.id) it.copy(on = on) else it }
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().toggleConnection(c.id, on); null } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText(e) }
+            if (r != null) withContext(Dispatchers.Main) {
+                connections = connections?.map { if (it.id == c.id) it.copy(on = !on) else it }
+                toast("${c.name} didn't change: $r")
+            }
+        }
+    }
+
+    /** ✕ on a scheduled instruction: gone at once, back with a toast when the PC refuses. */
+    fun dropScheduled(t: TimedItem) {
+        val before = schedule ?: return
+        schedule = before.copy(timed = before.timed.filter { it.id != t.id })
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().dropScheduled(t.id).text.ifBlank { "Done. I've dropped that." } to true }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { errorText(e) to false }
+            withContext(Dispatchers.Main) { if (!r.second) schedule = before; toast(r.first) }
+        }
+    }
+
+    fun openRecord() { screen = Screen.RECORD; loadLedger() }
+    fun setLedger(tab: String = ledgerTab, days: Int = ledgerDays) { ledgerTab = tab; ledgerDays = days; loadLedger() }
+    private fun loadLedger() {
+        val tab = ledgerTab; val days = ledgerDays
+        ledgerError = ""
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = try { api().ledger(tab, days) to "" } catch (e: CancellationException) { throw e } catch (e: Exception) { null to errorText(e) }
+            withContext(Dispatchers.Main) { if (ledgerTab == tab && ledgerDays == days) { if (r.first != null) ledger = r.first else ledgerError = r.second } }
+        }
+    }
+
+    /** "Continue on PC": the session ("host:<id>") with what is in its box, or the project. It opens when he is at his desk. */
+    fun handoff(sessionId: String = "", projectId: String = "", draft: String = "") = act("Handing over…") {
+        api().handoff(sessionId, projectId, draft); "It opens when you're at your desk."
+    }
+
+    /** The open session of a scheduled run or a workbench job, when it is open. */
+    fun runSession(runId: String): String = schedule?.runs?.firstOrNull { it.id == runId && it.alive }?.sessionId.orEmpty()
+
     // ---------------------------------------------------------------- settings
 
     fun setVoice(v: VoiceOut) { voiceOut = v; settings.voiceOut = v; if (v == VoiceOut.OFF) speaker.stop() }
@@ -844,7 +1014,8 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pushPrefs() {
-        val p = NotifyPrefs(settings.notify("needs_you"), settings.notify("permission"), settings.notify("finished"), settings.notify("luke"))
+        val p = NotifyPrefs(settings.notify("needs_you"), settings.notify("permission"), settings.notify("finished"), settings.notify("luke"),
+            settings.notify("reminder"), settings.notify("brief"), settings.notify("handoff"), settings.notify("result"))
         viewModelScope.launch(Dispatchers.IO) { runCatching { api().setPrefs(p) } }
     }
 
@@ -868,6 +1039,6 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        val kinds = listOf("needs_you", "permission", "finished", "luke")
+        val kinds = listOf("needs_you", "permission", "finished", "luke", "reminder", "brief", "handoff", "result")
     }
 }

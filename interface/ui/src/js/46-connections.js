@@ -44,7 +44,7 @@ async function connLoad(){ const st=await connApi('/connect/state');
 function connHide(){ const s=$('secConnections'), n=$('navConnections'); if(s) s.hidden=true; if(n) n.hidden=true; }
 function connRender(){ const st=CONN.st; if(!st) return;
   $('secConnections').hidden=false; const nav=$('navConnections'); if(nav) nav.hidden=false;
-  connPrivacy(st); connBuiltins(st); connList(st); connMode(st); }
+  connPrivacy(st); connRecordLink(); connBuiltins(st); connList(st); connMode(st); }
 function connPrivacy(st){ const p=$('cnPrivacy'); if(!p) return;
   p.textContent=st.leaves_pc
     ? 'Your model is in the cloud: the items Luke reads for a request go to it with that request. Choose a model on this PC (Settings › Model) to keep them here.'
@@ -79,15 +79,44 @@ function connRow(c){ const r=document.createElement('div'); r.className='set cnc
   head.append(ic,nm,t); r.append(head);
   const L=c.last||{}; const last=document.createElement('small'); last.className='foot cnlast'+(L.t?(L.ok?' ok':' bad'):'');
   last.textContent=L.t?(L.ok?'Checked ':'Failed ')+connWhen(L.t)+': '+(L.msg||''):'Not checked yet.'; last.setAttribute('aria-live','polite'); r.append(last);
+  if(c.kind==='mail'||c.kind==='calendar') r.append(connFlags(c));
+  r.append(connPolicy(c));
   const btns=document.createElement('div'); btns.className='cnbtns';
-  btns.append(connBtn('Test', e=>connTest(c, e.currentTarget, last)), connBtn('Edit', ()=>connEdit(c)));
+  const rb=connBtn('Test Read', ()=>connReadToggle(c, rb, rd), 'cnrb'); const rd=connReadBox(c); rb.setAttribute('aria-expanded','false'); rb.setAttribute('aria-controls', rd.id);
+  btns.append(connBtn('Test', e=>connTest(c, e.currentTarget, last)), rb, connBtn('Edit', ()=>connEdit(c)));
   const rm=connBtn('Remove', e=>connRemove(c, e.currentTarget), 'cnrm'); btns.append(rm);
   if(c.kind==='mcp'){ const tools=c.tools||[], n=tools.filter(x=>x.offered).length;
     const tb=connBtn(`Tools · ${n} of ${tools.length} offered`, ()=>connTools(c, tb, box), 'cntb'); tb.setAttribute('aria-expanded', CONN.open[c.id]?'true':'false');
     const box=document.createElement('div'); box.className='cntools'; box.id='cnTools-'+c.id; box.hidden=!CONN.open[c.id]; tb.setAttribute('aria-controls', box.id);
-    btns.append(tb); r.append(btns, box); connToolList(c, box); }
-  else r.append(btns);
+    btns.append(tb); r.append(btns, rd, box); connToolList(c, box); }
+  else r.append(btns, rd);
   return r; }
+
+// ---- Test read (1.3): exactly what the model would be handed from this one connection, read now ----
+const CONN_SAMPLE={mail:'any new emails?', calendar:'what’s on this week?', notes:'Leave empty for your newest notes'};
+function connReadBox(c){ const box=document.createElement('div'); box.className='cnread'; box.id='cnRead-'+c.id; box.hidden=true;
+  if(c.kind!=='mcp'){ const f=document.createElement('div'); f.className='cnreadq';
+    const i=document.createElement('input'); i.id='cnReadQ-'+c.id; i.type='text'; i.maxLength=300; i.spellcheck=false; i.autocomplete='off';
+    i.placeholder=CONN_SAMPLE[c.kind]||''; i.setAttribute('aria-label','Sample question for '+(c.name||CONN_KIND[c.kind]));
+    i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); connRead(c, box); } };
+    const go=connBtn('Read', ()=>connRead(c, box), 'cnreadgo'); f.append(i, go); box.append(f); }
+  const st=document.createElement('small'); st.className='foot cnreadst'; st.setAttribute('aria-live','polite');
+  const pre=document.createElement('pre'); pre.className='cnblock'; pre.hidden=true; pre.tabIndex=0; pre.setAttribute('aria-label','What the model would read');
+  const note=document.createElement('small'); note.className='foot cnreadnote';
+  box.append(st, pre, note); return box; }
+function connReadToggle(c, b, box){ const show=box.hidden; b.setAttribute('aria-expanded', String(show));
+  glideToggle(box, show, on=>{ box.hidden=!on; });
+  if(show){ if(c.kind==='mcp') connRead(c, box); else setTimeout(()=>{ const i=box.querySelector('input'); if(i) try{ i.focus({preventScroll:true}); }catch(e){} },60); } }
+async function connRead(c, box){ const i=box.querySelector('input'), go=box.querySelector('.cnreadgo'), st=box.querySelector('.cnreadst'),
+    pre=box.querySelector('.cnblock'), note=box.querySelector('.cnreadnote');
+  if(go){ go.disabled=true; go.textContent='Reading…'; } st.textContent='Reading it now…';
+  const body={id:c.id}; const t=i?i.value.trim():''; if(t) body.text=t.slice(0,300);
+  const r=await Promise.race([setupApi('/connect/preview', body), new Promise(res=>setTimeout(()=>res({ok:false, error:'No answer after a minute.'}),60000))]);
+  if(go){ go.disabled=false; go.textContent='Read'; }
+  if(r && r.block){ pre.textContent=r.block; pre.hidden=false;
+    st.textContent=`${r.chars||r.block.length} characters · ${r.items||0} item${r.items===1?'':'s'}`+(r.sample?` · for “${r.sample}”`:''); }
+  else { pre.textContent=''; pre.hidden=true; st.textContent=(r&&r.error)||(r&&r.note&&!r.block?'':'Nothing came back.'); }
+  note.textContent=(r&&r.note)||''; note.classList.toggle('cloud', !!(r&&r.leaves_pc)); }
 function connToolList(c, box){ box.textContent='';
   const tools=c.tools||[];
   if(!tools.length){ const e=document.createElement('small'); e.className='foot'; e.textContent='No tools seen yet. Press Test to ask the server for them.'; box.append(e); return; }
@@ -105,6 +134,41 @@ function connToolList(c, box){ box.textContent='';
     box.append(r); }); }
 function connTools(c, tb, box){ const show=box.hidden; CONN.open[c.id]=show; tb.setAttribute('aria-expanded', String(show));
   glideToggle(box, show, on=>{ box.hidden=!on; }); }
+
+// ---- Today (1.3): whether a mail account or calendar shows in Today, and whether it may be in the spoken brief ----
+const CONN_FLAGS=[['in_today','Show in Today','Its events or mail appear on the Today page.'],
+  ['in_brief','Include in the spoken brief','Off: Today still shows it, but the brief leaves it out.']];
+function connFlags(c){ const box=document.createElement('div'); box.className='cnflags'; box.setAttribute('role','group'); box.setAttribute('aria-label','Today for '+(c.name||CONN_KIND[c.kind]));
+  for(const [k,lab,foot] of CONN_FLAGS){ const on=c[k]!==false, row=document.createElement('div'); row.className='cnflag'; row.dataset.flag=k;
+    const s=document.createElement('span'); s.textContent=lab;
+    const t=document.createElement('div'); t.className='toggle'+(on?' on':''); t.setAttribute('role','switch'); t.tabIndex=0;
+    t.setAttribute('aria-checked',String(on)); t.setAttribute('aria-label',lab+': '+(c.name||CONN_KIND[c.kind]));
+    t.onclick=()=>connFlag(c,k,t); t.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t.click(); } };
+    const f=document.createElement('small'); f.className='foot'; f.textContent=foot;
+    row.append(s,t,f); box.append(row); }
+  return box; }
+async function connFlag(c, k, t){ const on=!t.classList.contains('on'); t.classList.toggle('on',on); t.setAttribute('aria-checked',String(on));
+  try{ pulse(t); }catch(e){}
+  const r=await connApi('/connect/flags',{id:c.id, [k]:on});
+  if(!setupOk(r)){ t.classList.toggle('on',!on); t.setAttribute('aria-checked',String(!on)); showToast('I couldn’t change that just now.','warn'); return; }
+  c[k]=on; try{ if(TODAY.doc) todayLoad(false, true); }catch(e){} }
+// ---- the record (1.3): a connection that never leaves this PC is read only when the model runs here ----
+function connPolicy(c){ const on=c.policy==='never', row=document.createElement('div'); row.className='cnflag cnpolicy'; row.dataset.flag='policy';
+  const s=document.createElement('span'); s.textContent='Never leaves this PC';
+  const t=document.createElement('div'); t.className='toggle'+(on?' on':''); t.setAttribute('role','switch'); t.tabIndex=0;
+  t.setAttribute('aria-checked',String(on)); t.setAttribute('aria-label','Never leaves this PC: '+(c.name||CONN_KIND[c.kind]));
+  t.onclick=()=>connPolicySet(c,t); t.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t.click(); } };
+  const f=document.createElement('small'); f.className='foot'; f.textContent='Read only when the model runs on this PC.';
+  row.append(s,t,f); return row; }
+async function connPolicySet(c, t){ const on=!t.classList.contains('on'); t.classList.toggle('on',on); t.setAttribute('aria-checked',String(on));
+  try{ pulse(t); }catch(e){}
+  const r=await connApi('/connect/flags',{id:c.id, policy:on?'never':'allowed'});
+  if(!setupOk(r)){ t.classList.toggle('on',!on); t.setAttribute('aria-checked',String(!on)); showToast('I couldn’t change that just now.','warn'); return; }
+  c.policy=on?'never':'allowed'; }
+function connRecordLink(){ const p=$('cnPrivacy'); if(!p || $('cnRecord') || typeof recordOpen!=='function') return;
+  const b=document.createElement('button'); b.type='button'; b.id='cnRecord'; b.className='cnreclink'; b.textContent='See what left this PC';
+  b.onclick=()=>{ try{ openDrawer(false); }catch(e){} recordOpen('sent'); };
+  p.insertAdjacentElement('afterend', b); }
 
 // ---- actions on a row ----
 async function connToggle(c, t){ const on=!t.classList.contains('on'); t.classList.toggle('on',on); t.setAttribute('aria-checked',String(on));
@@ -172,7 +236,16 @@ const CHK={
   user:v=>v?'':'Enter the account’s user name, usually the email address.',
   url:v=>!v?'Paste the calendar’s address.':/^(?:https|webcal):\/\/\S+$/i.test(v)?'':'The address must start with https:// or webcal://.',
   path:v=>!v?'Type the folder’s whole path.':/^(?:[a-z]:[\\/]|\\\\|\/|~)/i.test(v)?'':'Write the whole folder path, starting with its drive, such as D:\\Notes.',
-  cmd:v=>v?'':'Enter the command that starts the MCP server.'};
+  cmd:v=>v?'':'Enter the command that starts the MCP server.',
+  folders:v=>connSplit(v,',').some(x=>x.length>100)?'A folder name is at most 100 characters.':'',
+  age:v=>!v||(/^\d+$/.test(v)&&+v>=1&&+v<=3650)?'':'A number of days from 1 to 3650, or empty for any age.'};
+const connSplit=(v,sep)=>[...new Set(String(v||'').split(sep).map(x=>x.trim()).filter(Boolean))];
+// A list field: a textarea under a plain label (one item per line), with its description.
+function connArea(host, id, label, value, help, ph){ const w=document.createElement('div'); w.className='cnfield';
+  const lab=document.createElement('label'); lab.htmlFor=id; lab.className='cnsellab'; lab.textContent=label;
+  const t=document.createElement('textarea'); t.id=id; t.rows=3; t.spellcheck=false; t.value=value||''; if(ph) t.placeholder='e.g. '+ph.replace(/^e\.g\. /,'');
+  const n=document.createElement('small'); n.className='fieldnote'; n.id=id+'Note'; n.textContent=help||''; n.dataset.help=help||'';
+  t.setAttribute('aria-describedby', n.id); w.append(lab, t, n); host.append(w); return t; }
 function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k=CONN.kind, cfg=(e&&e.cfg)||{};
   connField(f,'cn-name','Name',{value:e?e.name:'', ph:{mail:'e.g. Gmail', calendar:'e.g. Work calendar', notes:'e.g. Obsidian vault', mcp:'e.g. Files'}[k], help:'What Luke calls it.'});
   const secret=()=>{ const saved=!!(e&&e.secret_set);
@@ -184,7 +257,11 @@ function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k
     connField(f,'cn-user','User name',{value:cfg.user||'', ph:'you@example.com', ac:'username', check:CHK.user});
     secret();
     connField(f,'cn-port','Port',{value:cfg.port||'993', mode:'numeric', check:CHK.port});
-    connField(f,'cn-folder','Folder',{value:cfg.folder||'INBOX', help:'The mailbox Luke reads; INBOX unless you want another.'});
+    const fl=Array.isArray(cfg.folders)&&cfg.folders.length?cfg.folders:[cfg.folder||'INBOX'];
+    connField(f,'cn-folders','Folders',{value:fl.join(', '), help:'Separate with commas. INBOX unless you want others too.', check:CHK.folders});
+    connField(f,'cn-sent','Sent folder (optional)',{value:cfg.sent||'', ph:'e.g. Sent', help:'Only headers: who you wrote to, so Today knows the people who matter.'});
+    connArea(f,'cn-block','Never show mail from',(cfg.block||[]).join('\n'),'One per line: an address, @domain or a word. Never read.','e.g. @newsletters.example');
+    connField(f,'cn-age','Only mail from the last N days',{value:cfg.max_age_days?String(cfg.max_age_days):'', mode:'numeric', ph:'Any age', help:'Leave empty for any age.', check:CHK.age});
     const w=document.createElement('div'); w.className='cnfield';
     const l=document.createElement('label'); l.htmlFor='cn-tls'; l.className='cnsellab'; l.textContent='Security';
     const s=document.createElement('select'); s.id='cn-tls';
@@ -195,7 +272,9 @@ function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k
     connSeg(f,'cn-how','How to connect',[['ics','A calendar link (iCal)'],['caldav','CalDAV']], how, v=>{ CONN.calHow=v; connCalFields(); });
     CONN.calHow=how;
     const box=document.createElement('div'); box.id='cnCalBox'; f.append(box); connCalFields(); }
-  else if(k==='notes') connField(f,'cn-path','Folder',{value:cfg.path||'', ph:onWindows()?'D:\\Notes':'~/notes', check:CHK.path, help:'The folder that holds your notes; an Obsidian vault works.'});
+  else if(k==='notes'){ connField(f,'cn-path','Folder',{value:cfg.path||'', ph:onWindows()?'D:\\Notes':'~/notes', check:CHK.path, help:'The folder that holds your notes; an Obsidian vault works.'});
+    connArea(f,'cn-include','Only these',(cfg.include||[]).join('\n'),'One pattern per line, e.g. Journal/** or *.md. Empty: all.','Journal/**');
+    connArea(f,'cn-exclude','Never these',(cfg.exclude||[]).join('\n'),'One per line. Never read, even when listed above.','Private/**'); }
   else if(k==='mcp'){
     connField(f,'cn-cmd','Command',{value:cfg.command||'', ph:'npx -y @modelcontextprotocol/server-filesystem D:\\Notes', check:CHK.cmd, help:'The command that starts the server, as its instructions give it.'});
     connField(f,'cn-about','What it’s for',{value:cfg.about||'', ph:'e.g. the files in my notes folder', help:'Luke offers it only when a request fits these words.'}); }
@@ -212,9 +291,11 @@ function connCalFields(){ const box=$('cnCalBox'); if(!box) return; box.textCont
     connField(box,'cn-pass', saved?'Replace password':'Password', {type:'password', ac:'new-password', help:saved?'Password saved. Leave this empty to keep it.':'An app password, if the server asks for one.'}); } }
 function connNote(text, kind){ const n=$('cnNote'); n.textContent=text||''; n.className='fieldnote'+(kind?' '+kind:''); }
 function connBody(){ const k=CONN.kind, v=id=>{ const i=$(id); return i?i.value.trim():''; }, e=CONN.edit;
-  let cfg={}; if(k==='mail') cfg={host:v('cn-host'), port:v('cn-port')||'993', user:v('cn-user'), folder:v('cn-folder')||'INBOX', tls:v('cn-tls')||'ssl'};
+  const lines=id=>connSplit($(id)?$(id).value:'', /\r?\n/);
+  let cfg={}; if(k==='mail'){ const fl=connSplit(v('cn-folders'), ','); cfg={host:v('cn-host'), port:v('cn-port')||'993', user:v('cn-user'), tls:v('cn-tls')||'ssl',
+    folders:fl.length?fl:['INBOX'], sent:v('cn-sent'), block:lines('cn-block'), max_age_days:v('cn-age')?+v('cn-age'):0}; }
   else if(k==='calendar'){ cfg={how:CONN.calHow==='caldav'?'caldav':'ics', url:v('cn-url')}; if(cfg.how==='caldav') cfg.user=v('cn-user'); }
-  else if(k==='notes') cfg={path:v('cn-path')};
+  else if(k==='notes') cfg={path:v('cn-path'), include:lines('cn-include'), exclude:lines('cn-exclude')};
   else if(k==='mcp') cfg={command:v('cn-cmd'), about:v('cn-about')};
   const body={kind:k, name:v('cn-name'), cfg}; if(e) body.id=e.id;
   const pw=$('cn-pass'); if(pw && pw.value) body.secret=pw.value;

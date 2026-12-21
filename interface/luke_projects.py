@@ -463,14 +463,20 @@ class _Holder(dict):
             self._on_proc()
 
 
-def ask_claude(system, prompt, model=SUMMARY_MODEL, max_out=SUMMARY_MAX_OUT, timeout=SUMMARY_TIMEOUT_S):
+def ask_claude(system, prompt, model=SUMMARY_MODEL, max_out=SUMMARY_MAX_OUT, timeout=SUMMARY_TIMEOUT_S, purpose="summary"):
     """One short answer from Claude through luke_claude.reply(). Returns (text, error).
 
     luke_claude keeps one process waiting so that Luke's next spoken reply starts quickly. A summary must not cost
     the conversation that: the waiting process is set aside while ours is started and put back straight after, and
-    ours leaves no waiting process behind.
+    ours leaves no waiting process behind. `purpose` names it in what left this PC (luke_egress, 1.3).
     """
     import luke_claude as C
+    try:
+        import luke_egress
+        luke_egress.record(purpose, luke_egress.claude_provider(), model=str(model or ""), origin="system",
+                           chars=len(str(system or "")) + len(str(prompt or "")))
+    except Exception:  # noqa: BLE001
+        pass
     stash, gen0 = {}, None
     lock, standby, gens = getattr(C, "_LOCK", None), getattr(C, "_STANDBY", None), getattr(C, "_GEN", None)
     if lock is not None and isinstance(standby, dict):
@@ -631,7 +637,7 @@ def _job(key, path, mtime, hsh, asks_h, name, gist, last_role, asks):
                 STATS["calls"] += 1
                 STATS["peak_parallel"] = max(STATS["peak_parallel"], STATS["now"])
             try:
-                text, err = ask_claude(SUMMARY_SYSTEM, _material(name, gist, last_role, asks))
+                text, err = ask_claude(SUMMARY_SYSTEM, _material(name, gist, last_role, asks), purpose="board_summary")
             finally:
                 with _LOCK:
                     STATS["now"] -= 1

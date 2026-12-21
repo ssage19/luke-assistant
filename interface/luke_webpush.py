@@ -305,7 +305,8 @@ def unsubscribe(dev):
 
 
 # ------------------------------------------------------------------------------------------------ sending
-TITLES = {"needs_you": "{name} needs you", "permission": "{name}: permission", "finished": "{name} has finished", "luke": "Luke"}
+TITLES = {"needs_you": "{name} needs you", "permission": "{name}: permission", "finished": "{name} has finished", "luke": "Luke",
+          "reminder": "Reminder", "brief": "Your brief", "handoff": "Continue on your phone", "result": "{name}: result ready"}
 
 
 def payload(kind, it, content):
@@ -313,10 +314,18 @@ def payload(kind, it, content):
     if content == "ping":
         return {"kind": kind, "seq": int(it.get("seq") or 0), "ping": 1}
     name = P._clean(it.get("name"), 60)
-    title = TITLES.get(kind, "Luke").format(name=name) if name else "Luke"
+    title = TITLES.get(kind, "Luke").format(name=name) if name or kind in ("reminder", "brief", "handoff") else "Luke"
     out = {"kind": kind, "seq": int(it.get("seq") or 0), "title": P._clean(title, 80),
            "body": P._clean(it.get("body") or it.get("text"), P.PUSH_BODY),
            "project_id": str(it.get("project_id") or "")[:40], "ask_id": str(it.get("ask_id") or "")[:40]}
+    if kind == "reminder":                     # 1.3: the notification's buttons act on the task by its id
+        out.update(task_id=str(it.get("task_id") or "")[:20], due=int(float(it.get("due") or 0)),
+                   actions=[{"action": "done", "title": "Done"}, {"action": "snooze", "title": "Snooze 10 min"}]
+                   if it.get("task_id") else [])
+    if kind == "handoff":                      # 1.3: which session to open on the phone
+        out.update(session_id=str(it.get("session_id") or "")[:80])
+    if kind == "result":                       # 1.3: which workbench job (or scheduled run) it is
+        out.update(job_id=str(it.get("job_id") or "")[:20], run_id=str(it.get("run_id") or "")[:20])
     if it.get("session_id") and it.get("sig"):
         out.update(session_id=str(it["session_id"])[:80], sig=str(it["sig"])[:80], free=int(it.get("free") or 0),
                    options=[{"n": int(o.get("n") or 0), "label": P._clean(o.get("label"), 40)} for o in (it.get("options") or [])[:2]])
@@ -330,7 +339,7 @@ def message(sub, kind, it, content):
         data = json.dumps(payload(kind, it, "ping")).encode()
     topic = re.sub(r"[^A-Za-z0-9_-]", "", "luke" if content == "ping" else (it.get("project_id") or kind))[:32] or "luke"
     hdr = {"Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", "TTL": str(TTL_S),
-           "Urgency": "high" if kind in ("needs_you", "permission") else "normal", "Topic": topic,
+           "Urgency": "high" if kind in ("needs_you", "permission", "reminder") else "normal", "Topic": topic,
            "Authorization": vapid_header(sub["endpoint"])}
     return encrypt(data, sub["p256dh"], sub["auth"]), hdr
 
@@ -339,7 +348,8 @@ def queue(kind, it, content):
     """Called where FCM pushes are queued (luke_phone_push._queue_push): same events, same prefs, same content setting."""
     with P._LOCK:
         targets = [(d["device_id"], dict(d["webpush"])) for d in P._DB["devices"]
-                   if isinstance(d.get("webpush"), dict) and d["webpush"].get("endpoint") and (d.get("prefs") or P.PREFS_DEFAULT).get(kind)]
+                   if isinstance(d.get("webpush"), dict) and d["webpush"].get("endpoint")
+                   and dict(P.PREFS_DEFAULT, **(d.get("prefs") or {})).get(kind)]
     if not targets or not ready():
         return 0
     for did, sub in targets:

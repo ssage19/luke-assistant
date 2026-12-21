@@ -78,6 +78,13 @@ function closeWords(said, msg){ const W=s=>(String(s||'').toLowerCase().match(/[
   const all=W(msg); if(!all.length) return false; if(all.length<=5) return true;
   const have=new Set(W(said)), want=all.filter(w=>w.length>=4); if(!want.length) return true;
   return want.filter(w=>have.has(w)||[...have].some(h=>h.length>=4&&(h.startsWith(w.slice(0,5))||w.startsWith(h.slice(0,5))))).length*2>=want.length; }
+// Stricter (1.3), for a list item or a reminder: no short-text shortcut; numbers must be his (luke_brain.own_words).
+function ownWords(said, text){ const W=s=>(String(s||'').toLowerCase().match(/[a-z0-9’']+/g)||[]).map(squash).filter(Boolean);
+  const all=W(text); if(!all.length) return false; const have=new Set(W(said));
+  if(all.some(w=>/^\d+$/.test(w) && !have.has(w))) return false;
+  const want=all.filter(w=>w.length>=4 && !/^\d+$/.test(w)); if(!want.length) return all.every(w=>have.has(w));
+  const hit=want.filter(w=>have.has(w)||[...have].some(h=>h.length>=4&&(h.startsWith(w.slice(0,5))||w.startsWith(h.slice(0,5))))).length;
+  return hit>0 && hit*2>=want.length; }
 function saidWords(said, msg){ const W=s=>(String(s||'').toLowerCase().match(/[a-z0-9’']+/g)||[]).map(squash).filter(Boolean);
   const have=new Set(W(said)), want=W(msg); return want.length>0 && want.every(w=>have.has(w)); }
 function showUser(text){ if(!text||synthTurn) return; addMsg('user',text); history.push({role:'user',content:text,t:Date.now()}); saveHistory(); }

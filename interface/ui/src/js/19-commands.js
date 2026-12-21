@@ -51,11 +51,12 @@ async function runActions(acts, said, spoke, shown, info){
     // The project is the model's word for it. Unless you named it yourself this turn, no window is opened without a
     // question (text a session wrote is in front of the model, and must never be able to open a project by itself).
     const namedIt=namesIt(said||'',x[0]||'');
-    if(opens && x[0]){ did=true; await startCommand('', x[0], !(a.verb==='start_session'&&NEW_RE.test(said||'')), spoke, null, {confirm:!S.takeCharge, askAfter:!OPEN_WORDS.test(said||'')}); }
+    if(opens && x[0]){ did=true; await startCommand('', x[0], !(a.verb==='start_session'&&NEW_RE.test(said||'')), spoke, null, {confirm:!S.takeCharge||!namedIt, askAfter:!OPEN_WORDS.test(said||'')}); }   // not named by you: asked first (2026-12-21)
     else if(a.verb==='tell' && x[0] && x[1]){ did=true; if(!(await tellCommand('', x[0], x.slice(1).join(' | '), false, null, said||'', info, {confirm:!S.takeCharge, fresh:wantsNew}))) localReply('',`I couldn’t find a project called ${x[0]} to pass that to.`); }
     else if(a.verb==='interrupt' && x[0] && (!yoursToDo('interrupt', x, said) || (info&&info.barge))){ did=true; await whenQuiet(8000); askDo('interrupt', x, ''); }
     else if(a.verb==='interrupt' && x[0]){ did=true; const r=await termApi('/phonelink/interrupt',{project:x[0]}).catch(()=>null);
       localReply('', (r&&r.text)||'I’m sorry, I couldn’t stop it.'); }
+    else if(a.verb==='remember' && x[0] && !closeWords(said||'', x[0])){ done.add('remember'); await whenQuiet(8000); askDo('remember', x, ''); }   // mostly not your words: asked (2026-12-21)
     else if(a.verb==='remember' && x[0]){ done.add('remember'); const d=await postNote({text:x[0]}); if(d) showToast('Noted.','good'); else { await whenQuiet(8000); localReply('','I couldn’t save that note: my server didn’t answer.'); } }
     else if(a.verb==='forget' && x[0]){ done.add('forget'); const d=await postNote({forget_match:x[0]}); if(d&&d.removed) showToast('Forgotten: '+d.removed,'good'); else { await whenQuiet(8000); localReply('', d?'I had no note like that, so nothing was forgotten.':'I couldn’t reach my notes: my server didn’t answer.'); } }
     else if(a.verb==='brief') briefing(false);
@@ -75,17 +76,23 @@ async function runActions(acts, said, spoke, shown, info){
   const r=refused.find(a=>!done.has(a.verb) && DO_ASK[a.verb] && ((other&&other.kind===a.verb) || empty));
   if(r){ await whenQuiet(8000); askDo(r.verb, r.args, ''); return; }
   if(other && !done.has(other.kind)){ await whenQuiet(8000); localReply('', other.undo); } }
-const BRAIN_VERBS=new Set(['answer','go','end','away','alias','confirm','cancel','rule','when','unwhen','set']);
+const BRAIN_VERBS=new Set(['answer','go','end','away','alias','confirm','cancel','rule','when','unwhen','set','task','remind','job']);
 // An action that presses keys in a session, closes or stops one, writes a permission rule or arms a chained instruction
 // is the model's choice; it is carried out without a question only when your own words this turn name the project
 // (namesIt) and, for a chained tell, the message is mostly yours (closeWords), as for a tell (2026-12-19). Text the
 // model read (a session's report, a file) can never arm one by itself. luke_brain.ask_first is the same rule server-side.
 function yoursToDo(verb, x, said){ x=x||[]; said=said||'';
+  if(verb==='task') return taskYours(x, said);                                   // 48-tasks.js (luke_brain._task_ask)
+  if(verb==='remind') return ownWords(said, x.slice(1).join(' | ')) && closeWords(said, x[0]||'');
+  if(verb==='job') return jobYours(x, said);                                      // 51-workbench.js (luke_brain._job_ask)
   if(verb==='answer'||verb==='end'||verb==='rule'||verb==='interrupt') return namesIt(said, x[0]||'');
   if(verb==='when'){ if(!namesIt(said, x[0]||'')) return false; const then=String(x[2]||'').toLowerCase();
     if(/^(?:tell|send|pass|ask|message)$/.test(then)) return namesIt(said, x[3]||'') && closeWords(said, x.slice(4).join(' | '));
     if(/^(?:interrupt|stop|halt|esc)$/.test(then)) return namesIt(said, x[3]||'');
-    return true; }
+    // a scheduled session (1.3 item 15) is armed only when you named where it runs and the instruction is yours
+    if(/^(?:session|run|start|start session|new session)$/.test(then)) return namesIt(said, x[3]||'') && closeWords(said, x.slice(4).join(' | '));
+    if(/^(?:notify|say|tell me|remind|let me know|me)$/.test(then)) return true;
+    return false; }
   return true; }
 // The brain's own verbs. Over his voice (said while he talked, without his name) answer / end / away ask once, as a tell does.
 async function brainVerb(a, said, info, spoke){ const x=a.args||[], barge=!!(info&&info.barge);
@@ -100,6 +107,8 @@ async function brainVerb(a, said, info, spoke){ const x=a.args||[], barge=!!(inf
   if((barge || !S.takeCharge || !mine) && DO_ASK[a.verb]){ await whenQuiet(8000); askDo(a.verb, x, ''); return true; }   // ask first
   const r=await brainAct(a.verb, x, {said:said||'', confirmed:mine}); await whenQuiet(8000);
   if(r.ask && DO_ASK[a.verb]){ askDo(a.verb, x, ''); return true; }              // the server's own check asked back
+  if(a.verb==='task'||a.verb==='remind'){ tasksAfter(r); return !!r.ok; }       // a quiet line with Undo (48-tasks.js)
+  if(a.verb==='job') try{ wbLoad(); }catch(e){}                                  // 51-workbench.js
   if(r.text) localReply('', r.text);
   if(a.verb==='answer'||a.verb==='end'){ try{ $('termCards')._k=''; termRefresh(); }catch(e){} }
   return !!r.ok; }
@@ -109,11 +118,13 @@ function lengthNote(){ return S.length==='detailed' ? '[Length: answer as fully 
   : '[Length: this is spoken aloud. One or two short sentences, 40 words at most. Go past that only if they ask for detail, a list, or something written out. Do not say their name in this reply.]'; }
 
 // Streams one reply into a bubble and speaks each sentence as soon as it is complete.
-async function streamReply(bodyEl, messages, maxTokens, think){
+// opt.silent (1.3, the brief): nothing is drawn or spoken while it streams; the caller checks the words first.
+// opt.purpose (1.3): 'brief' names the request in what left this PC (the server's record, luke_egress).
+async function streamReply(bodyEl, messages, maxTokens, think, opt){
   const out={acc:'', stopped:false, failed:'', timings:null, nTok:0, t0:performance.now(), tFirst:0, actions:[]}; let raw='';
-  const spk=makeSpeaker(); echoText=''; currentAbort=new AbortController();
+  const silent=!!(opt&&opt.silent), spk=silent?{feed(){}}:makeSpeaker(); if(!silent) echoText=''; currentAbort=new AbortController();
   try{
-    const res=await fetch(CFG.apiBase+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},signal:currentAbort.signal,
+    const res=await fetch(CFG.apiBase+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(opt&&opt.purpose?{'X-Luke-Purpose':String(opt.purpose)}:{})},signal:currentAbort.signal,
       body:JSON.stringify({model:CFG.model,messages,stream:true,temperature:S.temp,top_p:CFG.params.top_p,max_tokens:maxTokens,chat_template_kwargs:{enable_thinking:!!think},timings_per_token:true,claude:{model:S.claudeModel,effort:S.claudeEffort,share:!!S.shareProfile}})});
     if(!res.ok) throw new Error((res.headers.get('Content-Type')||'').startsWith('text/plain') ? (await res.text()).slice(0,260) : 'model server returned '+res.status);
     const reader=res.body.getReader(), dec=new TextDecoder(); let buf='';
@@ -121,9 +132,9 @@ async function streamReply(bodyEl, messages, maxTokens, think){
       for(const line of lines){ const t=line.trim(); if(!t.startsWith('data:'))continue; const pl=t.slice(5).trim(); if(pl==='[DONE]')continue;
         try{ const j=JSON.parse(pl); if(j.luke&&Array.isArray(j.luke.sources)){ out.sources=j.luke.sources.map(String).filter(Boolean).slice(0,12); out.how=j.luke.how||''; } if(j.timings) out.timings=j.timings; if(j.claude) out.claude=j.claude; if(j.error) out.failed=j.error.message||'the reply ended early';
           const d=j.choices?.[0]?.delta?.content;
-          if(d){ if(!out.tFirst) out.tFirst=performance.now(); out.nTok++; raw+=d; out.acc=splitActions(raw).shown; echoText=out.acc;
-            const stick=atBottom(); bodyEl.innerHTML=mdLite(out.acc); if(stick)$('log').scrollTop=1e9;
-            spk.feed(out.acc,false); } }catch(_){} } }
+          if(d){ if(!out.tFirst) out.tFirst=performance.now(); out.nTok++; raw+=d; out.acc=splitActions(raw).shown;
+            if(!silent){ echoText=out.acc; const stick=atBottom(); bodyEl.innerHTML=mdLite(out.acc); if(stick)$('log').scrollTop=1e9;
+              spk.feed(out.acc,false); } } }catch(_){} } }
   }catch(e){ if(e.name==='AbortError') out.stopped=true; else out.failed=e.message||'connection lost'; }
   out.actions=splitActions(raw).acts;
   out.finish=()=>{ if(!out.stopped) spk.feed(out.acc,true); };   // speak whatever follows the last full sentence

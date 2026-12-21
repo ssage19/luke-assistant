@@ -166,16 +166,31 @@ def add(text, source="you", kind="", frm=""):
                 e["used"] = hit["used"]
                 notes.append(e)
                 _write(_cap(notes))
+                _ledger("Updated a memory: " + text, source, e["id"])
                 return e, "updated", notes
         e = _norm({"text": text, "kind": kind, "source": source, "from": frm, "t": round(time.time())})
         notes.append(e)
         notes = _cap(notes)
         _write(notes)
-        return (e if any(n["id"] == e["id"] for n in notes) else None), "added", notes
+        kept = any(n["id"] == e["id"] for n in notes)
+        if kept:
+            _ledger("Noted: " + text, source, e["id"])
+        return (e if kept else None), "added", notes
 
 
-def forget(note_id=None, match=None, learned_only=False):
-    """Remove one note, by id or by the words used to describe it. -> (removed text or None, remaining notes)."""
+def _ledger(line, source, note_id):
+    """The record (1.3): a memory kept, with Undo (forget it). A learned one is the system's doing. Never raises."""
+    try:
+        import luke_timeline
+        luke_timeline.record("memory", line, who="system" if source == "learned" else luke_timeline.who_or("pc"),
+                             said="" if source == "learned" else None, undo={"kind": "memory", "ref": note_id})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def forget(note_id=None, match=None, learned_only=False, record=True):
+    """Remove one note, by id or by the words used to describe it. -> (removed text or None, remaining notes).
+    record: write it in the record (1.3); the Undo there writes its own line."""
     with _LOCK:
         notes = load()
         hit = None
@@ -194,7 +209,15 @@ def forget(note_id=None, match=None, learned_only=False):
         if hit:
             notes = [n for n in notes if n["id"] != hit["id"]]
             _write(notes)
-        return (hit["text"] if hit else None), notes
+    if hit:
+        try:
+            import luke_timeline
+            luke_timeline.mark_undone_ref("memory", hit["id"])
+            if record:
+                luke_timeline.record("memory", "Forgot: " + hit["text"])
+        except Exception:  # noqa: BLE001
+            pass
+    return (hit["text"] if hit else None), notes
 
 
 def mark_used(reply):
@@ -337,7 +360,7 @@ def ask_haiku(system, prompt):
     """One answer from Claude Haiku through `claude -p` (no tools, safe mode; luke_projects.ask_claude keeps Luke's
     waiting process for his own replies). Replaced by the tests."""
     import luke_projects
-    return luke_projects.ask_claude(system, prompt, model="haiku", max_out=600, timeout=60)
+    return luke_projects.ask_claude(system, prompt, model="haiku", max_out=600, timeout=60, purpose="learn")
 
 
 def enabled():

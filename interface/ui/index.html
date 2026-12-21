@@ -558,7 +558,9 @@ textarea#in:focus-visible{outline:none}
 .toast.warn::before{background:var(--orange)}
 .toast.crit::before{background:var(--red)}
 .toast.info::before{background:var(--accent)}
-.toast .tact{flex:none; min-height:28px; display:inline-flex; align-items:center; padding:0 12px; border-radius:8px; background:var(--fill-2); color:var(--accent-text); font-weight:600; cursor:pointer}
+.toast .tact{flex:none; min-height:28px; display:inline-flex; align-items:center; padding:0 12px; border:0; border-radius:8px; background:var(--fill-2); color:var(--accent-text); font:inherit; font-weight:600; cursor:pointer}
+.toast .tact:focus-visible{outline:3px solid var(--ring); outline-offset:1px}
+@media (max-width:900px){ .toast .tact{min-height:44px} }
 .toast .tact:hover{background:var(--fill)}
 
 /* the alerts popover, under its button: the inbox (what your sessions wait on) first, then system alerts */
@@ -742,6 +744,9 @@ div.lcqs{padding:0}
 .tsum .tstext{flex:1; min-width:0}
 .tsbtn{flex:none; min-height:24px; padding:2px 10px; border-radius:var(--r-sm); background:var(--fill-2); color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
 .tsbtn:hover{background:var(--fill)}
+.tsbtn[disabled]{color:var(--label-3); cursor:default; background:var(--fill-2)}
+.tsbtn[hidden]{display:none}
+.tsum .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
 .term.compact .tbody{display:none}
 .term.compact .tfoot{margin-top:auto}
 .app.tfold .tsum{display:none}
@@ -1577,15 +1582,259 @@ div.lcqs{padding:0}
 .cnpbtns .askbtn{min-height:36px; padding:4px 16px}
 .cnpbtns .askbtn[disabled]{opacity:.6; cursor:progress}
 #cnModeSeg{margin-top:2px}
+.cnpbtns .askbtn:not(.yes){color:var(--label)}   /* Cancel: --accent-text on fill-2 was 3.81:1 in dark (2026-12-21) */
+@media (max-width:900px){ .segc span{min-height:44px} }
+
+/* list fields (1.3): folders to skip, senders never shown, notes patterns: one per line */
+.cnform textarea{display:block; width:100%; min-height:72px; max-height:200px; padding:10px 12px; border:0; border-radius:var(--r-sm); outline:none;
+  background:var(--fill-2); color:var(--label); font:400 13px/1.5 var(--mono); resize:vertical}
+.cnform textarea:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+
+/* Test read (1.3): the block exactly as the model would get it */
+.cnread{display:flex; flex-direction:column; gap:var(--s2); margin-top:var(--s1); padding:var(--s3); border-radius:var(--r-sm); background:var(--fill-3)}
+.cnread[hidden]{display:none}
+.cnreadq{display:flex; gap:var(--s2); align-items:center}
+.cnreadq input{flex:1; min-width:0; min-height:32px; padding:6px 12px; border:0; border-radius:var(--r-sm); outline:none; background:var(--fill-2);
+  color:var(--label); font:400 var(--t-body)/20px var(--font)}
+.cnreadq input:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+.cnreadq .prev{min-height:32px; padding:2px 14px; font-size:13px; color:var(--label)}
+.cnreadq .prev[disabled]{opacity:.6; cursor:progress}
+.cnblock{margin:0; max-height:280px; overflow:auto; padding:var(--s2) var(--s3); border-radius:var(--r-sm); background:var(--sheet-cell);
+  color:var(--label); font:400 12px/18px var(--mono); white-space:pre-wrap; overflow-wrap:anywhere}
+.cnblock[hidden]{display:none}
+.cnblock:focus-visible{outline:3px solid var(--ring); outline-offset:0}
+.cnreadst{color:var(--label-2)}
+.cnreadnote{color:var(--label)}
 
 /* the quiet caption under a reply that drew on a connection */
 .srcline{margin-top:4px; font:400 12px/16px var(--font); color:var(--label-2)}
 
 @media (max-width:899px){
   .cnkinds{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .cnbtns .prev,.cnpbtns .askbtn,.cntool .cnallow{min-height:44px}
+  .cnbtns .prev,.cnpbtns .askbtn,.cntool .cnallow,.cnreadq .prev,.cnreadq input{min-height:44px}
   .cnhow .howbtn{min-width:44px}
 }
+/* -----------------------------------------------------------------------------------------------------
+   TODAY (1.3, 47-today.js). A tab in the side panel beside "Work in progress" (the segmented control
+   #deskSeg), and a view of its own under 900 px (the "Today" tab). Grouped lists like the board: one
+   inset list per section, sentence-case headings, a small source caption under each row. Overdue tasks
+   in --red-text, an overlap note in --orange-text, past events in --label-2. 44 px targets throughout.
+   ----------------------------------------------------------------------------------------------------- */
+.desk > .card[hidden]{display:none}
+
+/* the segmented control */
+.deskseg{flex:none; display:flex; padding:2px; gap:2px; border-radius:9px; background:var(--segment-track)}
+.deskseg button{flex:1; min-height:44px; padding:0 12px; border-radius:7px; font:500 var(--t-footnote)/18px var(--font); color:var(--label);
+  cursor:pointer; transition:background-color var(--dur-fast) ease-out}
+.deskseg button[aria-selected="true"]{background:var(--segment-selected); box-shadow:0 1px 2px rgba(0,0,0,.12), 0 3px 8px rgba(0,0,0,.06); font-weight:600}
+.deskseg button:focus-visible{outline:3px solid var(--ring); outline-offset:1px}
+.app.deskfold .desk > .deskseg{display:none}
+
+/* the card */
+.card.today{display:flex; flex-direction:column; flex:0 1 auto; min-height:120px}
+.tdbody{display:flex; flex-direction:column; gap:var(--s4); min-height:0; overflow-y:auto}
+.tdbody .skel{background:var(--bg-cell); border-radius:var(--r-md)}
+.tdsec{display:flex; flex-direction:column; gap:var(--s1)}
+.tdh{margin:0; padding:0 var(--s1); font:600 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.tdlist{display:flex; flex-direction:column; background:var(--bg-cell); border-radius:var(--r-md); box-shadow:var(--shadow-1); overflow:hidden}
+.tdrow{position:relative; display:grid; grid-template-columns:minmax(0,1fr); padding:10px var(--s4); min-height:44px; box-sizing:border-box; align-content:center}
+.tdrow + .tdrow::before,.tdlist > * + .tdmore::before,.tdlist > * + .tderr::before,.tdlist > * + .tdempty::before{content:""; position:absolute; top:0; left:var(--s4); right:0; height:.5px; background:var(--separator)}
+.tdmain{display:flex; align-items:baseline; gap:var(--s2); min-width:0}
+.tdtitle{flex:1 1 auto; min-width:0; font:600 var(--t-subhead)/20px var(--font); color:var(--label); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tdwhen{flex:none; order:-1; font:500 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+.tdmain .tdtitle + .tdwhen{order:0}
+.tdsub{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tdsrc{font:400 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.tdcount{font:600 var(--t-footnote)/18px var(--font); color:var(--accent-text); font-variant-numeric:tabular-nums}
+.tdrow.now .tdcount{color:var(--green-text)}
+.tdwarn{font:500 var(--t-footnote)/18px var(--font); color:var(--orange-text)}
+.tdrow.past .tdtitle,.tdrow.past .tdwhen{color:var(--label-2); font-weight:400}
+.tdrow.unread .tdtitle::before{content:""; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background:var(--accent); vertical-align:1px}
+.tdrow.overdue .tdtitle,.tdrow.overdue .tdwhen{color:var(--red-text)}
+.tdneed{flex:none; font:600 var(--t-caption)/16px var(--font); color:var(--orange-text)}
+.tdrow.link{cursor:pointer}
+.tdrow.link:hover{background:var(--fill-3)}
+.tdrow.link:focus-visible{outline:3px solid var(--ring); outline-offset:-3px; border-radius:var(--r-md)}
+.tdmore,.tderr,.tdempty{position:relative; padding:10px var(--s4); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.tderr{color:var(--red-text)}
+.tdbody > .tdempty{background:var(--bg-cell); border-radius:var(--r-md)}
+
+/* tasks: a check button, the Add field */
+.tdrow:has(.tdcheck){grid-template-columns:44px minmax(0,1fr); column-gap:var(--s1); padding-left:var(--s2)}
+.tdrow:has(.tdcheck) > :not(.tdcheck){grid-column:2}
+.tdcheck{grid-row:1 / span 3; align-self:center; width:44px; height:44px; display:grid; place-items:center; border-radius:22px; color:var(--label-2); cursor:pointer}
+.tdcheck:hover{color:var(--accent-text); background:var(--fill-3)}
+.tdcheck svg.i{width:22px; height:22px}
+.tdcheck:disabled{color:var(--green-text)}
+.tdrow.doneing .tdtitle{text-decoration:line-through; color:var(--label-2)}
+.tdadd{display:flex; gap:var(--s2); margin-top:var(--s2)}
+.tdadd input{flex:1; min-width:0; min-height:44px; padding:0 var(--s3); border:0; border-radius:var(--r-sm); background:var(--fill-2);
+  font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.tdadd input::placeholder{color:var(--placeholder)}
+.tdadd input:focus-visible{outline:3px solid var(--ring); outline-offset:1px}
+.tdaddgo{min-height:44px; min-width:64px; padding:0 var(--s4); border-radius:var(--r-sm); background:var(--accent-fill); color:var(--on-accent);
+  font:600 var(--t-subhead)/20px var(--font); cursor:pointer}
+.tdaddgo:disabled{opacity:.6}
+
+/* footer: where the words go, the sources, the record */
+.tdfoot{flex:none; display:flex; flex-direction:column; gap:2px; padding:var(--s3) var(--s1) 0; font:400 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.tdfoot:empty{display:none}
+.tdrec{align-self:flex-start; min-height:44px; padding:0; color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.tdrec:hover{text-decoration:underline; text-underline-offset:3px}
+
+/* the brief's card in the conversation */
+.tdbrief .brow{cursor:default}
+.tdbrief .brow[title]{cursor:pointer}
+
+@media (prefers-reduced-motion: reduce){ .deskseg button,.tdrow.link{transition:none} }
+
+/* narrow: Today is a view of its own (the tab bar's "Today"); the segmented control is not shown */
+@media (max-width:899px){
+  .deskseg{display:none}
+  .app[data-view="today"] .conv{display:none}
+  .app[data-view="today"] .desk,.app.withterm[data-view="today"] .desk{display:flex; border-left:0; padding:var(--s4)}
+  .app[data-view="today"] .desk > .card:not(.today){display:none}
+  .app[data-view="today"] .desk > #todayCard{display:flex}
+  .app[data-view="today"] .tdbody{overflow:visible}
+  .app[data-view="projects"] .desk > #todayCard{display:none}
+  .app[data-view="projects"] .desk > #workCard{display:flex}
+  .tdrow{padding-top:12px; padding-bottom:12px}
+}
+/* -----------------------------------------------------------------------------------------------------
+   TASKS AND REMINDERS (1.3, 48-tasks.js). A reminder that has come due is a live card with a blue rail,
+   Done / Snooze 10 min / Later…; a change made by voice is a quiet line with Undo. Settings › Reminders
+   holds the spoken-reminders switch and quiet hours. Targets are 44 px; motion follows the cards' own.
+   ----------------------------------------------------------------------------------------------------- */
+.lcard.k-reminder{box-shadow:inset 3px 0 0 var(--accent)}
+.k-reminder .lcw{color:var(--accent-text)} .k-reminder .lcw::before{background:var(--accent)}
+.lcard.k-reminder.answered{box-shadow:inset 3px 0 0 var(--label-3)}
+.k-reminder .cbtn,.lcmenu .cbtn{min-height:44px; padding:6px 16px}
+.lcmenu{display:flex; gap:var(--s2); flex-wrap:wrap; padding:var(--s2) 0 0}
+.lcmenu[hidden]{display:none}
+.qline.qtask::before{background:var(--accent)}
+.qline.qtask .qundo{min-height:32px}
+@media (max-width:900px){ .qline .qundo,.qline.qtask .qundo{min-height:44px} }
+
+/* Settings › Reminders: two time fields side by side */
+.quiettimes{display:flex; align-items:center; gap:var(--s3); flex-wrap:wrap}
+.quiettimes.off{opacity:.55}
+.quiettimes label{font:400 var(--t-body)/20px var(--font); color:var(--label-2)}
+.quiettimes input[type="time"]{font:400 var(--t-body)/20px var(--font); color:var(--label); background:var(--fill-2); border:0; border-radius:var(--r-sm);
+  min-height:44px; padding:6px 12px; font-variant-numeric:tabular-nums; color-scheme:light dark}
+.quiettimes input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--red)}
+.quiettimes input:focus-visible{outline:3px solid var(--ring); outline-offset:2px}
+@media (prefers-reduced-motion: reduce){ .k-reminder.new{animation:none} }
+
+/* Settings › Reminders › Scheduled (1.3 item 15): each timed instruction, when it next comes due, and ✕ */
+.schedrow{flex-wrap:wrap}
+.schedrow .schednext{order:2; flex-basis:100%; white-space:normal}
+.schedx{flex:none; display:grid; place-items:center; width:44px; height:44px; margin:-8px -10px -8px 0; border:0; border-radius:50%;
+  background:transparent; color:var(--label-2); font:600 13px/1 var(--font); cursor:pointer}
+.schedx:hover{color:var(--red-text)}   /* on --red-tint it was 4.06:1 in dark, on --fill-3 4.13 (2026-12-21) */
+.schedx:focus-visible{outline:3px solid var(--ring); outline-offset:-3px}
+.schedx:disabled{opacity:.5; cursor:default}
+/* Today › Results: a scheduled run's state word */
+.tdrunst{flex:none; font:600 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.tdrunst.needs_you{color:var(--orange-text)}
+.tdrunst.finished{color:var(--green-text)}
+.tdrunst.failed,.tdrunst.stopped{color:var(--red-text)}
+/* -----------------------------------------------------------------------------------------------------
+   RECORD (1.3, 49-record.js). The third tab of the side panel (#deskSeg) and, under 900 px, a view of its
+   own with Back. A sentence of what left this PC today, two tabs (Actions | Sent out), how far back, and
+   one grouped list: time, the line, the user's own words in --label-2, Undo. 44 px targets throughout.
+   Also the connections' "Never leaves this PC" switch and the "See what left this PC" link.
+   ----------------------------------------------------------------------------------------------------- */
+.card.record{display:flex; flex-direction:column; gap:var(--s3); flex:0 1 auto; min-height:120px}
+.card.record .mhead{display:flex; align-items:center; gap:var(--s2)}
+.recback{display:none; align-items:center; gap:2px; min-height:44px; padding:0 var(--s2) 0 0; color:var(--accent-text);
+  font:500 var(--t-body)/20px var(--font); cursor:pointer}
+.recback svg.i{width:20px; height:20px}
+.recback:focus-visible{outline:3px solid var(--ring); outline-offset:1px; border-radius:var(--r-sm)}
+.recsum{margin:0; padding:0 var(--s1); font:400 var(--t-subhead)/20px var(--font); color:var(--label)}
+
+.recseg,.recdays{flex:none; display:flex; padding:2px; gap:2px; border-radius:9px; background:var(--segment-track)}
+.recseg button,.recdays button{flex:1; min-height:44px; padding:0 12px; border-radius:7px; font:500 var(--t-footnote)/18px var(--font);
+  color:var(--label); cursor:pointer; transition:background-color var(--dur-fast) ease-out}
+.recdays button{min-height:36px}
+.recseg button[aria-selected="true"],.recdays button[aria-checked="true"]{background:var(--segment-selected);
+  box-shadow:0 1px 2px rgba(0,0,0,.12), 0 3px 8px rgba(0,0,0,.06); font-weight:600}
+.recseg button:focus-visible,.recdays button:focus-visible{outline:3px solid var(--ring); outline-offset:1px}
+
+.reclist{display:flex; flex-direction:column; min-height:0; overflow-y:auto; background:var(--bg-cell); border-radius:var(--r-md); box-shadow:var(--shadow-1)}
+.reclist .skel{background:var(--bg-cell); border-radius:var(--r-md)}
+.recrow{position:relative; display:flex; flex-direction:column; gap:2px; padding:10px var(--s4); min-height:44px; box-sizing:border-box}
+.recrow + .recrow::before{content:""; position:absolute; top:0; left:var(--s4); right:0; height:.5px; background:var(--separator)}
+.recmain{display:flex; align-items:baseline; gap:var(--s2); min-width:0}
+.recwhen{flex:none; font:500 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+.recline{flex:1 1 auto; min-width:0; font:400 var(--t-subhead)/20px var(--font); color:var(--label); overflow-wrap:anywhere}
+.recmeta,.recsrc,.recheld{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); overflow-wrap:anywhere}
+.recsaid{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); font-style:italic; overflow-wrap:anywhere}
+.recheld{color:var(--orange-text)}
+.recrow.r-failed .recline{color:var(--red-text)}
+.recrow.undone .recline{text-decoration:line-through; color:var(--label-2)}
+.recstate{font:600 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.recchip{flex:none; padding:1px 8px; border-radius:var(--r-pill); background:var(--fill-2); color:var(--label); font:500 12px/18px var(--font)}
+.recundo{align-self:flex-start; min-height:44px; min-width:64px; padding:0 var(--s3); margin:2px 0 -6px -12px; border-radius:var(--r-sm);
+  color:var(--accent-text); font:600 var(--t-footnote)/18px var(--font); cursor:pointer}
+.recundo:hover{background:var(--fill-3)}
+.recundo:focus-visible,.recitems:focus-visible{outline:3px solid var(--ring); outline-offset:1px}
+.recitems{min-height:44px; padding:0 4px; color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer;
+  text-decoration:underline; text-underline-offset:3px}
+.recids{margin:0; padding:var(--s2) var(--s3); list-style:none; border-radius:var(--r-sm); background:var(--fill-3);
+  font:400 12px/18px var(--mono); color:var(--label); overflow-wrap:anywhere}
+.recids[hidden]{display:none}
+.recempty{padding:12px var(--s4); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+
+/* Settings › Connections: the switches under a connection, the link to the record */
+.cnflag{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:var(--s3); min-height:44px}
+.cnflag > span{font:400 var(--t-body)/20px var(--font); color:var(--label)}
+.cnflag > .foot{grid-column:1 / -1}
+.cnreclink{align-self:flex-start; min-height:44px; padding:0; color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.cnreclink:hover{text-decoration:underline; text-underline-offset:3px}
+.cnreclink:focus-visible{outline:3px solid var(--ring); outline-offset:1px; border-radius:var(--r-sm)}
+
+@media (prefers-reduced-motion: reduce){ .recseg button,.recdays button{transition:none} }
+
+/* narrow: the Record is a view of its own (Today's footer, Settings › Connections), with Back */
+@media (max-width:899px){
+  .recback{display:inline-flex}
+  .app[data-view="record"] .conv{display:none}
+  .app[data-view="record"] .desk,.app.withterm[data-view="record"] .desk{display:flex; border-left:0; padding:var(--s4)}
+  .app[data-view="record"] .desk > .card:not(.record){display:none}
+  .app[data-view="record"] .desk > #recordCard{display:flex}
+  .app[data-view="record"] .reclist{overflow:visible}
+  .app:not([data-view="record"]) .desk > #recordCard{display:none}
+  .recrow{padding-top:12px; padding-bottom:12px}
+  .recdays button{min-height:44px}
+}
+/* Workbench jobs (1.3 item 14): the result card, Today's Results row actions, and the Copy back… sheet */
+.lcard.k-result{box-shadow:inset 3px 0 0 var(--green-text)}   /* --green was 1.99:1 in light (2026-12-21) */
+.k-result .lcw{color:var(--green-text)}
+.k-result .cbtn{min-height:44px; padding:6px 16px}
+.tdacts{display:flex; gap:var(--s2); flex-wrap:wrap; margin-top:var(--s2)}
+.tdacts .cbtn{min-height:44px; padding:6px 16px}
+
+.wbback{position:fixed; inset:0; z-index:90; background:var(--scrim); display:flex; align-items:center; justify-content:center; padding:var(--s4)}
+.wbsheet{width:min(640px, 100%); max-height:min(80vh, 720px); display:flex; flex-direction:column; gap:var(--s3); padding:var(--s5);
+  border-radius:var(--r-lg); background:var(--sheet); color:var(--label); box-shadow:var(--shadow-sheet); animation:wbin var(--dur) var(--ease) both}
+.wbsheet h2{margin:0; font:600 var(--t-headline)/22px var(--font)}
+.wblead{margin:0; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.wblist{list-style:none; margin:0; padding:0; overflow:auto; min-height:0; border-radius:var(--r-md); background:var(--sheet-cell)}
+.wbitem{display:flex; align-items:flex-start; gap:var(--s3); padding:10px var(--s4); min-height:44px; box-sizing:border-box}
+.wbitem + .wbitem{box-shadow:inset 0 .5px 0 var(--separator-soft)}
+.wbact{flex:none; min-width:64px; font:600 var(--t-footnote)/20px var(--font); color:var(--accent-text)}
+.wbitem.a-overwrite .wbact{color:var(--orange-text)}
+.wbitem.a-skip .wbact{color:var(--label-2)}
+.wbmain{flex:1; min-width:0}
+.wbto{font:400 var(--t-footnote)/20px var(--mono); color:var(--label); overflow-wrap:anywhere}
+.wbitem.a-skip .wbto{color:var(--label-2)}
+.wbsub{font:400 var(--t-caption)/16px var(--font); color:var(--label-2); overflow-wrap:anywhere}
+.wbsize{flex:none; font:400 var(--t-caption)/20px var(--mono); color:var(--label-2)}
+.wbfoot{display:flex; justify-content:flex-end; gap:var(--s2); flex-wrap:wrap}
+.wbfoot .cbtn{min-height:44px; padding:6px 18px; font-size:var(--t-subhead)}
+@keyframes wbin{from{opacity:0; transform:translateY(12px)}to{opacity:1; transform:none}}
+@media (max-width:600px){ .wbback{align-items:flex-end; padding:0} .wbsheet{width:100%; max-height:88vh; border-radius:var(--r-lg) var(--r-lg) 0 0} }
+@media (prefers-reduced-motion: reduce){ .wbsheet{animation:none} .k-result.new{animation:none} }
 </style>
 </head>
 <body>
@@ -1646,7 +1895,31 @@ div.lcqs{padding:0}
 
   <aside class="desk" aria-label="Inspector">
     <button type="button" class="deskrail" id="deskOpen" title="Show the side panel" aria-label="Show the side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m11 9-3 3 3 3"/></svg><b class="deskneed" id="deskNeed" hidden></b></button>
-    <div class="card work">
+    <div class="deskseg" id="deskSeg" role="tablist" aria-label="Side panel">
+      <button type="button" role="tab" id="deskTabToday" data-desk="today" aria-selected="false" aria-controls="todayCard" tabindex="-1">Today</button>
+      <button type="button" role="tab" id="deskTabWork" data-desk="work" aria-selected="true" aria-controls="workCard" tabindex="0">Work in progress</button>
+      <button type="button" role="tab" id="deskTabRecord" data-desk="record" aria-selected="false" aria-controls="recordCard" tabindex="-1">Record</button>
+    </div>
+    <div class="card record" id="recordCard" role="tabpanel" aria-labelledby="deskTabRecord" hidden>
+      <div class="mhead"><button type="button" class="recback" id="recBack" aria-label="Back to Today"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>Today</span></button><h2 class="ttl" id="recTitle">Record</h2></div>
+      <p class="recsum" id="recSum" aria-live="polite"></p>
+      <div class="recseg" id="recTabs" role="tablist" aria-label="Record">
+        <button type="button" role="tab" id="recTabActions" data-rtab="actions" aria-selected="true" aria-controls="recList" tabindex="0">Actions</button>
+        <button type="button" role="tab" id="recTabSent" data-rtab="sent" aria-selected="false" aria-controls="recList" tabindex="-1">Sent out</button>
+      </div>
+      <div class="recdays" id="recDays" role="radiogroup" aria-label="How far back">
+        <button type="button" role="radio" data-days="1" aria-checked="true">Today</button>
+        <button type="button" role="radio" data-days="7" aria-checked="false" tabindex="-1">7 days</button>
+        <button type="button" role="radio" data-days="30" aria-checked="false" tabindex="-1">30 days</button>
+      </div>
+      <div class="reclist" id="recList" role="tabpanel" aria-labelledby="recTabActions" aria-busy="true"></div>
+    </div>
+    <div class="card today" id="todayCard" role="tabpanel" aria-labelledby="deskTabToday" hidden>
+      <div class="mhead"><h2 class="ttl" id="todayTitle">Today</h2><span class="pill" id="todayDay"></span></div>
+      <div class="tdbody" id="todayBody" aria-live="polite" aria-busy="true"></div>
+      <div class="tdfoot" id="todayFoot"></div>
+    </div>
+    <div class="card work" id="workCard" role="tabpanel" aria-labelledby="deskTabWork">
       <div class="mhead"><h2 class="ttl">Work in progress</h2><span class="pill" id="sessCount">—</span><button type="button" class="deskfoldbtn" id="deskFold" aria-expanded="true" aria-controls="sessList" title="Hide the side panel" aria-label="Hide the side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></svg></button></div>
       <div class="sess" id="sessList"></div>
     </div>
@@ -1676,6 +1949,7 @@ div.lcqs{padding:0}
 
   <nav class="tabbar" id="tabBar" aria-label="Views">
     <button type="button" class="tab" data-view="luke" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>Luke</span></button>
+    <button type="button" class="tab" data-view="today"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg><span>Today</span></button>
     <button type="button" class="tab" data-view="projects"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Projects</span><b class="tabbadge" id="tabNeed" hidden></b></button>
     <button type="button" class="tab" data-view="sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg><span>Sessions</span></button>
     <button type="button" class="tab" data-view="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span></button>
@@ -1829,6 +2103,7 @@ div.lcqs{padding:0}
   <div class="sethead"><h2 id="setTitle">Settings</h2><button type="button" class="close" id="closeBtn" title="Close" aria-label="Close settings">Done</button></div>
   <nav class="setnav" id="setNav" aria-label="Settings sections">
     <button type="button" data-sec="secGeneral" class="on">General</button>
+    <button type="button" data-sec="secReminders">Reminders</button>
     <button type="button" data-sec="secVoice">Voice</button>
     <button type="button" data-sec="secListen">Listening</button>
     <button type="button" data-sec="secModel">Model</button>
@@ -1850,6 +2125,19 @@ div.lcqs{padding:0}
       <div class="set"><label for="s-appearance">Appearance</label><select id="s-appearance"><option value="dark">Dark (default)</option><option value="system">Follow the system</option><option value="light">Light</option></select><small class="foot">Dark by default. “Follow the system” matches your computer’s light or dark mode.</small></div>
       <div class="set" id="zoomSet"><label id="zoomLbl">Zoom</label><div class="zoomctl" role="group" aria-labelledby="zoomLbl"><button type="button" class="prev" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" aria-live="polite">100%</span><button type="button" class="prev" id="zoomIn" aria-label="Zoom in">+</button><button type="button" class="prev" id="zoomReset">Reset</button></div><small class="foot">Or hold Ctrl and scroll, or press Ctrl + = and Ctrl + −. Ctrl + 0 resets it.</small></div>
       <div class="set"><label for="s-length">Reply length</label><select id="s-length"><option value="brief">Brief — a sentence or two (recommended)</option><option value="normal">Normal — up to four sentences</option><option value="detailed">Detailed — as long as it takes</option></select><small class="foot">How much he says by default; you can always ask for more.</small></div>
+    </div>
+  </section>
+
+  <!-- Settings > Reminders (1.3, 48-tasks.js; server prefs speak_reminders, quiet_on, quiet_from, quiet_to) -->
+  <section class="group" id="secReminders" aria-labelledby="gh11">
+    <h3 class="ghead" id="gh11">Reminders</h3>
+    <div class="list">
+      <div class="sw"><span>Speak reminders</span><div class="toggle on" id="t-remspeak" role="switch" tabindex="0" aria-checked="true" aria-label="Speak reminders"></div><small class="foot">He says a reminder aloud when it comes due. Off: a card and your phone only.</small></div>
+      <div class="sw"><span>Quiet hours</span><div class="toggle on" id="t-quiet" role="switch" tabindex="0" aria-checked="true" aria-label="Quiet hours"></div><small class="foot">Never spoken during a calendar event; shown and sent to your phone instead.</small></div>
+      <div class="set"><div class="quiettimes" id="quietTimes" role="group" aria-label="Quiet hours"><label for="s-quietFrom">From</label><input type="time" id="s-quietFrom" value="22:00" step="60" aria-describedby="quietNote"><label for="s-quietTo">to</label><input type="time" id="s-quietTo" value="07:00" step="60" aria-describedby="quietNote"></div><small class="foot">No reminder is said aloud between these times. They can cross midnight.</small><small class="fieldnote" id="quietNote" aria-live="polite"></small></div>
+      <div class="set"><div class="quiettimes" id="briefTimes" role="group" aria-label="Brief times"><label for="s-briefMorning">Morning brief</label><input type="time" id="s-briefMorning" value="" step="60" aria-describedby="briefNote"><label for="s-briefEvening">Evening brief</label><input type="time" id="s-briefEvening" value="" step="60" aria-describedby="briefNote"></div><small class="foot">He gives you the day’s brief at these times. Leave a time empty to turn it off.</small><small class="fieldnote" id="briefNote" aria-live="polite"></small></div>
+      <div class="sw"><span>Wake the PC for scheduled work</span><div class="toggle" id="t-wakesched" role="switch" tabindex="0" aria-checked="false" aria-label="Wake the PC for scheduled work"></div><small class="foot">Needs wake timers allowed in Windows power options.</small></div>
+      <div class="set" id="schedSet"><label id="schedHead">Scheduled</label><div id="schedList" class="vlist" role="list" aria-labelledby="schedHead"></div><small class="foot">Work set to start at a time. ✕ cancels it.</small></div>
     </div>
   </section>
 
@@ -2100,7 +2388,7 @@ function notify(text, level='info', key){
 }
 function resolveAlert(key){ if(alerts.delete(key)){ unseen.delete(key); updateBell(); renderAlerts(); } }
 function showToast(text,level,act){ const el=$('toast'); el.className='toast show '+level; el.textContent=text;
-  if(act&&act.text&&typeof act.go==='function'){ const a=document.createElement('span'); a.className='tact'; a.textContent=act.text;      // one way back, for a few seconds
+  if(act&&act.text&&typeof act.go==='function'){ const a=document.createElement('button'); a.type='button'; a.className='tact'; a.textContent=act.text;   // a button: Tab and Enter reach it (2026-12-21)      // one way back, for a few seconds
     a.onclick=()=>{ clearTimeout(toastTimer); el.className='toast'; try{ act.go(); }catch(e){ console.warn('LUKE toast:',e); } }; el.appendChild(a); }
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>{el.className='toast';},act?10000:4500); }
 // The inbox lives in the Alerts popover (2026-12-19): its count is part of the badge for as long as anything waits.
@@ -2242,7 +2530,9 @@ async function pollStats(){
     try{ termSeen(s.term); }catch(e){ console.warn('LUKE sessions:',e); }
     try{ phoneSeen(s.phone); }catch(e){ console.warn('LUKE phone:',e); }
     try{ rtSeen(s); }catch(e){ console.warn('LUKE rules/instructions:',e); }
-    try{ learnSeen(s); }catch(e){ console.warn('LUKE learning:',e); }   // a memory learned from what you said (41-learn.js)
+    try{ learnSeen(s); }catch(e){ console.warn('LUKE learning:',e); }
+    try{ tasksSeen(s.tasks); }catch(e){ console.warn('LUKE reminders:',e); }
+    try{ todaySeen(s.today, s.tasks); }catch(e){ console.warn('LUKE today:',e); }   // the Today panel and a brief at a set time (47-today.js)   // the list and reminders (48-tasks.js)   // a memory learned from what you said (41-learn.js)
     try{ pollKick(s); }catch(e){}                                  // something moved: the session list and inbox now   // always-allow offers, chained instructions      // the session host's sessions changed
     // The page file changed on disk (an update): reload quietly once nothing is going on.
     if(s.ui){ if(!uiVer) uiVer=s.ui; else if(s.ui!==uiVer && !busy && !speaking && !ttsBusy && !$('in').value.trim() && !pendingAccess && !pendingSend && !pendingStart && !pendingPick && !(opening&&!opening.done) && !pendingAnswer && !pendingDo && !compose && !parked && !pendingFor && !tune.on && !tune.starting && !TERM.perm && !TERM.copy){ try{sessionStorage.setItem('luke.quiet','1')}catch(e){} location.reload(); return; } }
@@ -2873,6 +3163,13 @@ function closeWords(said, msg){ const W=s=>(String(s||'').toLowerCase().match(/[
   const all=W(msg); if(!all.length) return false; if(all.length<=5) return true;
   const have=new Set(W(said)), want=all.filter(w=>w.length>=4); if(!want.length) return true;
   return want.filter(w=>have.has(w)||[...have].some(h=>h.length>=4&&(h.startsWith(w.slice(0,5))||w.startsWith(h.slice(0,5))))).length*2>=want.length; }
+// Stricter (1.3), for a list item or a reminder: no short-text shortcut; numbers must be his (luke_brain.own_words).
+function ownWords(said, text){ const W=s=>(String(s||'').toLowerCase().match(/[a-z0-9’']+/g)||[]).map(squash).filter(Boolean);
+  const all=W(text); if(!all.length) return false; const have=new Set(W(said));
+  if(all.some(w=>/^\d+$/.test(w) && !have.has(w))) return false;
+  const want=all.filter(w=>w.length>=4 && !/^\d+$/.test(w)); if(!want.length) return all.every(w=>have.has(w));
+  const hit=want.filter(w=>have.has(w)||[...have].some(h=>h.length>=4&&(h.startsWith(w.slice(0,5))||w.startsWith(h.slice(0,5))))).length;
+  return hit>0 && hit*2>=want.length; }
 function saidWords(said, msg){ const W=s=>(String(s||'').toLowerCase().match(/[a-z0-9’']+/g)||[]).map(squash).filter(Boolean);
   const have=new Set(W(said)), want=W(msg); return want.length>0 && want.every(w=>have.has(w)); }
 function showUser(text){ if(!text||synthTurn) return; addMsg('user',text); history.push({role:'user',content:text,t:Date.now()}); saveHistory(); }
@@ -3320,7 +3617,11 @@ async function localCommand(text){ const tidy=()=>{ const ta=$('in'); ta.value='
 const BRIEF_RE=/^(?:please\s+)?(?:(?:brief|breathe|breeze) me|(?:give me|what(?:'s| is)) (?:a|an|the|my) (?:daily |morning )?(?:briefing|brief|rundown|update)|what did i miss|(?:daily|morning) briefing|catch me up)[\s.!?]*$/i;
 const BRIEF_LAB={waiting:'Waiting on you',running:'Running',finished:'Finished',stopped:'Stopped'};
 // auto = the first visit of the day. Returns false when there was nothing to report (the caller then just greets).
+// 1.3: with a server that has Today (/brain/today), the brief is the day's facts, worded by the model only when the
+// server's check passes (briefToday in 47-today.js); an older server keeps the transcript-only path below.
 async function briefing(auto){
+  { let td=null; try{ td=await termApi('/brain/today?brief=1&fresh=1'); }catch(e){}
+    if(td && td.v && td.brief && Array.isArray(td.brief.facts) && typeof briefToday==='function') return briefToday(td, auto); }
   const away=prevSeen?(Date.now()-prevSeen)/3600000:16, hours=Math.max(auto?8:12, Math.min(48, away+0.5));
   let d=null; try{ d=await (await fetch('/briefing?hours='+hours.toFixed(1))).json(); }catch(e){}
   try{ localStorage.setItem('luke.lastBrief', String(Date.now())); }catch(e){}
@@ -3346,7 +3647,7 @@ async function briefing(auto){
   const ask=`[Give the user a spoken briefing in ${auto?'two sentences at most':'three sentences at most'}${auto?`, opening with a natural greeting along the lines of "${timeOfDay()}"`:''}. Go through the groups below in order. A project belongs ONLY to the group it is listed under: never say a project is waiting on the user unless it is under WAITING ON THE USER, and if that group says "none", say in a few words that nothing is waiting on them. For each project say what it is for and where it stands, in a clause or a sentence; for one that is waiting, say what it needs from them. Close with a few words on the machine only if the reading below is not steady. Plain everyday words, one person to another. No lists, no IDs, no sizes.]\n\nThe user's Claude Code projects over the last ${Math.round(d.hours)} hours:\n\n${group('waiting','WAITING ON THE USER')}\n\n${group('finished','FINISHED')}\n\n${group('running','STILL RUNNING')}\n\n${group('stopped','STOPPED PARTWAY')}\n\nMachine: ${machine}.`;
   const my=++runId; busy=true; greeting=true; app.classList.add('thinking'); setState('THINKING','on'); updateStop();
   const bodyEl=addMsg('assistant',''), msgEl=bodyEl.parentElement; bodyEl.classList.add('cursor');
-  const r=await streamReply(bodyEl,[{role:'system',content:persona()},{role:'user',content:ask}],300,false);
+  const r=await streamReply(bodyEl,[{role:'system',content:persona()},{role:'user',content:ask}],300,false,{purpose:'brief'});
   if(my!==runId){ bodyEl.classList.remove('cursor'); if(!r.acc) msgEl.remove(); return true; }
   currentAbort=null; greeting=false; const acc=r.acc; if(acc) r.finish();
   bodyEl.classList.remove('cursor'); bodyEl.innerHTML=mdLite(acc||'The summary above is what I have.'); msgEl.dataset.raw=acc;
@@ -3538,11 +3839,12 @@ async function runActions(acts, said, spoke, shown, info){
     // The project is the model's word for it. Unless you named it yourself this turn, no window is opened without a
     // question (text a session wrote is in front of the model, and must never be able to open a project by itself).
     const namedIt=namesIt(said||'',x[0]||'');
-    if(opens && x[0]){ did=true; await startCommand('', x[0], !(a.verb==='start_session'&&NEW_RE.test(said||'')), spoke, null, {confirm:!S.takeCharge, askAfter:!OPEN_WORDS.test(said||'')}); }
+    if(opens && x[0]){ did=true; await startCommand('', x[0], !(a.verb==='start_session'&&NEW_RE.test(said||'')), spoke, null, {confirm:!S.takeCharge||!namedIt, askAfter:!OPEN_WORDS.test(said||'')}); }   // not named by you: asked first (2026-12-21)
     else if(a.verb==='tell' && x[0] && x[1]){ did=true; if(!(await tellCommand('', x[0], x.slice(1).join(' | '), false, null, said||'', info, {confirm:!S.takeCharge, fresh:wantsNew}))) localReply('',`I couldn’t find a project called ${x[0]} to pass that to.`); }
     else if(a.verb==='interrupt' && x[0] && (!yoursToDo('interrupt', x, said) || (info&&info.barge))){ did=true; await whenQuiet(8000); askDo('interrupt', x, ''); }
     else if(a.verb==='interrupt' && x[0]){ did=true; const r=await termApi('/phonelink/interrupt',{project:x[0]}).catch(()=>null);
       localReply('', (r&&r.text)||'I’m sorry, I couldn’t stop it.'); }
+    else if(a.verb==='remember' && x[0] && !closeWords(said||'', x[0])){ done.add('remember'); await whenQuiet(8000); askDo('remember', x, ''); }   // mostly not your words: asked (2026-12-21)
     else if(a.verb==='remember' && x[0]){ done.add('remember'); const d=await postNote({text:x[0]}); if(d) showToast('Noted.','good'); else { await whenQuiet(8000); localReply('','I couldn’t save that note: my server didn’t answer.'); } }
     else if(a.verb==='forget' && x[0]){ done.add('forget'); const d=await postNote({forget_match:x[0]}); if(d&&d.removed) showToast('Forgotten: '+d.removed,'good'); else { await whenQuiet(8000); localReply('', d?'I had no note like that, so nothing was forgotten.':'I couldn’t reach my notes: my server didn’t answer.'); } }
     else if(a.verb==='brief') briefing(false);
@@ -3562,17 +3864,23 @@ async function runActions(acts, said, spoke, shown, info){
   const r=refused.find(a=>!done.has(a.verb) && DO_ASK[a.verb] && ((other&&other.kind===a.verb) || empty));
   if(r){ await whenQuiet(8000); askDo(r.verb, r.args, ''); return; }
   if(other && !done.has(other.kind)){ await whenQuiet(8000); localReply('', other.undo); } }
-const BRAIN_VERBS=new Set(['answer','go','end','away','alias','confirm','cancel','rule','when','unwhen','set']);
+const BRAIN_VERBS=new Set(['answer','go','end','away','alias','confirm','cancel','rule','when','unwhen','set','task','remind','job']);
 // An action that presses keys in a session, closes or stops one, writes a permission rule or arms a chained instruction
 // is the model's choice; it is carried out without a question only when your own words this turn name the project
 // (namesIt) and, for a chained tell, the message is mostly yours (closeWords), as for a tell (2026-12-19). Text the
 // model read (a session's report, a file) can never arm one by itself. luke_brain.ask_first is the same rule server-side.
 function yoursToDo(verb, x, said){ x=x||[]; said=said||'';
+  if(verb==='task') return taskYours(x, said);                                   // 48-tasks.js (luke_brain._task_ask)
+  if(verb==='remind') return ownWords(said, x.slice(1).join(' | ')) && closeWords(said, x[0]||'');
+  if(verb==='job') return jobYours(x, said);                                      // 51-workbench.js (luke_brain._job_ask)
   if(verb==='answer'||verb==='end'||verb==='rule'||verb==='interrupt') return namesIt(said, x[0]||'');
   if(verb==='when'){ if(!namesIt(said, x[0]||'')) return false; const then=String(x[2]||'').toLowerCase();
     if(/^(?:tell|send|pass|ask|message)$/.test(then)) return namesIt(said, x[3]||'') && closeWords(said, x.slice(4).join(' | '));
     if(/^(?:interrupt|stop|halt|esc)$/.test(then)) return namesIt(said, x[3]||'');
-    return true; }
+    // a scheduled session (1.3 item 15) is armed only when you named where it runs and the instruction is yours
+    if(/^(?:session|run|start|start session|new session)$/.test(then)) return namesIt(said, x[3]||'') && closeWords(said, x.slice(4).join(' | '));
+    if(/^(?:notify|say|tell me|remind|let me know|me)$/.test(then)) return true;
+    return false; }
   return true; }
 // The brain's own verbs. Over his voice (said while he talked, without his name) answer / end / away ask once, as a tell does.
 async function brainVerb(a, said, info, spoke){ const x=a.args||[], barge=!!(info&&info.barge);
@@ -3587,6 +3895,8 @@ async function brainVerb(a, said, info, spoke){ const x=a.args||[], barge=!!(inf
   if((barge || !S.takeCharge || !mine) && DO_ASK[a.verb]){ await whenQuiet(8000); askDo(a.verb, x, ''); return true; }   // ask first
   const r=await brainAct(a.verb, x, {said:said||'', confirmed:mine}); await whenQuiet(8000);
   if(r.ask && DO_ASK[a.verb]){ askDo(a.verb, x, ''); return true; }              // the server's own check asked back
+  if(a.verb==='task'||a.verb==='remind'){ tasksAfter(r); return !!r.ok; }       // a quiet line with Undo (48-tasks.js)
+  if(a.verb==='job') try{ wbLoad(); }catch(e){}                                  // 51-workbench.js
   if(r.text) localReply('', r.text);
   if(a.verb==='answer'||a.verb==='end'){ try{ $('termCards')._k=''; termRefresh(); }catch(e){} }
   return !!r.ok; }
@@ -3596,11 +3906,13 @@ function lengthNote(){ return S.length==='detailed' ? '[Length: answer as fully 
   : '[Length: this is spoken aloud. One or two short sentences, 40 words at most. Go past that only if they ask for detail, a list, or something written out. Do not say their name in this reply.]'; }
 
 // Streams one reply into a bubble and speaks each sentence as soon as it is complete.
-async function streamReply(bodyEl, messages, maxTokens, think){
+// opt.silent (1.3, the brief): nothing is drawn or spoken while it streams; the caller checks the words first.
+// opt.purpose (1.3): 'brief' names the request in what left this PC (the server's record, luke_egress).
+async function streamReply(bodyEl, messages, maxTokens, think, opt){
   const out={acc:'', stopped:false, failed:'', timings:null, nTok:0, t0:performance.now(), tFirst:0, actions:[]}; let raw='';
-  const spk=makeSpeaker(); echoText=''; currentAbort=new AbortController();
+  const silent=!!(opt&&opt.silent), spk=silent?{feed(){}}:makeSpeaker(); if(!silent) echoText=''; currentAbort=new AbortController();
   try{
-    const res=await fetch(CFG.apiBase+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},signal:currentAbort.signal,
+    const res=await fetch(CFG.apiBase+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',...(opt&&opt.purpose?{'X-Luke-Purpose':String(opt.purpose)}:{})},signal:currentAbort.signal,
       body:JSON.stringify({model:CFG.model,messages,stream:true,temperature:S.temp,top_p:CFG.params.top_p,max_tokens:maxTokens,chat_template_kwargs:{enable_thinking:!!think},timings_per_token:true,claude:{model:S.claudeModel,effort:S.claudeEffort,share:!!S.shareProfile}})});
     if(!res.ok) throw new Error((res.headers.get('Content-Type')||'').startsWith('text/plain') ? (await res.text()).slice(0,260) : 'model server returned '+res.status);
     const reader=res.body.getReader(), dec=new TextDecoder(); let buf='';
@@ -3608,9 +3920,9 @@ async function streamReply(bodyEl, messages, maxTokens, think){
       for(const line of lines){ const t=line.trim(); if(!t.startsWith('data:'))continue; const pl=t.slice(5).trim(); if(pl==='[DONE]')continue;
         try{ const j=JSON.parse(pl); if(j.luke&&Array.isArray(j.luke.sources)){ out.sources=j.luke.sources.map(String).filter(Boolean).slice(0,12); out.how=j.luke.how||''; } if(j.timings) out.timings=j.timings; if(j.claude) out.claude=j.claude; if(j.error) out.failed=j.error.message||'the reply ended early';
           const d=j.choices?.[0]?.delta?.content;
-          if(d){ if(!out.tFirst) out.tFirst=performance.now(); out.nTok++; raw+=d; out.acc=splitActions(raw).shown; echoText=out.acc;
-            const stick=atBottom(); bodyEl.innerHTML=mdLite(out.acc); if(stick)$('log').scrollTop=1e9;
-            spk.feed(out.acc,false); } }catch(_){} } }
+          if(d){ if(!out.tFirst) out.tFirst=performance.now(); out.nTok++; raw+=d; out.acc=splitActions(raw).shown;
+            if(!silent){ echoText=out.acc; const stick=atBottom(); bodyEl.innerHTML=mdLite(out.acc); if(stick)$('log').scrollTop=1e9;
+              spk.feed(out.acc,false); } } }catch(_){} } }
   }catch(e){ if(e.name==='AbortError') out.stopped=true; else out.failed=e.message||'connection lost'; }
   out.actions=splitActions(raw).acts;
   out.finish=()=>{ if(!out.stopped) spk.feed(out.acc,true); };   // speak whatever follows the last full sentence
@@ -4511,10 +4823,12 @@ DO_ASK.away=a=>/^on$/i.test(a[0]||'')?'Switch away mode on?':'Switch away mode o
 DO_ASK.rule=a=>/^(?:add|yes|always|allow)$/i.test(a[1]||'')?`Always allow “${a[2]||'that'}” in ${a[0]||'it'}?`:/^(?:remove|undo|stop|delete)$/i.test(a[1]||'')?`Make ${a[0]||'it'} ask about “${a[2]||'that'}” again?`:`Keep ${a[0]||'it'} asking?`;
 // A chained instruction or a stop the model chose reads back first, like a tell (2026-12-19; yoursToDo in 19-commands.js).
 DO_ASK.interrupt=a=>`Stop ${a[0]||'that session'}?`;
-DO_ASK.when=a=>{ const t=String(a[2]||'').toLowerCase();
-  if(/^(?:tell|send|pass|ask|message)$/.test(t)) return `When ${a[0]||'it'} ${a[1]||'finishes'}, tell ${a[3]||'it'} “${(a||[]).slice(4).join(' | ')}”?`;
-  if(/^(?:interrupt|stop|halt|esc)$/.test(t)) return `When ${a[0]||'it'} ${a[1]||'finishes'}, stop ${a[3]||'it'}?`;
-  return `When ${a[0]||'it'} ${a[1]||'finishes'}, shall I tell you?`; };
+// A time instead of an event (1.3: "at 9 tonight", "every weekday at 2"): read back as that time.
+const WHEN_TIME_RE=/^(?:at|every|each|in|on|tonight|tomorrow|today|this|next|noon|midnight|\d)/i;
+DO_ASK.when=a=>{ const t=String(a[2]||'').toLowerCase(), w=String(a[1]||'finishes'), lead=WHEN_TIME_RE.test(w)?w.charAt(0).toUpperCase()+w.slice(1):`When ${a[0]||'it'} ${w}`;
+  if(/^(?:tell|send|pass|ask|message)$/.test(t)) return `${lead}, tell ${a[3]||'it'} “${(a||[]).slice(4).join(' | ')}”?`;
+  if(/^(?:interrupt|stop|halt|esc)$/.test(t)) return `${lead}, stop ${a[3]||'it'}?`;
+  return `${lead}, shall I tell you?`; };
 function askDo(verb, args, userText, lead){ const q=DO_ASK[verb]; if(!q) return false;
   const b=localReply(userText||'', (lead||'')+q(args||[]));
   pendingDo={verb, args:args||[], t:Date.now()};
@@ -4525,7 +4839,8 @@ function askDo(verb, args, userText, lead){ const q=DO_ASK[verb]; if(!q) return 
   return true; }
 async function doNow(pd, yesText){ const x=pd.args||[];
   if(pd.verb==='set'){ await setConfirmed(pd, yesText); return; }      // 33-settings-voice.js
-  if(pd.verb==='answer'||pd.verb==='end'||pd.verb==='away'||pd.verb==='rule'||pd.verb==='when'){ const r=await brainAct(pd.verb, x, {yes:true}); localReply(yesText, r.text||'Done.'); return; }
+  if(pd.verb==='task'||pd.verb==='remind'){ const r=await brainAct(pd.verb, x, {yes:true}); tasksAfter(r, yesText); return; }   // 48-tasks.js
+  if(pd.verb==='answer'||pd.verb==='end'||pd.verb==='away'||pd.verb==='rule'||pd.verb==='when'||pd.verb==='job'){ const r=await brainAct(pd.verb, x, {yes:true}); localReply(yesText, r.text||'Done.'); if(pd.verb==='job') try{ wbLoad(); }catch(e){} return; }
   if(pd.verb==='interrupt'){ const r=await termApi('/phonelink/interrupt',{project:x[0]}).catch(()=>null); localReply(yesText, (r&&r.text)||'I’m sorry, I couldn’t stop it.'); return; }
   if(pd.verb==='sleep'){ showUser(yesText); goToSleep('', false); return; }
   if(pd.verb==='mode'){ showUser(yesText); setMode(String(x[0]||'').toLowerCase()); return; }
@@ -5067,7 +5382,11 @@ const USAGE={warned:null, queue:[]};
 const POPS={bc:null, seen:{}, list:null};
 
 // ---------- presets ----------
-async function presetsLoad(){ try{ const d=await termApi('/term/presets'); if(d&&d.ok){ PRESETS.map.clear(); (d.presets||[]).forEach(p=>PRESETS.map.set(normPath(p.folder),p)); PRESETS.loaded=true; } }catch(_){} }
+async function presetsLoad(){ let good=false;
+  try{ const d=await termApi('/term/presets'); if(d&&d.ok){ PRESETS.map.clear(); (d.presets||[]).forEach(p=>PRESETS.map.set(normPath(p.folder),p)); PRESETS.loaded=true; good=true; PRESETS.wait=0; } }catch(_){}
+  // a failed or non-ok answer waits before the next try (2 s, doubling to a minute): it used to be asked again at once,
+  // thousands of times a second (validation 2026-12-21)
+  if(!good){ PRESETS.failT=Date.now(); PRESETS.wait=Math.min(Math.max(2000,(PRESETS.wait||0)*2),60000); } }
 const presetOf=folder=>folder?PRESETS.map.get(normPath(folder))||null:null;
 function presetWords(p){ if(!p) return ''; return [PRESET_LAB.model[p.model]&&p.model?PRESET_LAB.model[p.model]:'', p.effort?PRESET_LAB.effort[p.effort].toLowerCase()+' effort':'', p.mode?PRESET_LAB.mode[p.mode]:'', p.prompt?'starting prompt':''].filter(Boolean).join(' · '); }
 function presetForm(host, folder, name, done){ host.textContent=''; const p=presetOf(folder)||{};
@@ -5088,7 +5407,7 @@ function presetForm(host, folder, name, done){ host.textContent=''; const p=pres
   clr.onclick=()=>{ m.value=e.value=md.value=''; ta.value=''; put({}); };
   row.append(save,clr,msg); f.append(pl,ta,note,row); host.appendChild(f); a11yPass(f); return f; }
 // a line under the row's name when it has a preset
-function fillRowPreset(){ if(!PRESETS.loaded){ if(!PRESETS.loading&&termOn()){ PRESETS.loading=true; presetsLoad().then(()=>{ PRESETS.loading=false; fillRowPreset(); }); } return; }
+function fillRowPreset(){ if(!PRESETS.loaded){ if(!PRESETS.loading&&termOn()&&Date.now()-(PRESETS.failT||0)>=(PRESETS.wait||0)){ PRESETS.loading=true; presetsLoad().then(()=>{ PRESETS.loading=false; fillRowPreset(); }); } return; }
   boardRows.forEach(el=>{ const p=el._p; if(!p) return; let d=el.querySelector('.ppre'); const w=presetWords(presetOf(p.folder));
   if(!w){ if(d) d.remove(); return; } if(!d){ d=document.createElement('div'); d.className='ppre'; el.querySelector('.pname').after(d); } const t='Preset · '+w; if(d.textContent!==t) d.textContent=t; }); }
 
@@ -5303,7 +5622,8 @@ function palCommands(){ const out=[], P=palProjects();
     push('PROJECTS',`${p.name}: session preset`,()=>palPreset(p),{hint:pre||'none yet', keep:true, deep:true});
     if(tab&&!tab.popped) push('SESSIONS',`Pop out ${p.name}`,()=>termPop(t.id),{hint:'its own window', deep:true});
     if(tab&&tab.popped) push('SESSIONS',`Bring ${p.name} back`,()=>termDock(tab),{hint:'into this pane', top:1});
-    if(t) push('SESSIONS',`End ${p.name}’s session`,()=>termAskClose(t.id),{hint:'asks first', deep:true}); }
+    if(t) push('SESSIONS',`End ${p.name}’s session`,()=>termAskClose(t.id),{hint:'asks first', deep:true});
+    if(t&&termLive(termRow(t.id))) push('SESSIONS',`Take ${p.name} with me`,()=>hoTake(termRow(t.id)),{hint:hoPaired()?'to your phone':'pair a phone first', deep:true}); }
   if(DIFF.open) push('SESSIONS','Close the changes view',diffClose,{top:1});
   const cl=CFG&&CFG.claude, cur=modeState&&modeState.mode;
   for(const m of ((CFG&&CFG.modes)||[])) push('LUKE',`${m.label} mode`,()=>setMode(m.key),{hint:cur===m.key?'on now':m.name||'', cur:cur===m.key});
@@ -5451,7 +5771,9 @@ async function phonePair(){ const r=await phoneApi('/phonelink/code',{}); if(!r|
   PH.code=r.code; PH.codeEnd=Date.now()+r.expires_in*1000; PH.codeT=Date.now(); PH.links=r.links||null; PH.qrFor='web'; phoneCodeTick(); }
 // Lines this page shows go to the phone's feed (only while a phone is paired; nothing older than this page's start).
 function phoneLines(){ if(!PH.paired) return; const out=[];
-  for(const m of history){ if(!m||m.ph||!m.t||m.t<=PH.postedT||(m.role!=='user'&&m.role!=='assistant')) continue;
+  // A notice (note:1: a reminder, "X is asking", a usage line) is not copied: the server already puts each of those in
+  // the phone's feed as its own event, and a copy came through as a Luke line that can notify (validation 2026-12-21).
+  for(const m of history){ if(!m||m.ph||m.note||!m.t||m.t<=PH.postedT||(m.role!=='user'&&m.role!=='assistant')) continue;
     out.push({role:m.role, text:String(m.content||'').slice(0,2000), t:m.t, fx:m.fx?1:0}); }
   if(!out.length) return; PH.postedT=Math.max(...out.map(o=>o.t)); phoneApi('/phonelink/lines',{items:out.slice(-20)}); }
 function phonePrefs(){ if(!PH.paired||!S) return; const sp=S.rate||1;
@@ -5459,6 +5781,7 @@ function phonePrefs(){ if(!PH.paired||!S) return; const sp=S.rate||1;
   const k=JSON.stringify(p); if(k===PH.prefsSent) return; PH.prefsSent=k; phoneApi('/phonelink/page',p); }
 // What the phone said or sent, shown here; never spoken, never acted on.
 async function phoneSeen(p){ if(!p) return; const was=PH.paired; PH.paired=p.paired||0;
+  try{ hoSeen(p); }catch(e){ console.warn('LUKE hand-off:',e); }      // a hand-off from the phone (50-handoff.js)
   if(PH.paired && !was){ phonePrefs(); }
   if(PH.seq===null){ PH.seq=p.seq; return; }
   if(p.seq===PH.seq) return;
@@ -5524,7 +5847,7 @@ function inboxInit(){ inboxPoll(); setInterval(inboxPoll, 30000); }     // a fal
 // instruction did is said once, when he is quiet, and goes to a Windows notification when his window is not in front.
 // Nothing that happened before this window opened is said. The server puts fired lines in the phone's feed itself,
 // so they are kept out of the copy the page posts there (ph:1).
-const RT={rules:null, trig:null, offSeen:new Set(), firedSeq:null, queue:[], timer:0};
+const RT={rules:null, trig:null, offSeen:new Set(), firedSeq:null, queue:[], timer:0, missed:new Set()};
 function rtSeen(s){ if(!s) return;
   const r=s.rules&&s.rules.seq, t=s.triggers&&s.triggers.seq;
   if(typeof r==='number' && r!==RT.rules){ const first=RT.rules===null; RT.rules=r; rulesLook(first); }
@@ -5538,13 +5861,20 @@ async function trigLook(first){ let d=null; try{ d=await termApi('/brain/trigger
   const all=d.fired||[], top=Math.max(RT.firedSeq||0, ...all.map(f=>f.seq||0));
   const news=(first||RT.firedSeq===null)?[]:all.filter(f=>f.seq>RT.firedSeq);
   RT.firedSeq=top; window.__trigWaiting=d.waiting||[];
-  for(const f of news){ RT.queue.push(f);
+  for(const f of news){ RT.queue.push(f); if(f.missed) RT.missed.add(f.seq);
     if(!document.hasFocus() && !asleepPage) termApi('/term/notify',{key:'trig:'+f.seq, title:'LUKE', body:f.line}).catch(()=>{}); }
+  // 1.3 item 15: "I was off at 02:00, so …" is said once, even when this window opened after it (the server keeps which)
+  let ack=0; for(const f of d.unsaid||[]){ ack=Math.max(ack, f.seq||0); if(RT.missed.has(f.seq)) continue; RT.missed.add(f.seq); RT.queue.push(f); }
+  if(ack) termApi('/brain/triggers/ack',{seq:ack}).catch(()=>{});
   trigPump(); }
 // Said once he is quiet (not over you, not over a question of his), within ten minutes; then only shown.
-function trigPump(){ clearTimeout(RT.timer); if(!RT.queue.length) return;
+// Spoken only when the server allows it when fired (f.speak) AND again at the moment he would say it (quiet hours, a
+// calendar event: 1.3); otherwise only shown (trigLook already sent a Windows notification if the window is behind).
+async function trigPump(){ clearTimeout(RT.timer); if(!RT.queue.length) return;
   if(sayBusy() && Date.now()-RT.queue[0].t*1000<600000){ RT.timer=setTimeout(trigPump, 3000); return; }
-  const f=RT.queue.shift(); trigSay(f.line, Date.now()-f.t*1000<600000); if(RT.queue.length) RT.timer=setTimeout(trigPump, 1500); }
+  const f=RT.queue.shift(); let aloud=Date.now()-f.t*1000<600000 && f.speak!==false;
+  if(aloud && S.voiceOn && !asleepPage){ const q=await quietNow('trigger'); aloud=q.speak; }
+  trigSay(f.line, aloud); if(RT.queue.length) RT.timer=setTimeout(trigPump, 1500); }
 function trigSay(line, aloud){ addMsg('assistant', line); history.push({role:'assistant', content:line, t:Date.now(), ph:1}); saveHistory();
   if(aloud && S.voiceOn && !asleepPage) speak(line); }
 // ---------------------------------------------------------------- Closing DONE rows (2026-12-18, the user's request)
@@ -6502,6 +6832,10 @@ function cardsModel(){ const out=new Map(), now=Date.now();
   // 4. a long run that has finished: for a minute and a half, then one quiet line
   for(const [k,d] of [...CARDS.done]){ if(now-d.t>CARD_DONE_MS){ CARDS.done.delete(k); addQuiet(`${d.name} — finished ${hm(new Date(d.t))}`, d.t); continue; }
     if(!out.has(k)) out.set(k,{key:k, kind:'done', word:'Done', name:d.name, folder:d.folder, title:`${d.name} has finished`, dismiss:true}); }
+  // 5. reminders that have come due and are not done (48-tasks.js)
+  try{ for(const c of tasksCards()) out.set(c.key,c); }catch(e){}
+  // 6. a workbench job that is done and waits to be copied back (51-workbench.js)
+  try{ for(const c of wbCards()) out.set(c.key,c); }catch(e){}
   return out; }
 function usageNow(){ let best=null;
   for(const r of (TERM.rows||[])) if(r.alive&&r.usage&&r.usage.line){ if(!best||r.usage.kind==='hit') best={kind:r.usage.kind, line:r.usage.line}; }
@@ -6509,7 +6843,7 @@ function usageNow(){ let best=null;
   return best; }
 
 // ---------- drawing them ----------
-const CARD_ORDER={perm:0, ask:1, prompt:2, question:3, window:4, usage:5, done:6};
+const CARD_ORDER={perm:0, ask:1, reminder:2, prompt:3, question:4, window:5, result:6, usage:7, done:8};
 function cardsRender(){ const host=$('cards'); if(!host) return; let model;
   try{ model=cardsModel(); }catch(e){ console.warn('LUKE cards:',e); return; }
   // (2026-12-19) where the cards are now, so they can glide when one comes, goes or changes kind (measured only then:
@@ -6523,7 +6857,7 @@ function cardsRender(){ const host=$('cards'); if(!host) return; let model;
     const g=CARDS.gone.get(k); if(!g){ CARDS.gone.set(k,now); clearTimeout(CARDS.tm); CARDS.tm=setTimeout(cardsRender,CARD_GONE_MS+150); continue; }
     if(now-g<CARD_GONE_MS) continue;
     CARDS.gone.delete(k); CARDS.els.delete(k); delete CARDS.first[k]; const c=el._c, pr=CARDS.pressed.get(k); CARDS.pressed.delete(k); el.remove();
-    if(c && c.resolves) addQuiet(`${c.name} — ${pr&&pr.what?pr.what:c.kind==='perm'?'permission answered':'answered'} ${hm(new Date())}`); }
+    if(c && c.resolves && !(pr&&pr.noLine)) addQuiet(`${c.name} — ${pr&&pr.what?pr.what:c.goneWhat||(c.kind==='perm'?'permission answered':'answered')} ${hm(new Date())}`); }
   [...CARDS.els.entries()].sort((a,b)=>(CARD_ORDER[a[1]._c.kind]-CARD_ORDER[b[1]._c.kind])||(CARDS.first[a[0]]-CARDS.first[b[0]])).forEach(([k,el],i)=>{ if(host.children[i]!==el) host.insertBefore(el,host.children[i]||null); });
   host.hidden=!CARDS.els.size; try{ flipPlay(snap); }catch(e){} }
 function cardSig(c){ const pr=CARDS.pressed.get(c.key); return JSON.stringify([c.kind,c.title,c.text,c.note,c.cmds,c.qs,(c.opts||[]).map(o=>o.n+o.label),c.sig,c.yesno,!!c.free,pr?pr.what:'']); }
@@ -6532,7 +6866,7 @@ function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return
   el._sig=sig; el.className='lcard k-'+c.kind+(el.classList.contains('new')?' new':''); el.textContent=''; el.setAttribute('role','group'); el.setAttribute('aria-label',c.title);
   const pr=CARDS.pressed.get(c.key); if(pr) el.classList.add('answered');
   const h=document.createElement('div'); h.className='lch';
-  const w=document.createElement('span'); w.className='lcw'; w.textContent=c.word||''; const tt=document.createElement('span'); tt.className='lctitle'; tt.textContent=c.title+(pr?' · Answered':'');
+  const w=document.createElement('span'); w.className='lcw'; w.textContent=c.word||''; const tt=document.createElement('span'); tt.className='lctitle'; tt.textContent=c.title+(pr?' · '+(pr.label||'Answered'):'');
   const tm=document.createElement('span'); tm.className='lctm'; tm.textContent=hm(new Date(CARDS.first[c.key]||Date.now()));
   h.append(w,tt,tm);
   if(c.dismiss){ const x=document.createElement('button'); x.type='button'; x.className='lcx'; x.setAttribute('aria-label','Dismiss'); x.title='Dismiss'; x.textContent='✕';
@@ -6554,6 +6888,8 @@ function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return
     if(c.yesno){ btn('Yes','go',b=>cardAnswer(c,b,'Yes.')); btn('No','',b=>cardAnswer(c,b,'No.')); }
     btn('Reply…', c.yesno?'':'go', ()=>cardReplyBox(c,el,row)); }
   if(c.kind==='ask' && c.term && c.free) btn('Reply…','',()=>cardReplyBox(c,el,row));
+  if(c.kind==='reminder') taskCardButtons(c, el, row, btn);                                      // 48-tasks.js
+  if(c.kind==='result' && c.job) wbCardButtons(c, el, row, btn);                                 // 51-workbench.js
   if(c.open && c.term) btn('Open','',()=>{ try{ termFold(false); termActivate(c.term,{focus:true}); if(innerWidth<900) showView('sessions'); }catch(e){} }, 'Show its session');
   if((c.kind==='window'||(c.kind==='perm'&&!c.term)||c.kind==='question') && c.row) btn('Show','',()=>cardShowRow(c), 'Show it in Work in progress');
   if(!row.firstChild) row.remove(); }
@@ -6597,8 +6933,14 @@ function cardDone(ps){ for(const p of ps){ const k=cardKey(p.folder,p.name); CAR
 // ---------- quiet lines in the conversation ----------
 function quietLoad(){ try{ const a=JSON.parse(localStorage.getItem(QUIET_KEY)||'[]'); return Array.isArray(a)?a.filter(x=>x&&typeof x.text==='string'&&+x.t):[]; }catch(e){ return []; } }
 // mem: the id of a memory Luke learned (41-learn.js): the line carries Undo, never folds away, and says "Forgotten." once undone.
-function quietEl(text,t,mem,gone){ const d=document.createElement('div'); d.className='qline'; d.dataset.t=String(t||Date.now()); const s=document.createElement('span'); s.className='qtx'; setLong(s,gone?'Forgotten.':text,{max:120}); d.appendChild(s);
-  if(mem){ d.classList.add('qmem'); d.dataset.mem=mem; if(!gone) d.appendChild(memUndoBtn(mem,s)); } return d; }
+// mem "task:<change id>" (48-tasks.js): a change to your list, with Undo (POST /brain/task {op:"undo"}).
+// mem "rec:<ledger id>" (49-record.js): an entry of the record, with Undo (POST /brain/record/undo).
+function quietEl(text,t,mem,gone){ const d=document.createElement('div'); d.className='qline'; d.dataset.t=String(t||Date.now()); const s=document.createElement('span'); s.className='qtx';
+  const task=typeof mem==='string'&&mem.startsWith('task:'), rec=typeof mem==='string'&&mem.startsWith('rec:');
+  setLong(s,gone?((task||rec)?text:'Forgotten.'):text,{max:120}); d.appendChild(s);
+  if(mem && task){ d.classList.add('qmem','qtask'); d.dataset.mem=mem; if(!gone) d.appendChild(taskUndoBtn(mem.slice(5),s,mem)); }
+  else if(mem && rec){ d.classList.add('qmem','qrec'); d.dataset.mem=mem; if(!gone && typeof recUndoBtn==='function') d.appendChild(recUndoBtn(mem.slice(4),s,mem)); }
+  else if(mem){ d.classList.add('qmem'); d.dataset.mem=mem; if(!gone) d.appendChild(memUndoBtn(mem,s)); } return d; }
 function addQuiet(text,t,mem){ t=t||Date.now(); const log=$('log'); if(!log) return; const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<80; log.appendChild(quietEl(text,t,mem)); foldQuiet(log); if(atEnd) log.scrollTop=1e9;
   try{ const a=quietLoad(); a.push({t,text:String(text).slice(0,300),...(mem?{mem:String(mem)}:{})}); localStorage.setItem(QUIET_KEY,JSON.stringify(a.slice(-40))); }catch(e){} }
 function quietClear(){ try{ localStorage.removeItem(QUIET_KEY); }catch(e){} }
@@ -6660,7 +7002,7 @@ function termSummary(){ const pane=$('termPane'); if(!pane) return; let s=$('ter
   if(!s){ s=document.createElement('div'); s.id='termSum'; s.className='tsum'; s.hidden=true; s.setAttribute('role','status');
     const d=document.createElement('i'); d.className='tsdot'; const t=document.createElement('span'); t.className='tstext';
     const b=document.createElement('button'); b.type='button'; b.className='tsbtn'; b.id='termCompact'; b.onclick=()=>termCompact(!TERM.compact);
-    s.append(d,t,b); const since=$('termSince'); since.parentNode.insertBefore(s,since); termCompact(TERM.compact,true); }
+    s.append(d,t,b); try{ hoSumButton(s,b); }catch(e){} const since=$('termSince'); since.parentNode.insertBefore(s,since); termCompact(TERM.compact,true); }
   const r=termRow(TERM.active); if(!r||(typeof DIFF!=='undefined'&&DIFF.show)){ s.hidden=true; return; }
   const p=boardRowFor(r.folder,r.name), others=[...CARDS.els.values()].filter(el=>el._c&&el._c.resolves&&el._c.name!==r.name).length;
   const gist=p&&p.standing?String(p.standing).replace(/\s+/g,' ').trim():'';
@@ -6671,7 +7013,7 @@ function termSummary(){ const pane=$('termPane'); if(!pane) return; let s=$('ter
   else if(r.state==='working'){ st='run'; text=['Working', gist, others?`${numWord(others)} other${others>1?'s need':' needs'} you`:'nothing needs you'].filter(Boolean).join(' · '); }
   else if(r.state==='input'){ text=['Ready for your next message', gist].filter(Boolean).join(' · '); }
   else text='Starting';
-  s.className='tsum '+st; const tx=s.querySelector('.tstext'); setLong(tx, text, {fit:true}); s.hidden=false; }
+  s.className='tsum '+st; const tx=s.querySelector('.tstext'); setLong(tx, text, {fit:true}); s.hidden=false; try{ hoSumSync(r); }catch(e){} }
 function termCompact(on, init){ TERM.compact=!!on; if(!init){ try{ localStorage.setItem('luke.termCompact',TERM.compact?'1':'0'); }catch(e){} }
   const pane=$('termPane'); if(pane) pane.classList.toggle('compact',TERM.compact);
   const b=$('termCompact'); if(b){ b.textContent=TERM.compact?'Expand':'Compact'; b.setAttribute('aria-expanded',TERM.compact?'false':'true'); b.setAttribute('aria-controls','termBody');
@@ -8201,7 +8543,7 @@ async function connLoad(){ const st=await connApi('/connect/state');
 function connHide(){ const s=$('secConnections'), n=$('navConnections'); if(s) s.hidden=true; if(n) n.hidden=true; }
 function connRender(){ const st=CONN.st; if(!st) return;
   $('secConnections').hidden=false; const nav=$('navConnections'); if(nav) nav.hidden=false;
-  connPrivacy(st); connBuiltins(st); connList(st); connMode(st); }
+  connPrivacy(st); connRecordLink(); connBuiltins(st); connList(st); connMode(st); }
 function connPrivacy(st){ const p=$('cnPrivacy'); if(!p) return;
   p.textContent=st.leaves_pc
     ? 'Your model is in the cloud: the items Luke reads for a request go to it with that request. Choose a model on this PC (Settings › Model) to keep them here.'
@@ -8236,15 +8578,44 @@ function connRow(c){ const r=document.createElement('div'); r.className='set cnc
   head.append(ic,nm,t); r.append(head);
   const L=c.last||{}; const last=document.createElement('small'); last.className='foot cnlast'+(L.t?(L.ok?' ok':' bad'):'');
   last.textContent=L.t?(L.ok?'Checked ':'Failed ')+connWhen(L.t)+': '+(L.msg||''):'Not checked yet.'; last.setAttribute('aria-live','polite'); r.append(last);
+  if(c.kind==='mail'||c.kind==='calendar') r.append(connFlags(c));
+  r.append(connPolicy(c));
   const btns=document.createElement('div'); btns.className='cnbtns';
-  btns.append(connBtn('Test', e=>connTest(c, e.currentTarget, last)), connBtn('Edit', ()=>connEdit(c)));
+  const rb=connBtn('Test Read', ()=>connReadToggle(c, rb, rd), 'cnrb'); const rd=connReadBox(c); rb.setAttribute('aria-expanded','false'); rb.setAttribute('aria-controls', rd.id);
+  btns.append(connBtn('Test', e=>connTest(c, e.currentTarget, last)), rb, connBtn('Edit', ()=>connEdit(c)));
   const rm=connBtn('Remove', e=>connRemove(c, e.currentTarget), 'cnrm'); btns.append(rm);
   if(c.kind==='mcp'){ const tools=c.tools||[], n=tools.filter(x=>x.offered).length;
     const tb=connBtn(`Tools · ${n} of ${tools.length} offered`, ()=>connTools(c, tb, box), 'cntb'); tb.setAttribute('aria-expanded', CONN.open[c.id]?'true':'false');
     const box=document.createElement('div'); box.className='cntools'; box.id='cnTools-'+c.id; box.hidden=!CONN.open[c.id]; tb.setAttribute('aria-controls', box.id);
-    btns.append(tb); r.append(btns, box); connToolList(c, box); }
-  else r.append(btns);
+    btns.append(tb); r.append(btns, rd, box); connToolList(c, box); }
+  else r.append(btns, rd);
   return r; }
+
+// ---- Test read (1.3): exactly what the model would be handed from this one connection, read now ----
+const CONN_SAMPLE={mail:'any new emails?', calendar:'what’s on this week?', notes:'Leave empty for your newest notes'};
+function connReadBox(c){ const box=document.createElement('div'); box.className='cnread'; box.id='cnRead-'+c.id; box.hidden=true;
+  if(c.kind!=='mcp'){ const f=document.createElement('div'); f.className='cnreadq';
+    const i=document.createElement('input'); i.id='cnReadQ-'+c.id; i.type='text'; i.maxLength=300; i.spellcheck=false; i.autocomplete='off';
+    i.placeholder=CONN_SAMPLE[c.kind]||''; i.setAttribute('aria-label','Sample question for '+(c.name||CONN_KIND[c.kind]));
+    i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); connRead(c, box); } };
+    const go=connBtn('Read', ()=>connRead(c, box), 'cnreadgo'); f.append(i, go); box.append(f); }
+  const st=document.createElement('small'); st.className='foot cnreadst'; st.setAttribute('aria-live','polite');
+  const pre=document.createElement('pre'); pre.className='cnblock'; pre.hidden=true; pre.tabIndex=0; pre.setAttribute('aria-label','What the model would read');
+  const note=document.createElement('small'); note.className='foot cnreadnote';
+  box.append(st, pre, note); return box; }
+function connReadToggle(c, b, box){ const show=box.hidden; b.setAttribute('aria-expanded', String(show));
+  glideToggle(box, show, on=>{ box.hidden=!on; });
+  if(show){ if(c.kind==='mcp') connRead(c, box); else setTimeout(()=>{ const i=box.querySelector('input'); if(i) try{ i.focus({preventScroll:true}); }catch(e){} },60); } }
+async function connRead(c, box){ const i=box.querySelector('input'), go=box.querySelector('.cnreadgo'), st=box.querySelector('.cnreadst'),
+    pre=box.querySelector('.cnblock'), note=box.querySelector('.cnreadnote');
+  if(go){ go.disabled=true; go.textContent='Reading…'; } st.textContent='Reading it now…';
+  const body={id:c.id}; const t=i?i.value.trim():''; if(t) body.text=t.slice(0,300);
+  const r=await Promise.race([setupApi('/connect/preview', body), new Promise(res=>setTimeout(()=>res({ok:false, error:'No answer after a minute.'}),60000))]);
+  if(go){ go.disabled=false; go.textContent='Read'; }
+  if(r && r.block){ pre.textContent=r.block; pre.hidden=false;
+    st.textContent=`${r.chars||r.block.length} characters · ${r.items||0} item${r.items===1?'':'s'}`+(r.sample?` · for “${r.sample}”`:''); }
+  else { pre.textContent=''; pre.hidden=true; st.textContent=(r&&r.error)||(r&&r.note&&!r.block?'':'Nothing came back.'); }
+  note.textContent=(r&&r.note)||''; note.classList.toggle('cloud', !!(r&&r.leaves_pc)); }
 function connToolList(c, box){ box.textContent='';
   const tools=c.tools||[];
   if(!tools.length){ const e=document.createElement('small'); e.className='foot'; e.textContent='No tools seen yet. Press Test to ask the server for them.'; box.append(e); return; }
@@ -8262,6 +8633,41 @@ function connToolList(c, box){ box.textContent='';
     box.append(r); }); }
 function connTools(c, tb, box){ const show=box.hidden; CONN.open[c.id]=show; tb.setAttribute('aria-expanded', String(show));
   glideToggle(box, show, on=>{ box.hidden=!on; }); }
+
+// ---- Today (1.3): whether a mail account or calendar shows in Today, and whether it may be in the spoken brief ----
+const CONN_FLAGS=[['in_today','Show in Today','Its events or mail appear on the Today page.'],
+  ['in_brief','Include in the spoken brief','Off: Today still shows it, but the brief leaves it out.']];
+function connFlags(c){ const box=document.createElement('div'); box.className='cnflags'; box.setAttribute('role','group'); box.setAttribute('aria-label','Today for '+(c.name||CONN_KIND[c.kind]));
+  for(const [k,lab,foot] of CONN_FLAGS){ const on=c[k]!==false, row=document.createElement('div'); row.className='cnflag'; row.dataset.flag=k;
+    const s=document.createElement('span'); s.textContent=lab;
+    const t=document.createElement('div'); t.className='toggle'+(on?' on':''); t.setAttribute('role','switch'); t.tabIndex=0;
+    t.setAttribute('aria-checked',String(on)); t.setAttribute('aria-label',lab+': '+(c.name||CONN_KIND[c.kind]));
+    t.onclick=()=>connFlag(c,k,t); t.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t.click(); } };
+    const f=document.createElement('small'); f.className='foot'; f.textContent=foot;
+    row.append(s,t,f); box.append(row); }
+  return box; }
+async function connFlag(c, k, t){ const on=!t.classList.contains('on'); t.classList.toggle('on',on); t.setAttribute('aria-checked',String(on));
+  try{ pulse(t); }catch(e){}
+  const r=await connApi('/connect/flags',{id:c.id, [k]:on});
+  if(!setupOk(r)){ t.classList.toggle('on',!on); t.setAttribute('aria-checked',String(!on)); showToast('I couldn’t change that just now.','warn'); return; }
+  c[k]=on; try{ if(TODAY.doc) todayLoad(false, true); }catch(e){} }
+// ---- the record (1.3): a connection that never leaves this PC is read only when the model runs here ----
+function connPolicy(c){ const on=c.policy==='never', row=document.createElement('div'); row.className='cnflag cnpolicy'; row.dataset.flag='policy';
+  const s=document.createElement('span'); s.textContent='Never leaves this PC';
+  const t=document.createElement('div'); t.className='toggle'+(on?' on':''); t.setAttribute('role','switch'); t.tabIndex=0;
+  t.setAttribute('aria-checked',String(on)); t.setAttribute('aria-label','Never leaves this PC: '+(c.name||CONN_KIND[c.kind]));
+  t.onclick=()=>connPolicySet(c,t); t.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); t.click(); } };
+  const f=document.createElement('small'); f.className='foot'; f.textContent='Read only when the model runs on this PC.';
+  row.append(s,t,f); return row; }
+async function connPolicySet(c, t){ const on=!t.classList.contains('on'); t.classList.toggle('on',on); t.setAttribute('aria-checked',String(on));
+  try{ pulse(t); }catch(e){}
+  const r=await connApi('/connect/flags',{id:c.id, policy:on?'never':'allowed'});
+  if(!setupOk(r)){ t.classList.toggle('on',!on); t.setAttribute('aria-checked',String(!on)); showToast('I couldn’t change that just now.','warn'); return; }
+  c.policy=on?'never':'allowed'; }
+function connRecordLink(){ const p=$('cnPrivacy'); if(!p || $('cnRecord') || typeof recordOpen!=='function') return;
+  const b=document.createElement('button'); b.type='button'; b.id='cnRecord'; b.className='cnreclink'; b.textContent='See what left this PC';
+  b.onclick=()=>{ try{ openDrawer(false); }catch(e){} recordOpen('sent'); };
+  p.insertAdjacentElement('afterend', b); }
 
 // ---- actions on a row ----
 async function connToggle(c, t){ const on=!t.classList.contains('on'); t.classList.toggle('on',on); t.setAttribute('aria-checked',String(on));
@@ -8329,7 +8735,16 @@ const CHK={
   user:v=>v?'':'Enter the account’s user name, usually the email address.',
   url:v=>!v?'Paste the calendar’s address.':/^(?:https|webcal):\/\/\S+$/i.test(v)?'':'The address must start with https:// or webcal://.',
   path:v=>!v?'Type the folder’s whole path.':/^(?:[a-z]:[\\/]|\\\\|\/|~)/i.test(v)?'':'Write the whole folder path, starting with its drive, such as D:\\Notes.',
-  cmd:v=>v?'':'Enter the command that starts the MCP server.'};
+  cmd:v=>v?'':'Enter the command that starts the MCP server.',
+  folders:v=>connSplit(v,',').some(x=>x.length>100)?'A folder name is at most 100 characters.':'',
+  age:v=>!v||(/^\d+$/.test(v)&&+v>=1&&+v<=3650)?'':'A number of days from 1 to 3650, or empty for any age.'};
+const connSplit=(v,sep)=>[...new Set(String(v||'').split(sep).map(x=>x.trim()).filter(Boolean))];
+// A list field: a textarea under a plain label (one item per line), with its description.
+function connArea(host, id, label, value, help, ph){ const w=document.createElement('div'); w.className='cnfield';
+  const lab=document.createElement('label'); lab.htmlFor=id; lab.className='cnsellab'; lab.textContent=label;
+  const t=document.createElement('textarea'); t.id=id; t.rows=3; t.spellcheck=false; t.value=value||''; if(ph) t.placeholder='e.g. '+ph.replace(/^e\.g\. /,'');
+  const n=document.createElement('small'); n.className='fieldnote'; n.id=id+'Note'; n.textContent=help||''; n.dataset.help=help||'';
+  t.setAttribute('aria-describedby', n.id); w.append(lab, t, n); host.append(w); return t; }
 function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k=CONN.kind, cfg=(e&&e.cfg)||{};
   connField(f,'cn-name','Name',{value:e?e.name:'', ph:{mail:'e.g. Gmail', calendar:'e.g. Work calendar', notes:'e.g. Obsidian vault', mcp:'e.g. Files'}[k], help:'What Luke calls it.'});
   const secret=()=>{ const saved=!!(e&&e.secret_set);
@@ -8341,7 +8756,11 @@ function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k
     connField(f,'cn-user','User name',{value:cfg.user||'', ph:'you@example.com', ac:'username', check:CHK.user});
     secret();
     connField(f,'cn-port','Port',{value:cfg.port||'993', mode:'numeric', check:CHK.port});
-    connField(f,'cn-folder','Folder',{value:cfg.folder||'INBOX', help:'The mailbox Luke reads; INBOX unless you want another.'});
+    const fl=Array.isArray(cfg.folders)&&cfg.folders.length?cfg.folders:[cfg.folder||'INBOX'];
+    connField(f,'cn-folders','Folders',{value:fl.join(', '), help:'Separate with commas. INBOX unless you want others too.', check:CHK.folders});
+    connField(f,'cn-sent','Sent folder (optional)',{value:cfg.sent||'', ph:'e.g. Sent', help:'Only headers: who you wrote to, so Today knows the people who matter.'});
+    connArea(f,'cn-block','Never show mail from',(cfg.block||[]).join('\n'),'One per line: an address, @domain or a word. Never read.','e.g. @newsletters.example');
+    connField(f,'cn-age','Only mail from the last N days',{value:cfg.max_age_days?String(cfg.max_age_days):'', mode:'numeric', ph:'Any age', help:'Leave empty for any age.', check:CHK.age});
     const w=document.createElement('div'); w.className='cnfield';
     const l=document.createElement('label'); l.htmlFor='cn-tls'; l.className='cnsellab'; l.textContent='Security';
     const s=document.createElement('select'); s.id='cn-tls';
@@ -8352,7 +8771,9 @@ function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k
     connSeg(f,'cn-how','How to connect',[['ics','A calendar link (iCal)'],['caldav','CalDAV']], how, v=>{ CONN.calHow=v; connCalFields(); });
     CONN.calHow=how;
     const box=document.createElement('div'); box.id='cnCalBox'; f.append(box); connCalFields(); }
-  else if(k==='notes') connField(f,'cn-path','Folder',{value:cfg.path||'', ph:onWindows()?'D:\\Notes':'~/notes', check:CHK.path, help:'The folder that holds your notes; an Obsidian vault works.'});
+  else if(k==='notes'){ connField(f,'cn-path','Folder',{value:cfg.path||'', ph:onWindows()?'D:\\Notes':'~/notes', check:CHK.path, help:'The folder that holds your notes; an Obsidian vault works.'});
+    connArea(f,'cn-include','Only these',(cfg.include||[]).join('\n'),'One pattern per line, e.g. Journal/** or *.md. Empty: all.','Journal/**');
+    connArea(f,'cn-exclude','Never these',(cfg.exclude||[]).join('\n'),'One per line. Never read, even when listed above.','Private/**'); }
   else if(k==='mcp'){
     connField(f,'cn-cmd','Command',{value:cfg.command||'', ph:'npx -y @modelcontextprotocol/server-filesystem D:\\Notes', check:CHK.cmd, help:'The command that starts the server, as its instructions give it.'});
     connField(f,'cn-about','What it’s for',{value:cfg.about||'', ph:'e.g. the files in my notes folder', help:'Luke offers it only when a request fits these words.'}); }
@@ -8369,9 +8790,11 @@ function connCalFields(){ const box=$('cnCalBox'); if(!box) return; box.textCont
     connField(box,'cn-pass', saved?'Replace password':'Password', {type:'password', ac:'new-password', help:saved?'Password saved. Leave this empty to keep it.':'An app password, if the server asks for one.'}); } }
 function connNote(text, kind){ const n=$('cnNote'); n.textContent=text||''; n.className='fieldnote'+(kind?' '+kind:''); }
 function connBody(){ const k=CONN.kind, v=id=>{ const i=$(id); return i?i.value.trim():''; }, e=CONN.edit;
-  let cfg={}; if(k==='mail') cfg={host:v('cn-host'), port:v('cn-port')||'993', user:v('cn-user'), folder:v('cn-folder')||'INBOX', tls:v('cn-tls')||'ssl'};
+  const lines=id=>connSplit($(id)?$(id).value:'', /\r?\n/);
+  let cfg={}; if(k==='mail'){ const fl=connSplit(v('cn-folders'), ','); cfg={host:v('cn-host'), port:v('cn-port')||'993', user:v('cn-user'), tls:v('cn-tls')||'ssl',
+    folders:fl.length?fl:['INBOX'], sent:v('cn-sent'), block:lines('cn-block'), max_age_days:v('cn-age')?+v('cn-age'):0}; }
   else if(k==='calendar'){ cfg={how:CONN.calHow==='caldav'?'caldav':'ics', url:v('cn-url')}; if(cfg.how==='caldav') cfg.user=v('cn-user'); }
-  else if(k==='notes') cfg={path:v('cn-path')};
+  else if(k==='notes') cfg={path:v('cn-path'), include:lines('cn-include'), exclude:lines('cn-exclude')};
   else if(k==='mcp') cfg={command:v('cn-cmd'), about:v('cn-about')};
   const body={kind:k, name:v('cn-name'), cfg}; if(e) body.id=e.id;
   const pw=$('cn-pass'); if(pw && pw.value) body.secret=pw.value;
@@ -8443,6 +8866,666 @@ function connInit(tries){ tries=tries||0; if(typeof CFG==='undefined'||!CFG){ if
   clearInterval(CONN.timer); CONN.timer=setInterval(()=>{ if(CONN.on && !document.hidden && $('drawer').classList.contains('open') && $('cnPanel').hidden) connLoad(); }, 30000); }
 { const base=openDrawer; openDrawer=function(o){ const r=base.apply(this, arguments); try{ if(o && CONN.on) connLoad(); }catch(e){} return r; }; }
 window.addEventListener('load', ()=>setTimeout(()=>{ try{ connInit(); }catch(e){ console.warn('LUKE connections:',e); } }, 900));
+// ---------------------------------------------------------------- Today (1.3): one view of the day, and the brief
+// The server builds the whole day (luke_today.py): the next event, today's calendar with overlaps, mail that is for you
+// (senders and subjects only), the list, projects that need you or worked overnight, results. Every time and count is
+// the server's; the page only draws it and counts down to the next event. In the side panel it is a tab beside
+// "Work in progress" (#deskSeg, remembered in luke.deskView); under 900 px it is a view of its own (the "Today" tab).
+// The brief: GET /brain/today?brief=1 gives the facts in order and a plain brief written by the server. When the model
+// may word it (brief.use_model), its reply streams silently, is checked by the server (POST /brain/today/check) and
+// only then shown and said; anything that fails the check is replaced by the plain brief.
+const TODAY={doc:null, seq:null, tseq:null, timer:0, tick:0, loading:false, again:false, view:'work', dueSeen:0, briefing:false};
+
+// ---------- the segmented control in the side panel ----------
+function deskView(v, focus){ v=(v==='today'||v==='record')?v:'work'; TODAY.view=v;
+  try{ localStorage.setItem('luke.deskView', v); }catch(e){}
+  const seg=$('deskSeg'); if(!seg) return;
+  seg.querySelectorAll('[role=tab]').forEach(b=>{ const on=b.dataset.desk===v; b.setAttribute('aria-selected',String(on)); b.tabIndex=on?0:-1; if(on&&focus) b.focus(); });
+  const tc=$('todayCard'), wc=$('workCard'), rc=$('recordCard'); if(tc) tc.hidden=v!=='today'; if(wc) wc.hidden=v!=='work'; if(rc) rc.hidden=v!=='record';
+  app.classList.toggle('desktoday', v==='today'); app.classList.toggle('deskrecord', v==='record');
+  todayShownChanged(); if(typeof recordShownChanged==='function') recordShownChanged(); }
+function todayShown(){ if(document.hidden || asleepPage) return false;
+  if(innerWidth<900) return app.dataset.view==='today';
+  return TODAY.view==='today' && !app.classList.contains('deskfold'); }
+function todayShownChanged(){ clearInterval(TODAY.timer); TODAY.timer=0; clearInterval(TODAY.tick); TODAY.tick=0;
+  if(!todayShown()) return;
+  todayLoad(!TODAY.doc);
+  TODAY.timer=setInterval(()=>{ if(todayShown()) todayLoad(false); else todayShownChanged(); }, 60000);
+  TODAY.tick=setInterval(todayCountdown, 30000); }
+function deskSegInit(){ const seg=$('deskSeg'); if(!seg || seg._on) return; seg._on=1;
+  const tabs=[...seg.querySelectorAll('[role=tab]')];
+  tabs.forEach((b,i)=>{ b.onclick=()=>deskView(b.dataset.desk, true);
+    b.onkeydown=e=>{ let j=-1; if(e.key==='ArrowRight'||e.key==='ArrowDown') j=(i+1)%tabs.length; else if(e.key==='ArrowLeft'||e.key==='ArrowUp') j=(i+tabs.length-1)%tabs.length;
+      else if(e.key==='Home') j=0; else if(e.key==='End') j=tabs.length-1;
+      if(j>=0){ e.preventDefault(); deskView(tabs[j].dataset.desk, true); } }; });
+  let v='work'; try{ v=localStorage.getItem('luke.deskView')||'work'; }catch(e){}
+  deskView(v, false);
+  document.addEventListener('visibilitychange', todayShownChanged);
+  { const _sv=showView; showView=function(v){ _sv(v); todayShownChanged(); }; }
+  const tb=document.querySelector('#tabBar .tab[data-view="today"]'); if(tb) tb.onclick=()=>showView('today');
+  { const _df=deskFold; deskFold=function(on){ _df(on); todayShownChanged(); }; } }
+
+// ---------- reading it ----------
+function todaySeen(t, tk){ if(t){
+    if(typeof t.seq==='number' && t.seq!==TODAY.seq){ const first=TODAY.seq===null; TODAY.seq=t.seq; if(!first && todayShown()) todayLoad(false); }
+    if(t.brief_due && t.brief_due!==TODAY.dueSeen && !asleepPage && !standby && !TODAY.briefing && !sayBusy()){ TODAY.dueSeen=t.brief_due;
+      quietNow('brief').then(q=>{ if(q.speak && !sayBusy()) briefing(false); }); } }
+  if(tk && typeof tk.seq==='number' && tk.seq!==TODAY.tseq){ const first=TODAY.tseq===null; TODAY.tseq=tk.seq; if(!first && todayShown()) todayLoad(false); } }
+async function todayLoad(skel, fresh){
+  if(TODAY.loading){ TODAY.again=true; return; } TODAY.loading=true;
+  const body=$('todayBody'); if(skel && body && !TODAY.doc){ body.setAttribute('aria-busy','true'); todaySkeleton(body); }
+  try{ let d=null; try{ d=await termApi('/brain/today'+(fresh?'?fresh=1':'')); }catch(e){}
+    if(d && d.v){ TODAY.doc=d; todayRender(d); }
+    else if(body && !TODAY.doc){ body.textContent=''; body.append(tdEmpty('Today could not be read just now.')); } }
+  finally{ TODAY.loading=false; if(body) body.setAttribute('aria-busy','false'); if(TODAY.again){ TODAY.again=false; todayLoad(false); } } }
+function todaySkeleton(body){ body.textContent='';
+  for(let i=0;i<3;i++){ const s=document.createElement('div'); s.className='skel'; s.setAttribute('aria-label','Loading'); s.innerHTML='<i></i><i></i><i></i>'; body.append(s); } }
+
+// ---------- drawing it (every word through textContent) ----------
+function tdEl(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!==undefined&&text!==null) e.textContent=String(text); return e; }
+function tdEmpty(text){ return tdEl('div','tdempty',text); }
+function tdSection(id, title){ const s=tdEl('section','tdsec'); s.id='td-'+id; s.setAttribute('aria-labelledby','tdh-'+id);
+  const h=tdEl('h3','tdh',title); h.id='tdh-'+id; s.append(h); const l=tdEl('div','tdlist'); s.append(l); return [s,l]; }
+function tdRow(main, sub, src, cls){ const r=tdEl('div','tdrow'+(cls?' '+cls:'')); const m=tdEl('div','tdmain');
+  if(Array.isArray(main)) m.append(...main); else m.textContent=main; r.append(m);
+  if(sub) r.append(tdEl('div','tdsub',sub)); if(src) r.append(tdEl('div','tdsrc',src)); return r; }
+function tdIn(sec){ const m=Math.round(sec/60); if(m<1) return 'in under a minute'; if(m<60) return `in ${m} min`;
+  const h=Math.floor(m/60), r=m%60; return `in ${h} h`+(r?` ${r} min`:''); }
+function tdNextText(n){ const now=Date.now()/1000; if(!n) return '';
+  if(n.start<=now && now<n.end) return 'Now'; if(n.end<=now) return 'Ended'; return tdIn(n.start-now); }
+function todayCountdown(){ const n=TODAY.doc&&TODAY.doc.next, e=$('tdNextIn'); if(n&&e) e.textContent=tdNextText(n); }
+function todayRender(d){ const body=$('todayBody'), foot=$('todayFoot'); if(!body) return;
+  $('todayDay').textContent=d.day_label||'';
+  const keep=body.scrollTop, oldIn=$('tdAddIn'), typed=oldIn?oldIn.value:'', hadFocus=!!oldIn&&document.activeElement===oldIn;
+  body.textContent='';
+  // Next
+  if(d.next){ const n=d.next, [s,l]=tdSection('next','Next');
+    const main=[tdEl('span','tdtitle',n.title||'An event'), tdEl('span','tdwhen',n.start_hm||'')];
+    const r=tdRow(main, n.where||'', n.conn||''); const c=tdEl('div','tdcount',tdNextText(n)); c.id='tdNextIn'; c.setAttribute('aria-live','off');
+    r.insertBefore(c, r.children[1]||null); if(n.now) r.classList.add('now'); l.append(r); body.append(s); }
+  // Calendar
+  const cal=d.calendar||{}, items=cal.items||[];
+  if(items.length || (cal.errors||[]).length){ const [s,l]=tdSection('cal','Calendar'); const by={}; items.forEach(i=>by[i.id]=i);
+    items.forEach(i=>{ const when=i.all_day?'All day':(i.start_hm+'–'+i.end_hm);
+      const r=tdRow([tdEl('span','tdwhen',when), tdEl('span','tdtitle',i.title||'An event')], i.where||'', i.conn||'', (i.past?'past':'')+(i.now?' now':''));
+      const ov=(i.overlaps||[]).map(x=>by[x]).filter(Boolean);
+      if(ov.length && !i.past){ r.insertBefore(tdEl('div','tdwarn','Overlaps '+ov.map(x=>x.title).join(', ')), r.querySelector('.tdsrc')); }
+      l.append(r); });
+    (cal.errors||[]).forEach(n=>l.append(tdEl('div','tderr',`${n} couldn’t be read`)));
+    body.append(s); }
+  // Mail
+  const m=d.mail||{}, mi=m.items||[], ct=m.counts||{};
+  if(mi.length || ct.cc || ct.fyi || (m.errors||[]).length){ const [s,l]=tdSection('mail','Mail');
+    mi.forEach(x=>{ const r=tdRow([tdEl('span','tdtitle',x.from_name||x.from_addr||'Someone'), tdEl('span','tdwhen',x.date_hm||'')], x.subject||'(no subject)', x.conn||'', x.unread?'unread':'');
+      if(x.why) r.title=x.why.charAt(0).toUpperCase()+x.why.slice(1)+'.'; l.append(r); });
+    const more=[]; if(ct.cc) more.push(`${ct.cc} more in CC`); if(ct.fyi) more.push(`${ct.fyi} newsletter${ct.fyi===1?'':'s'}`);
+    if(more.length) l.append(tdEl('div','tdmore',more.join(' · ')));
+    (m.errors||[]).forEach(n=>l.append(tdEl('div','tderr',`${n} couldn’t be read`)));
+    body.append(s); }
+  // Tasks (always: it holds the Add field)
+  { const tk=d.tasks||{}, [s,l]=tdSection('tasks','Tasks');
+    (tk.overdue||[]).forEach(t=>l.append(tdTask(t,true)));
+    (tk.today||[]).forEach(t=>l.append(tdTask(t,false)));
+    if(!(tk.overdue||[]).length && !(tk.today||[]).length) l.append(tdEmpty('Nothing due today.'));
+    const bits=[]; if(tk.later) bits.push(`${tk.later} more on your list`); if(tk.done_today) bits.push(`${tk.done_today} done today`);
+    if(bits.length) l.append(tdEl('div','tdmore',bits.join(' · ')));
+    s.append(tdAdd()); body.append(s); }
+  // Projects
+  const pr=d.projects||{};
+  if((pr.needs_you||[]).length || (pr.overnight||[]).length){ const [s,l]=tdSection('proj','Projects');
+    (pr.needs_you||[]).forEach(p=>{ const q=(p.questions||[])[0]||(p.wait==='permission'?'Waiting for your permission.':'Needs you.');
+      const r=tdRow([tdEl('span','tdtitle',p.name), tdEl('span','tdneed','Needs you')], q, '', 'link'); r.tabIndex=0; r.setAttribute('role','button');
+      r.setAttribute('aria-label', `${p.name} needs you: ${q} Open it.`);
+      r.onclick=()=>todayOpenRow(p.id); r.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); todayOpenRow(p.id); } }; l.append(r); });
+    (pr.overnight||[]).forEach(p=>l.append(tdRow(p.name, p.did+(p.standing?' · '+p.standing:''), '')));
+    body.append(s); }
+  // Results (workbench and scheduled runs)
+  if((d.results||[]).length){ const [s,l]=tdSection('res','Results');
+    d.results.forEach(x=>l.append(x.kind==='workbench'&&typeof wbTodayRow==='function' ? wbTodayRow(x) : x.kind==='schedule' ? tdRunRow(x) : tdRow(x.name||'A job', x.line||'', 'Workbench')));
+    body.append(s); }
+  if(!body.querySelector('.tdsec:not(#td-tasks)') && !body.querySelector('#td-tasks .tdrow')) body.insertBefore(tdEmpty('Nothing on your calendar today and nothing waiting on you.'), body.firstChild);
+  body.scrollTop=keep;
+  { const ni=$('tdAddIn'); if(ni && typed){ ni.value=typed; } if(ni && hadFocus) try{ ni.focus({preventScroll:true}); }catch(e){} }   // a re-read never loses what you were typing
+  // Footer: where the words go, the sources, the record
+  if(foot){ foot.textContent=''; foot.append(tdEl('div','tdpriv',d.privacy||''));
+    const src=(d.sources||[]).map(x=>x.name+(x.ok===false?' (not read)':'')); if(src.length) foot.append(tdEl('div','tdsrcs','From '+src.join(', ')));
+    if(typeof recordOpen==='function'){ const a=tdEl('button','tdrec','Record: what Luke did and what left this PC'); a.type='button'; a.onclick=()=>recordOpen(); foot.append(a); } } }
+// A scheduled run (1.3 item 15): its state word, its line, and Open Session while its tab is still alive.
+function tdRunRow(x){ const st=x.state||'', word=x.state_word||st;
+  const r=tdRow([tdEl('span','tdtitle',x.name||'A project'), tdEl('span','tdrunst '+st,word)], x.line||'', 'Scheduled', st==='needs_you'?'needs':'');
+  if((x.actions||[]).includes('open') && x.term){ const acts=tdEl('div','tdacts'); const b=tdEl('button','cbtn','Open Session'); b.type='button';
+    b.setAttribute('aria-label',`Open ${x.name||'the'} scheduled session`); b.onclick=()=>tdRunOpen(x.term); acts.append(b); r.append(acts); }
+  return r; }
+async function tdRunOpen(term){ try{ await termRefresh(); }catch(e){}
+  if(!(TERM.tabs&&TERM.tabs.get(term))){ showToast('That session has closed.','warn'); return; }
+  try{ termFold(false); termActivate(term,{focus:true}); if(innerWidth<900) showView('sessions'); }catch(e){} }
+function tdTask(t, over){ const r=tdRow([tdEl('span','tdtitle',t.text), tdEl('span','tdwhen',over?(t.due_label||t.due_hm||''):(t.due_hm||''))], '', '', over?'overdue':'');
+  const b=tdEl('button','tdcheck'); b.type='button'; b.setAttribute('aria-label',`Mark “${t.text}” done`); b.title='Done';
+  b.innerHTML='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>';
+  b.onclick=async()=>{ b.disabled=true; r.classList.add('doneing'); try{ pulse(b); }catch(e){}
+    let x=null; try{ x=await termApi('/brain/task',{op:'done', id:t.id, confirmed:true}); }catch(e){}
+    if(!(x&&x.ok)){ b.disabled=false; r.classList.remove('doneing'); showToast((x&&x.text)||'I couldn’t change that just now.','warn'); return; }
+    if(x.change) addQuiet(x.text, Date.now(), 'task:'+x.change);
+    try{ tasksLook(false); }catch(e){} todayLoad(false, true); };
+  r.prepend(b); return r; }
+function tdAdd(){ const f=tdEl('form','tdadd'); f.setAttribute('aria-label','Add a task or reminder');
+  const i=document.createElement('input'); i.type='text'; i.id='tdAddIn'; i.maxLength=300; i.autocomplete='off'; i.placeholder='Add a task or reminder';
+  i.setAttribute('aria-label','Add a task or reminder, with the time in the same words'); i.onkeydown=e=>e.stopPropagation();
+  const go=tdEl('button','tdaddgo','Add'); go.type='submit';
+  f.onsubmit=async e=>{ e.preventDefault(); const v=i.value.trim(); if(!v) return; go.disabled=true;
+    let x=null; try{ x=await termApi('/brain/task',{op:'add', text:v, when:v, said:v, confirmed:true}); }catch(err){}
+    go.disabled=false;
+    if(!(x&&x.ok)){ showToast((x&&x.text)||'I couldn’t add that just now.','warn'); return; }
+    i.value=''; if(x.change) addQuiet(x.text, Date.now(), 'task:'+x.change);
+    try{ tasksLook(false); }catch(err){} todayLoad(false, true); };
+  f.append(i, go); return f; }
+function todayOpenRow(id){ if(innerWidth<900) showView('projects'); else deskView('work');
+  setTimeout(()=>{ const el=document.querySelector(`#sessList .prow[data-id="${CSS.escape(id)}"]`); if(!el) return;
+    if(!el.classList.contains('open')) toggleRow(id); try{ el.scrollIntoView({block:'nearest', behavior:quiet()?'auto':'smooth'}); el.focus({preventScroll:true}); }catch(e){} }, 60); }
+
+// ---------- the brief (briefing() in 16-briefing-ack.js calls this when the server has /brain/today) ----------
+function briefCard(d){ const card=tdEl('div','brief tdbrief'); const h=tdEl('div','bh'); h.append(tdEl('span','', 'Briefing'), tdEl('span','', d.day_label||''));
+  card.append(h);
+  const row=(pill, cls, name, line)=>{ const r=tdEl('div','brow'); r.append(tdEl('span','bpill '+cls,pill), tdEl('span','bn',name), tdEl('span','bg',line||'')); card.append(r); return r; };
+  const n=d.next; if(n) row(n.now?'Now':'Next','running',n.title,(n.now?'until '+n.end_hm:n.start_hm+' · '+tdNextText(n))+(n.where?' · '+n.where:''));
+  const mi=(d.mail&&d.mail.items)||[]; if(mi.length) row('Mail','',`${mi.length} for you`, mi.slice(0,2).map(x=>x.from_name).join(', '));
+  const tk=d.tasks||{}; (tk.overdue||[]).slice(0,3).forEach(t=>row('Overdue','stopped',t.text,t.due_label||''));
+  (tk.today||[]).slice(0,3).forEach(t=>row('Today','',t.text,t.due_hm||''));
+  ((d.projects&&d.projects.needs_you)||[]).forEach(p=>{ const r=row('Needs you','waiting',p.name,(p.questions||[])[0]||''); r.onclick=()=>todayOpenRow(p.id); r.title='Open '+p.name; });
+  return card; }
+async function briefToday(d, auto){ const b=d.brief||{};
+  if(auto && !(b.facts||[]).length && !(b.withheld||[]).length && /^Nothing on your calendar today/.test(b.plain||'')) return false;
+  try{ localStorage.setItem('luke.lastBrief', String(Date.now())); }catch(e){}
+  TODAY.briefing=true;
+  try{ const card=briefCard(d); $('log').appendChild(card); $('log').scrollTop=1e9;
+    const my=++runId; busy=true; greeting=!!auto; app.classList.add('thinking'); setState('THINKING','on'); updateStop();
+    const bodyEl=addMsg('assistant',''), msgEl=bodyEl.parentElement; bodyEl.classList.add('cursor');
+    let text=b.plain||'Nothing on your calendar today and nothing waiting on you.', byModel=false;
+    if(b.use_model && (b.facts||[]).length){
+      const ask=`[Give the user a spoken briefing of the facts below, in order. Invent nothing; use only these facts; under 60 words; plain spoken words; no lists or ids.${auto?` Open with a natural greeting along the lines of "${timeOfDay()}"`:''}]\n\n`+b.facts.map(f=>`${f.id}. ${f.text}`).join('\n');
+      const r=await streamReply(bodyEl,[{role:'system',content:persona()},{role:'user',content:ask}],300,false,{silent:true, purpose:'brief'});
+      if(my!==runId){ bodyEl.classList.remove('cursor'); msgEl.remove(); return true; }
+      currentAbort=null;
+      if(r.acc && !r.stopped && !r.failed){ let c=null; try{ c=await termApi('/brain/today/check',{reply:r.acc, id:b.id||''}); }catch(e){}
+        text=(c&&typeof c.text==='string'&&c.text)?c.text:text; byModel=!!(c&&c.ok); } }
+    else if(auto) text=timeOfDay()+' '+text;
+    // what the model may see again on the next turn: never a fact from a connection set to never leave this PC
+    let kept=text; if(!byModel && b.safe_plain && b.safe_plain!==b.plain) kept=(auto&&!b.use_model?timeOfDay()+' ':'')+b.safe_plain;
+    if(my!==runId){ bodyEl.classList.remove('cursor'); msgEl.remove(); return true; }
+    greeting=false; bodyEl.classList.remove('cursor'); bodyEl.textContent=text; msgEl.dataset.raw=text;
+    history.push({role:'assistant',content:kept,t:Date.now()}); saveHistory();
+    busy=false; app.classList.remove('thinking'); replied=true; if(S.voiceOn) speak(text); else ttsDone(); updateStop();
+    termApi('/brain/today/briefed',{}).catch(()=>{});
+    if(d.v){ TODAY.doc=d; if(todayShown()) todayRender(d); }
+    return true; }
+  finally{ TODAY.briefing=false; } }
+
+// ---------- Settings › Reminders: the brief at a set time (server prefs brief_morning, brief_evening; "" = off) ----------
+function todayPrefsSync(){ const p=PREFS&&PREFS.prefs; if(!p) return;
+  for(const [id,k] of [['s-briefMorning','brief_morning'],['s-briefEvening','brief_evening']]){ const e=$(id); if(e && document.activeElement!==e && typeof p[k]==='string') e.value=p[k]; } }
+function todaySettingsInit(){
+  for(const [id,k] of [['s-briefMorning','brief_morning'],['s-briefEvening','brief_evening']]){ const e=$(id); if(!e || e._on) continue; e._on=1;
+    e.onchange=async()=>{ const v=e.value.trim(), note=$('briefNote');
+      if(v && !HM_OK.test(v)){ e.setAttribute('aria-invalid','true'); if(note) note.textContent='A time like 07:30, or leave it empty.'; return; }
+      e.removeAttribute('aria-invalid'); const d=await tasksPref(k,v);
+      if(note) note.textContent=(d&&d.ok)?'':((d&&d.error)||'I couldn’t save that just now.'); };
+    e.onkeydown=ev=>ev.stopPropagation(); }
+  prefsLoad().then(todayPrefsSync).catch(()=>{}); }
+{ const _srs=setRowsSync; setRowsSync=function(){ _srs(); try{ todayPrefsSync(); }catch(e){} }; }
+window.addEventListener('load', ()=>{ try{ deskSegInit(); todaySettingsInit(); }catch(e){ console.warn('LUKE today:',e); } });
+// ---------------------------------------------------------------- Tasks and reminders (1.3)
+// The server keeps the list and works out every time (luke_tasks.py, luke_when.py); /stats.tasks.seq moves when
+// anything on it changes or a reminder comes due. A reminder that has come due is a card (Done, Snooze 10 min,
+// Later…) until it is done; it is said aloud once he is quiet unless the server says not to (quiet hours, a calendar
+// event, spoken reminders off: the card says why) and goes to a Windows notification when his window is not in front.
+// What came due while Luke was off is said once ("While I was off: …"). A change made by voice leaves one quiet line
+// with Undo. With a local model (or the old pattern path) "remind me …" and "add … to my list" are understood here.
+const TASKS={seq:null, tasks:[], firedSeq:null, why:{}, queue:[], timer:0, lastRef:'', lastRefT:0, saidMissed:new Set(), looking:false, again:false};
+function tasksSeen(t){ if(!t||typeof t.seq!=='number'||t.seq===TASKS.seq) return; const first=TASKS.seq===null; TASKS.seq=t.seq; tasksLook(first); }
+async function tasksLook(first){
+  if(TASKS.looking){ TASKS.again=true; return; } TASKS.looking=true;
+  try{ let d=null; try{ d=await termApi('/brain/tasks?since='+(TASKS.firedSeq||0)); }catch(e){} if(!d) return;
+    TASKS.tasks=Array.isArray(d.tasks)?d.tasks:[];
+    if(d.last_ref && d.last_ref!==TASKS.lastRef){ TASKS.lastRef=d.last_ref; TASKS.lastRefT=Date.now(); }
+    const fr=Array.isArray(d.fired)?d.fired:[], top=Math.max(TASKS.firedSeq||0, ...fr.map(f=>f.seq||0));
+    const news=(first||TASKS.firedSeq===null)?[]:fr.filter(f=>f.seq>TASKS.firedSeq && !f.missed);
+    TASKS.firedSeq=top;
+    for(const f of fr) if(f.id) TASKS.why[f.id]=f.speak?'':(f.why_quiet||'');
+    for(const f of news){ if(f.id){ TASKS.lastRef=f.id; TASKS.lastRefT=Date.now(); }
+      if(f.speak) TASKS.queue.push(f);
+      else if(!document.hasFocus() && !asleepPage) termApi('/term/notify',{key:'rem:'+f.seq, title:'Reminder', body:f.text||f.line}).catch(()=>{}); }
+    for(const f of (d.unsaid||[])){ if(TASKS.saidMissed.has(f.seq)) continue; TASKS.saidMissed.add(f.seq);
+      addQuiet(f.line, (f.t||0)*1000||Date.now());
+      if(f.speak) TASKS.queue.push(f); else tasksAck(f.seq); }
+    try{ cardsRender(); }catch(e){}
+    tasksPump(); }
+  finally{ TASKS.looking=false; if(TASKS.again){ TASKS.again=false; tasksLook(false); } } }
+function tasksAck(seq){ termApi('/brain/task',{op:'ack', seq}).catch(()=>{}); }
+// Said once he is quiet (never over you or over a question of his), within ten minutes; after that only the card stays.
+// Whether he may speak is asked again at the moment he would (a meeting may have begun while he waited): /brain/quiet.
+async function quietNow(kind){ let q=null; try{ q=await termApi('/brain/quiet?kind='+encodeURIComponent(kind||'reminder')); }catch(e){}
+  return (q && typeof q.speak==='boolean')?q:{speak:true, why:''}; }
+async function tasksPump(){ clearTimeout(TASKS.timer); if(!TASKS.queue.length) return;
+  const f=TASKS.queue[0], fresh=Date.now()-(f.t||0)*1000<600000;
+  if(fresh && sayBusy()){ TASKS.timer=setTimeout(tasksPump, 3000); return; }
+  TASKS.queue.shift();
+  let aloud=fresh && !asleepPage;
+  if(aloud){ const q=await quietNow('reminder'); if(!q.speak){ aloud=false; if(f.id) TASKS.why[f.id]=q.why||'';
+    try{ cardsRender(); }catch(e){}
+    if(!document.hasFocus() && !f.missed) termApi('/term/notify',{key:'rem:'+f.seq, title:'Reminder', body:f.text||f.line}).catch(()=>{}); } }
+  if(aloud) noticeSay(f.line);
+  else if(!document.hasFocus() && !asleepPage && !f.missed) termApi('/term/notify',{key:'rem:'+f.seq, title:'Reminder', body:f.text||f.line}).catch(()=>{});
+  if(f.missed) tasksAck(f.seq);
+  if(TASKS.queue.length) TASKS.timer=setTimeout(tasksPump, 1500); }
+
+// ---------- the cards (38-cards.js draws them; kind 'reminder', after permission and questions) ----------
+function tasksCards(){ const out=[];
+  for(const t of TASKS.tasks){ if(t.state!=='open' || !t.fired_t) continue; const why=TASKS.why[t.id]||'';
+    out.push({key:'r:'+t.id, kind:'reminder', word:'Reminder', name:t.text, title:t.text, task:t, resolves:true, goneWhat:'cleared',
+      text:t.every?(t.every.label?t.every.label.charAt(0).toUpperCase()+t.every.label.slice(1):''):(t.due_label||''),
+      note:why?'Not spoken: '+why:''}); }
+  return out; }
+function taskCardButtons(c, el, row, btn){ const pr=CARDS.pressed.get(c.key);
+  btn('Done','go',()=>taskPress(c,'done',{}),`Mark “${c.title}” done`);
+  btn('Snooze 10 min','',()=>taskPress(c,'snooze',{minutes:10}),'Remind me again in ten minutes');
+  const later=btn('Later…','',()=>taskLater(c,el,row,later),'Choose a later time'); later.setAttribute('aria-haspopup','true'); later.setAttribute('aria-expanded','false');
+  if(pr) row.querySelectorAll('button').forEach(b=>b.disabled=true); }
+const TASK_LATER=[['In 1 hour','in 1 hour'],['This evening','this evening'],['Tomorrow morning','tomorrow morning']];
+function taskLater(c, el, row, opener){ const old=el.querySelector('.lcmenu'); if(old){ old.remove(); opener.setAttribute('aria-expanded','false'); return; }
+  const m=document.createElement('div'); m.className='lcmenu'; m.setAttribute('role','group'); m.setAttribute('aria-label','Remind me later');
+  for(const [lab,when] of TASK_LATER){ const b=document.createElement('button'); b.type='button'; b.className='cbtn'; b.textContent=lab;
+    b.onclick=()=>{ m.remove(); taskPress(c,'snooze',{when}); }; b.onkeydown=e=>{ if(e.key==='Escape'){ m.remove(); opener.focus(); } }; m.appendChild(b); }
+  el.insertBefore(m, row.nextSibling); opener.setAttribute('aria-expanded','true'); m.firstChild.focus(); }
+// Optimistic: "· Done" at once, buttons off; back as it was (and a toast) if the server says no.
+async function taskPress(c, op, extra){ const t=c.task; if(!t) return;
+  CARDS.pressed.set(c.key,{what:op==='done'?'done':'snoozed', label:op==='done'?'Done':'Snoozed', noLine:op==='snooze', t:Date.now()});
+  const el=CARDS.els.get(c.key); if(el){ el._sig=''; cardFill(el,c); try{ pulse(el); }catch(e){} }
+  let r=null; try{ r=await termApi('/brain/task',Object.assign({op, id:t.id, confirmed:true}, extra||{})); }catch(e){}
+  if(!(r&&r.ok)){ CARDS.pressed.delete(c.key); if(el){ el._sig=''; cardFill(el,c); } showToast((r&&r.text)||'I couldn’t change that just now.','warn'); return; }
+  if(op==='snooze' && r.change) addQuiet(r.text, Date.now(), 'task:'+r.change);
+  TASKS.lastRef=t.id; TASKS.lastRefT=Date.now();
+  await tasksLook(false); }
+
+// ---------- after a change by voice (brainVerb / doNow / the local shortcut) ----------
+function tasksAfter(r, yesText){ if(yesText) showUser(yesText);
+  if(r && r.ok && r.change){ addQuiet(r.text, Date.now(), 'task:'+r.change); noticeSay(r.text); }
+  else if(r && r.ok){ noticeSay(r.text||'Done.'); addQuiet(r.text||'Done.'); }
+  else localReply('', (r&&r.text)||'I’m sorry, my server didn’t answer.');
+  if(r && r.task && r.task.id){ TASKS.lastRef=r.task.id; TASKS.lastRefT=Date.now(); }
+  tasksLook(false); }
+// Undo on a quiet line "Reminder set: … — …" (quietEl in 38-cards.js, mem "task:<change id>").
+function taskUndoBtn(change, textEl, mem){ const b=document.createElement('button'); b.type='button'; b.className='qundo'; b.textContent='Undo';
+  b.setAttribute('aria-label','Undo this change to your list'); b.title='Undo';
+  b.onclick=async e=>{ e.stopPropagation(); b.disabled=true; let r=null; try{ r=await termApi('/brain/task',{op:'undo', id:change}); }catch(e2){}
+    if(!(r&&r.ok)){ b.disabled=false; showToast((r&&r.text)||'I couldn’t undo that just now.','warn'); return; }
+    setLong(textEl, r.text||'Undone.', {max:120}); b.remove();
+    try{ const a=quietLoad(); a.forEach(x=>{ if(x.mem===mem){ x.gone=1; x.text=String(r.text||'Undone.').slice(0,300); } }); localStorage.setItem(QUIET_KEY,JSON.stringify(a)); }catch(e2){}
+    tasksLook(false); };
+  b.onkeydown=e=>e.stopPropagation(); return b; }
+
+// ---------- whose idea: done / drop / snooze name one task by your words, or "it/that" the one just touched ----------
+function taskFind(ref){ ref=String(ref||'').trim(); const open=TASKS.tasks.filter(t=>t.state==='open');
+  if(/^t[0-9a-f]{8}$/.test(ref)) return open.filter(t=>t.id===ref);
+  const W=s=>(String(s||'').toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>=3&&!/^(the|and|for|about|that|this|list|task|reminder|remind|please|done|off|tick|mark|with)$/.test(w));
+  const want=W(ref); if(!want.length) return [];
+  const hits=open.map(t=>{ const have=W(t.text); return {t, n:want.filter(w=>have.includes(w)||(w.length>=5&&have.some(h=>h.length>=5&&h.slice(0,5)===w.slice(0,5)))).length}; }).filter(x=>x.n&&x.n*2>=want.length);
+  const best=Math.max(0,...hits.map(x=>x.n)); return hits.filter(x=>x.n===best).map(x=>x.t); }
+function taskYours(x, said){ x=x||[]; said=String(said||''); const op=String(x[0]||'').toLowerCase();
+  if(op==='undo') return true;
+  if(op==='add') return ownWords(said, x[1]||'') && (!x[2] || closeWords(said, x.slice(2).join(' | ')));
+  if(op==='done'||op==='drop'||op==='snooze'){ const h=taskFind(x[1]||''); if(h.length!==1) return true;
+    const have=(said.toLowerCase().match(/[a-z0-9]+/g)||[]); if((h[0].text.toLowerCase().match(/[a-z0-9]+/g)||[]).some(w=>w.length>=4&&have.includes(w))) return true;
+    return /\b(?:it|that|this|them)\b/i.test(said) && TASKS.lastRef===h[0].id && Date.now()-TASKS.lastRefT<600000; }
+  return true; }
+DO_ASK.task=a=>{ const op=String(a[0]||'').toLowerCase(), h=taskFind(a[1]||''), nm=h.length===1?h[0].text:(a[1]||'that');
+  if(op==='add') return a[2]?`Remind you “${a[1]||''}” ${a[2]}?`:`Add “${a[1]||''}” to your list?`;
+  if(op==='done') return `Mark “${nm}” done?`; if(op==='drop') return `Drop “${nm}” from your list?`; if(op==='snooze') return `Snooze “${nm}”?`;
+  return 'Change your list?'; };
+DO_ASK.remind=a=>`Remind you “${a.slice(1).join(' | ')}” ${a[0]||''}?`;
+
+// ---------- the local shortcut (a local model, or the old pattern path): your own sentence, so no question ----------
+const TASK_REMIND_RE=/^(?:please\s+)?remind me (?:to |about |that )?(.+)$/i, TASK_ADD_RE=/^add (.+) to my (?:list|tasks?|to-?do(?: list)?)$/i;
+function tasksLocalOn(){ return (CFG&&CFG.provider==='local') || S.brain===false; }
+{ const _lc=localCommand;
+  localCommand=async function(text){ const t=String(text||'').trim().replace(/[.!]+$/,''); let m;
+    if(tasksLocalOn() && !pendingSend && !pendingStart && !pendingDo && !pendingPick && !pendingAccess && !compose && !(typeof ONB!=='undefined'&&ONB.step) && ((m=t.match(TASK_REMIND_RE))||(m=t.match(TASK_ADD_RE)))){
+      const remind=TASK_REMIND_RE.test(t), what=m[1].trim();
+      const ta=$('in'); ta.value=''; autoGrow(); $('heard').textContent=''; showUser(text);
+      let r=null; try{ r=await termApi('/brain/task',{op:'add', text:what, when:remind?what:'', said:text, confirmed:true}); }catch(e){}
+      tasksAfter(r); return true; }
+    return _lc(text); }; }
+
+// ---------- Settings › Reminders: spoken reminders and quiet hours (server prefs) ----------
+const HM_OK=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+function tasksRowsSync(){ const p=PREFS&&PREFS.prefs; if(!p) return;
+  const sw=(id,on)=>{ const e=$(id); if(e){ e.classList.toggle('on',!!on); e.setAttribute('aria-checked',String(!!on)); } };
+  sw('t-remspeak', p.speak_reminders!==false); sw('t-quiet', p.quiet_on!==false); sw('t-wakesched', !!p.wake_for_schedule);
+  for(const [id,k] of [['s-quietFrom','quiet_from'],['s-quietTo','quiet_to']]){ const e=$(id); if(e && document.activeElement!==e && typeof p[k]==='string') e.value=p[k]; }
+  const qr=$('quietTimes'); if(qr) qr.classList.toggle('off', p.quiet_on===false); }
+async function tasksPref(key, value){ const d=await termApi('/brain/prefs',{key, value}).catch(()=>null);
+  if(d&&d.prefs) PREFS=d; tasksRowsSync(); return d; }
+function tasksSettingsInit(){ const sp=$('t-remspeak'), qo=$('t-quiet'); if(!sp || sp._on) return; sp._on=1;
+  const flip=(el,key)=>{ const go=async()=>{ if(!PREFS) await prefsLoad(); const now=!(PREFS&&PREFS.prefs&&PREFS.prefs[key]===false);
+      const d=await tasksPref(key,!now); if(!(d&&d.ok)) showToast('I couldn’t change that just now.','warn'); try{ pulse(el); }catch(e){} };
+    el.onclick=go; el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; };
+  flip(sp,'speak_reminders'); if(qo) flip(qo,'quiet_on');
+  const wk=$('t-wakesched'); if(wk){ const go=async()=>{ if(!PREFS) await prefsLoad(); const now=!!(PREFS&&PREFS.prefs&&PREFS.prefs.wake_for_schedule);
+      const d=await tasksPref('wake_for_schedule',!now); if(!(d&&d.ok)) showToast('I couldn’t change that just now.','warn'); try{ pulse(wk); }catch(e){} };
+    wk.onclick=go; wk.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } }; }
+  schedLoad();
+  for(const [id,k] of [['s-quietFrom','quiet_from'],['s-quietTo','quiet_to']]){ const e=$(id); if(!e) continue;
+    e.onchange=async()=>{ const v=e.value.trim(), note=$('quietNote');
+      if(!HM_OK.test(v)){ e.setAttribute('aria-invalid','true'); if(note) note.textContent='A time like 22:00.'; return; }
+      e.removeAttribute('aria-invalid'); const d=await tasksPref(k,v);
+      if(note) note.textContent=(d&&d.ok)?'':((d&&d.error)||'I couldn’t save that just now.'); };
+    e.onkeydown=ev=>ev.stopPropagation(); }
+  prefsLoad().then(tasksRowsSync).catch(()=>{}); }
+{ const _srs=setRowsSync; setRowsSync=function(){ _srs(); try{ tasksRowsSync(); }catch(e){} }; }
+
+// ---------- Settings › Reminders › Scheduled (1.3 item 15): timed instructions, the next time each comes due, ✕ ----------
+// The list comes from /brain/triggers (luke_triggers.page_get "timed"); ✕ is /brain/act unwhen with the instruction's id.
+async function schedLoad(){ const el=$('schedList'); if(!el) return; let d=null; try{ d=await termApi('/brain/triggers?since=0'); }catch(e){}
+  if(!d){ el.textContent=''; el.append(tdEl('div','listempty','Not available right now.')); return; }
+  schedRender(d.timed||[]); }
+function schedRender(list){ const el=$('schedList'); if(!el) return; el.textContent='';
+  if(!list.length){ el.append(tdEl('div','listempty','Nothing scheduled.')); return; }
+  for(const w of list){ const r=tdEl('div','listrow schedrow'); r.setAttribute('role','listitem'); r.dataset.id=w.id;
+    const tx=tdEl('span','',w.line||''); const nx=tdEl('i','schednext',w.next_label?'Next: '+w.next_label:'');
+    const x=document.createElement('button'); x.type='button'; x.className='schedx'; x.textContent='✕';
+    x.setAttribute('aria-label','Cancel: '+(w.line||'this instruction')); x.title='Cancel this';
+    x.onclick=async()=>{ x.disabled=true; let a=null; try{ a=await termApi('/brain/act',{verb:'unwhen', args:[w.id], said:''}); }catch(e){}
+      if(!(a&&a.ok)){ x.disabled=false; showToast((a&&a.text)||'I couldn’t cancel that just now.','warn'); return; }
+      showToast(a.text||'Done.','good'); schedLoad(); };
+    r.append(tx, nx, x); el.append(r); } }
+{ const _tl=trigLook; trigLook=async function(first){ const r=await _tl(first); try{ if($('schedList')) schedLoad(); }catch(e){} return r; }; }
+{ const _od=openDrawer; openDrawer=function(...a){ const r=_od.apply(this,a); try{ if(a[0]) schedLoad(); }catch(e){} return r; }; }
+window.addEventListener('load', ()=>{ try{ tasksSettingsInit(); }catch(e){ console.warn('LUKE reminders settings:',e); } });
+// ---------------------------------------------------------------- Record (1.3): what Luke did, and what left this PC
+// The server keeps both (luke_record.py): the action ledger (every tell, answer, rule, memory, reminder, switch… with
+// who asked and in what words, and Undo where it can be undone) and one line for every request whose words went to a
+// model service (counts, names and ids only: never what was said). In the side panel it is the third tab of #deskSeg;
+// under 900 px it is a view of its own (data-view="record", with Back), reached from Today's footer and from
+// Settings › Connections ("See what left this PC"). Every time is the server's (t_hm, t_label).
+const REC={tab:'actions', days:1, d:null, loading:false, again:false, timer:0, pending:new Set()};
+const REC_PURPOSE={reply:'Reply', phone_reply:'Reply on the phone', brief:'Briefing', tools:'Look-up', board_summary:'Board summary',
+  learn:'Learning', condition:'Condition check', gist:'Summary', summary:'Summary', schedule_summary:'Scheduled run summary'};
+const REC_WHO={pc:'', phone:'From the phone', settings:'In Settings', trigger:'When you asked', schedule:'On schedule', system:'By Luke'};
+const REC_RESULT={failed:'Didn’t work', asked:'Waited for your yes', refused:'Refused'};
+
+function recordOpen(tab){ if(tab==='actions'||tab==='sent') recTab(tab, false);
+  if(innerWidth<900){ try{ if($('drawer').classList.contains('open')) openDrawer(false); }catch(e){} showView('record'); }
+  else { try{ if(app.classList.contains('deskfold')) deskFold(false); }catch(e){} deskView('record', true); }
+  recordShownChanged(); }
+function recordShown(){ if(document.hidden || asleepPage) return false;
+  if(innerWidth<900) return app.dataset.view==='record';
+  return TODAY.view==='record' && !app.classList.contains('deskfold'); }
+function recordShownChanged(){ clearInterval(REC.timer); REC.timer=0;
+  if(!recordShown()) return;
+  recLoad(!REC.d);
+  REC.timer=setInterval(()=>{ if(recordShown()) recLoad(false); else recordShownChanged(); }, 30000); }
+
+// ---------- the two tabs and the days ----------
+function recTab(tab, load){ REC.tab=tab==='sent'?'sent':'actions';
+  document.querySelectorAll('#recTabs [role=tab]').forEach(b=>{ const on=b.dataset.rtab===REC.tab; b.setAttribute('aria-selected',String(on)); b.tabIndex=on?0:-1; });
+  const l=$('recList'); if(l) l.setAttribute('aria-labelledby', REC.tab==='sent'?'recTabSent':'recTabActions');
+  if(load!==false){ REC.d=null; recLoad(true); } }
+function recDays(n, load){ REC.days=[1,7,30].includes(+n)?+n:1;
+  document.querySelectorAll('#recDays [role=radio]').forEach(b=>{ const on=+b.dataset.days===REC.days; b.setAttribute('aria-checked',String(on)); b.tabIndex=on?0:-1; });
+  if(load!==false){ REC.d=null; recLoad(true); } }
+function recInit(){ const tabs=[...document.querySelectorAll('#recTabs [role=tab]')], days=[...document.querySelectorAll('#recDays [role=radio]')];
+  if(!tabs.length || $('recTabs')._on) return; $('recTabs')._on=1;
+  const arrows=(list, pick)=>list.forEach((b,i)=>{ b.onkeydown=e=>{ let j=-1;
+      if(e.key==='ArrowRight'||e.key==='ArrowDown') j=(i+1)%list.length; else if(e.key==='ArrowLeft'||e.key==='ArrowUp') j=(i+list.length-1)%list.length;
+      else if(e.key==='Home') j=0; else if(e.key==='End') j=list.length-1;
+      if(j>=0){ e.preventDefault(); pick(list[j]); list[j].focus(); } }; });
+  tabs.forEach(b=>b.onclick=()=>recTab(b.dataset.rtab)); arrows(tabs, b=>recTab(b.dataset.rtab));
+  days.forEach(b=>b.onclick=()=>recDays(b.dataset.days)); arrows(days, b=>recDays(b.dataset.days));
+  const back=$('recBack'); if(back) back.onclick=()=>{ if(innerWidth<900) showView('today'); else deskView('today', true); };
+  document.addEventListener('visibilitychange', recordShownChanged);
+  { const _sv=showView; showView=function(v){ _sv(v); recordShownChanged(); }; }
+  { const _df=deskFold; deskFold=function(on){ _df(on); recordShownChanged(); }; }
+  try{ connRecordLink(); }catch(e){} }
+
+// ---------- reading it ----------
+async function recLoad(skel){
+  if(REC.loading){ REC.again=true; return; } REC.loading=true;
+  const l=$('recList'); if(skel && l && !REC.d){ l.setAttribute('aria-busy','true'); recSkeleton(l); }
+  try{ let d=null; try{ d=await termApi(`/brain/record?tab=${REC.tab}&days=${REC.days}&limit=300`); }catch(e){}
+    if(d && Array.isArray(d.items)){ REC.d=d; recRender(d); }
+    else if(l && !REC.d){ l.textContent=''; l.append(recEl('div','recempty','The record could not be read just now.')); } }
+  finally{ REC.loading=false; if(l) l.setAttribute('aria-busy','false'); if(REC.again){ REC.again=false; recLoad(false); } } }
+function recSkeleton(l){ l.textContent='';
+  for(let i=0;i<3;i++){ const s=document.createElement('div'); s.className='skel'; s.setAttribute('aria-label','Loading'); s.innerHTML='<i></i><i></i><i></i>'; l.append(s); } }
+
+// ---------- drawing it (every word through textContent) ----------
+function recEl(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!==undefined&&text!==null) e.textContent=String(text); return e; }
+function recSummary(t){ t=t||{};
+  if(!t.sent) return 'Nothing left this PC today.';
+  return `${t.sent} request${t.sent===1?'':'s'} left this PC today`+(t.since_hm?`, the first at ${t.since_hm}.`:'.'); }
+function recRender(d){ const l=$('recList'), sum=$('recSum'); if(!l) return;
+  if(sum) sum.textContent=recSummary(d.today);
+  if(d.tab!==REC.tab) return;
+  const keep=l.scrollTop; l.textContent='';
+  const items=d.items||[];
+  if(!items.length){ l.append(recEl('div','recempty', REC.tab==='sent'
+      ? (REC.days===1?'Nothing left this PC today.':`Nothing left this PC in the last ${REC.days} days.`)
+      : (REC.days===1?'Luke hasn’t done anything for you today.':`Nothing in the last ${REC.days} days.`))); return; }
+  const when=x=>REC.days===1?(x.t_hm||''):(x.t_label||x.t_hm||'');
+  items.forEach(x=>l.append(REC.tab==='sent'?recSentRow(x, when(x)):recActRow(x, when(x))));
+  l.scrollTop=keep; }
+function recActRow(x, when){ const r=recEl('div','recrow'+(x.undone?' undone':'')+(x.result&&x.result!=='ok'?' r-'+x.result:'')); r.dataset.id=x.id;
+  const top=recEl('div','recmain'); top.append(recEl('span','recwhen',when), recEl('span','recline',x.line||''));
+  r.append(top);
+  const meta=[]; if(REC_WHO[x.who]) meta.push(REC_WHO[x.who]); if(x.name && !(x.line||'').includes(x.name)) meta.push(x.name);
+  if(REC_RESULT[x.result]) meta.push(REC_RESULT[x.result]);
+  if(meta.length) r.append(recEl('div','recmeta',meta.join(' · ')));
+  if(x.said){ const s=recEl('div','recsaid'); s.textContent=`your words: “${x.said}”`; r.append(s); }
+  if(x.undone) r.append(recEl('div','recstate','Undone'));
+  else if(x.can_undo) r.append(recUndoBtn(x.id, null, '', r, x.line));
+  return r; }
+function recSentRow(x, when){ const r=recEl('div','recrow sent'); r.dataset.id=x.id;
+  const top=recEl('div','recmain'); top.append(recEl('span','recwhen',when), recEl('span','recline',REC_PURPOSE[x.purpose]||'Request'));
+  if(x.profile) top.append(recEl('span','recchip','Profile shared'));
+  r.append(top);
+  const meta=[]; meta.push((x.provider||'')+(x.model?' · '+x.model:'')); if(x.chars) meta.push(`${Number(x.chars).toLocaleString()} characters`);
+  r.append(recEl('div','recmeta',meta.filter(Boolean).join(' · ')));
+  const src=(x.sources||[]).filter(Boolean), items=x.items||[];
+  if(src.length || items.length){ const line=recEl('div','recsrc');
+    line.append(recEl('span','',(src.length?'From '+src.join(', '):'')+(src.length&&items.length?' · ':'')));
+    if(items.length){ const b=recEl('button','recitems',`${items.length} item${items.length===1?'':'s'}`); b.type='button';
+      const box=recEl('ul','recids'); box.hidden=true; box.id='recIds-'+x.id; items.forEach(i=>box.append(recEl('li','',i)));
+      b.setAttribute('aria-expanded','false'); b.setAttribute('aria-controls', box.id);
+      b.onclick=()=>{ const show=box.hidden; b.setAttribute('aria-expanded',String(show)); try{ glideToggle(box, show, on=>{ box.hidden=!on; }); }catch(e){ box.hidden=!show; } };
+      line.append(b); r.append(line, box); }
+    else r.append(line); }
+  if((x.withheld||[]).length) r.append(recEl('div','recheld','Not read: '+x.withheld.join(', ')+' (never leaves this PC)'));
+  return r; }
+
+// ---------- Undo: optimistic, put right when the server says no ----------
+function recUndoBtn(id, textEl, mem, row, line){ const b=document.createElement('button'); b.type='button'; b.className=row?'recundo':'qundo'; b.textContent='Undo';
+  b.setAttribute('aria-label','Undo: '+(line||(textEl&&textEl.textContent)||'this')); b.title='Undo';
+  b.onclick=async e=>{ e.stopPropagation(); if(REC.pending.has(id)) return; REC.pending.add(id); b.disabled=true;
+    const st=row?recEl('div','recstate','Undone'):null; if(row){ row.classList.add('undone'); b.replaceWith(st); } else b.textContent='Undone';
+    let r=null; try{ r=await termApi('/brain/record/undo',{id}); }catch(e2){}
+    REC.pending.delete(id);
+    if(!(r&&r.ok)){ if(row){ row.classList.remove('undone'); st.replaceWith(b); } b.textContent='Undo'; b.disabled=false;
+      showToast((r&&r.text)||'I couldn’t undo that just now.','warn'); return; }
+    if(textEl){ setLong(textEl, r.text||'Undone.', {max:120}); b.remove();
+      try{ const a=quietLoad(); a.forEach(q=>{ if(q.mem===mem){ q.gone=1; q.text=String(r.text||'Undone.').slice(0,300); } }); localStorage.setItem(QUIET_KEY,JSON.stringify(a)); }catch(e2){} }
+    try{ loadNotes(); }catch(e2){} try{ tasksLook(false); }catch(e2){}
+    if(recordShown()) setTimeout(()=>recLoad(false), 400); };
+  b.onkeydown=e=>e.stopPropagation(); return b; }
+
+window.addEventListener('load', ()=>{ try{ recInit(); recTab('actions', false); recDays(1, false); recordShownChanged(); }catch(e){ console.warn('LUKE record:',e); } });
+// ---------------------------------------------------------------- Hand-off between phone and desk (1.3)
+// "Continue on the PC" from the phone: /stats.phone.handoff carries the seq of a hand-off waiting for this window. It
+// is fetched (/phonelink/handoff) and held, and applied only while this window is in front and awake (never asleep, in
+// standby or during the voice check): that session's tab opens, its project is in focus, and an unsent draft goes into
+// the message box when the box is empty (a toast offers it otherwise). Nothing is ever sent. Then it is taken (once).
+// "Take this with me": a button on the session's summary line and a palette command post /phonelink/handoff
+// {to:"phone"}; the phone gets one line and a push.
+const HO={seen:0, pending:null, busy:false, took:new Set()};
+
+function hoSeen(p){ const n=(p&&p.handoff)|0;
+  if(!n){ HO.seen=0; HO.pending=null; return; }
+  if(n!==HO.seen){ HO.seen=n; hoFetch(); return; }
+  hoTry(); }                                                        // checked again on every pollStats
+async function hoFetch(){ let d=null; try{ d=await termApi('/phonelink/handoff'); }catch(e){}
+  const h=d&&d.handoff; HO.pending=h&&h.to==='pc'&&!HO.took.has(h.seq)?h:null; hoTry(); }
+function hoMayApply(){ return !!HO.pending && !HO.busy && !asleepPage && !standby && !tune.on && !tune.open && !tune.starting
+  && document.visibilityState==='visible' && document.hasFocus(); }
+async function hoTry(){ if(!hoMayApply()) return; const h=HO.pending; HO.pending=null; HO.busy=true;
+  try{ await hoApply(h); }catch(e){ console.warn('LUKE hand-off:',e); } finally{ HO.busy=false; } }
+function hoFind(h){ const id=String(h.session_id||'').replace(/^host:/,'');
+  let r=id?termRow(id):null; if(r&&!r.alive) r=null;
+  if(!r && h.folder) r=TERM.rows.find(x=>x.alive&&sameFolder(x.folder,h.folder))||null;
+  return r; }
+async function hoApply(h){ HO.took.add(h.seq);
+  let r=hoFind(h); if(!r && (h.session_id||h.folder)){ try{ await termRefresh(); }catch(e){} r=hoFind(h); }
+  const narrow=innerWidth<900, draft=String(h.draft||'').trim();
+  if(r){ if(!narrow){ try{ termFold(false); }catch(e){} } termActivate(r.id,{focus:!draft}); }
+  if(narrow) showView(r?'sessions':'luke');
+  if(h.name) setFocus(r?r.name:h.name, (r&&r.folder)||h.folder||'');
+  if(draft){ const box=$('in');
+    if(box && !box.value.trim()){ hoUseDraft(draft, !narrow||!r); }
+    else hoDraftToast(draft); }
+  try{ await termApi('/phonelink/handoff/take',{seq:h.seq}); }catch(e){}
+  addQuiet('Continued from your phone: '+(h.name||(r&&r.name)||'your session')); }
+function hoUseDraft(draft, focus){ const box=$('in'); if(!box) return;
+  box.value=draft; try{ box.dispatchEvent(new Event('input',{bubbles:true})); }catch(e){}
+  if(focus) setTimeout(()=>{ try{ box.focus({preventScroll:true}); box.setSelectionRange(box.value.length, box.value.length); }catch(e){} },40); }
+function hoDraftToast(draft){ const short=draft.length>80?draft.slice(0,78).trimEnd()+'…':draft;
+  showToast('Your draft from the phone: '+short,'good',{text:'Use', go:()=>{ const box=$('in'); if(!box) return;
+    if(box.value.trim()) box.value=box.value.trimEnd()+'\n'; hoUseDraft((box.value||'')+draft, true); }});
+  const el=$('toast'); if(!el) return; const x=document.createElement('button'); x.type='button'; x.className='tact'; x.textContent='Dismiss';
+  x.onclick=()=>{ el.className='toast'; }; el.appendChild(x); }
+
+// ---------- "Take this with me" ----------
+function hoPaired(){ try{ return !!PH.paired; }catch(e){ return false; } }
+async function hoTake(r){ if(!r) return;
+  if(!hoPaired()){ showToast('No phone is paired. Pair one in Settings › Phones.','warn'); return; }
+  let d=null; try{ d=await termApi('/phonelink/handoff',{to:'phone', session_id:'host:'+r.id}); }catch(e){}
+  if(d&&d.ok) showToast('Sent to your phone.','good');
+  else showToast((d&&d.text)||'That didn’t reach your phone.','warn'); }
+// The button sits on the session's summary line, beside Compact (38-cards.js calls these).
+function hoSumButton(s, before){ if($('termTake')) return;
+  const b=document.createElement('button'); b.type='button'; b.className='tsbtn'; b.id='termTake'; b.textContent='Take This With Me';
+  const n=document.createElement('span'); n.id='termTakeNote'; n.className='sr'; n.textContent='Pair a phone in Settings › Phones first.';
+  b.onclick=()=>hoTake(termRow(TERM.active)); s.insertBefore(b, before); s.appendChild(n); }
+function hoSumSync(r){ const b=$('termTake'); if(!b) return; const paired=hoPaired(), live=!!(r&&r.alive);
+  b.hidden=!live; b.disabled=!paired;
+  b.title=paired?'Open this session on your phone':'Pair a phone in Settings › Phones first';
+  if(paired) b.removeAttribute('aria-describedby'); else b.setAttribute('aria-describedby','termTakeNote'); }
+
+addEventListener('focus', ()=>hoTry());
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') hoTry(); });
+// ---------------------------------------------------------------- Workbench jobs (1.3 item 14)
+// "Make a budget from my three bank CSVs in Downloads": the server copies the files into a job folder of its own and a new
+// Claude Code session works on the copies (luke_workbench.py). When it settles, a result card (kind 'result') and a row
+// in Today's Results say what it made. Nothing goes back by itself: Copy back… shows every write the server would make
+// (POST /brain/workbench/plan) and the one filled button carries out exactly that plan (its hash); anything that changed
+// in between is refused by the server ("The files changed; look again.").
+const WB={jobs:[], tseq:null, loaded:false, dismissed:new Set(), sheet:null, opener:null};
+const WB_NOTE='Copies went to the session; Claude Code sends what it reads to Anthropic.';
+try{ (JSON.parse(localStorage.getItem('luke.wbDismissed')||'[]')||[]).forEach(x=>WB.dismissed.add(String(x))); }catch(e){}
+function wbSaveDismissed(){ try{ localStorage.setItem('luke.wbDismissed', JSON.stringify([...WB.dismissed].slice(-60))); }catch(e){} }
+
+// ---------- reading the jobs (on load, and whenever /stats today.seq moves: a result bumps it) ----------
+async function wbLoad(){ let d=null; try{ d=await termApi('/brain/workbench'); }catch(e){} if(!d||!Array.isArray(d.jobs)) return;
+  WB.jobs=d.jobs; WB.loaded=true; try{ cardsRender(); }catch(e){} }
+function wbSeen(t){ if(!t||typeof t.seq!=='number'||t.seq===WB.tseq) return; WB.tseq=t.seq; wbLoad(); }
+{ const _ts=todaySeen; todaySeen=function(t,tk){ _ts(t,tk); try{ wbSeen(t); }catch(e){} }; }
+function wbJob(id){ return WB.jobs.find(j=>j.id===id)||null; }
+function wbCount(j){ const r=(j&&j.result)||{}; return (r.new||[]).length+(r.changed||[]).length; }
+
+// ---------- the card (38-cards.js draws it; kind 'result', after questions and reminders) ----------
+function wbCards(){ const out=[];
+  for(const j of WB.jobs){ if(j.state!=='done' || WB.dismissed.has(j.id)) continue;
+    out.push({key:'w:'+j.id, kind:'result', word:'Result', name:j.name, title:`${j.name} is done`, text:j.summary||'', note:WB_NOTE, job:j}); }
+  return out; }
+function wbCardButtons(c, el, row, btn){ const j=c.job;
+  if(wbCount(j)){ const b=btn('Copy Back…','go',()=>wbSheet(j, b),'See every file it would write, then copy them back'); b.setAttribute('aria-haspopup','dialog'); }
+  btn('Open','',()=>wbOpen(j),'Show its session');
+  btn('Dismiss','',()=>{ WB.dismissed.add(j.id); wbSaveDismissed(); try{ cardsRender(); }catch(e){} },'Hide this card; it stays in Today until you copy back or forget it'); }
+
+// ---------- Today's Results row (47-today.js calls it for kind 'workbench') ----------
+function wbTodayRow(x){ const r=tdRow(x.name||'A job', x.line||'', 'Workbench'); const acts=tdEl('div','tdacts'); r.append(acts);
+  const j=wbJob(x.id)||{id:x.id, name:x.name||'A job'};
+  const mk=(label,cls,go,tip)=>{ const b=tdEl('button','cbtn'+(cls?' '+cls:''),label); b.type='button'; if(tip) b.title=tip; b.onclick=()=>go(b); acts.append(b); return b; };
+  if((x.actions||[]).includes('copy_back')){ const b=mk('Copy Back…','go',bb=>wbSheet(j, bb),'See every file it would write, then copy them back'); b.setAttribute('aria-haspopup','dialog'); }
+  mk('Open','',()=>wbOpen(j),'Show its session');
+  mk('Forget','',b=>wbForget(j,b),'Forget this job (its folder stays)');
+  return r; }
+async function wbForget(j, b){ if(!b._armed){ b._armed=true; b.textContent='Forget? Press again'; clearTimeout(b._t); b._t=setTimeout(()=>{ b._armed=false; b.textContent='Forget'; },4000); return; }
+  b.disabled=true; let r=null; try{ r=await termApi('/brain/workbench/forget',{id:j.id}); }catch(e){}
+  if(!(r&&r.ok)){ b.disabled=false; showToast((r&&r.text)||'I couldn’t forget that just now.','warn'); return; }
+  addQuiet(r.text, Date.now()); wbLoad(); try{ todayLoad(false, true); }catch(e){} }
+
+// ---------- Open: the job's session in a tab (reopened by its conversation when it has ended) ----------
+async function wbOpen(j){ let r=null; try{ r=await termApi('/brain/workbench/open',{id:j.id}); }catch(e){}
+  if(!(r&&r.ok&&r.term)){ showToast((r&&r.text)||'I couldn’t open that job’s session just now.','warn'); return; }
+  try{ await termRefresh(); }catch(e){}
+  try{ termFold(false); termActivate(r.term,{focus:true}); if(innerWidth<900) showView('sessions'); }catch(e){} }
+
+// ---------- Copy back…: every write first, then one button ----------
+const WB_ACT={new:'New', overwrite:'Replace', skip:'Skipped'};
+function wbSize(n){ n=+n||0; return n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' bytes'; }
+async function wbSheet(j, opener){ let d=null; try{ d=await termApi('/brain/workbench/plan',{id:j.id}); }catch(e){}
+  if(!(d&&d.ok&&Array.isArray(d.plan))){ showToast((d&&d.text)||'I couldn’t look at that job just now.','warn'); return; }
+  wbSheetClose(true); WB.opener=opener||document.activeElement;
+  const n=d.plan.filter(p=>p.action!=='skip').length;
+  const back=document.createElement('div'); back.className='wbback'; back.id='wbBack';
+  const dlg=document.createElement('div'); dlg.className='wbsheet'; dlg.id='wbSheet'; dlg.setAttribute('role','dialog'); dlg.setAttribute('aria-modal','true');
+  dlg.setAttribute('aria-labelledby','wbTitle'); dlg.setAttribute('aria-describedby','wbLead'); dlg.dataset.job=j.id;
+  const h=document.createElement('h2'); h.id='wbTitle'; h.textContent=`Copy back from “${j.name||'the job'}”`;
+  const lead=document.createElement('p'); lead.id='wbLead'; lead.className='wblead';
+  lead.textContent=d.plan.length ? 'Nothing is written until you press the button. Every file it replaces is copied into the job’s backup folder first.' : 'The job made no new or changed files.';
+  const ul=document.createElement('ul'); ul.className='wblist'; ul.setAttribute('aria-label','What would be written');
+  for(const p of d.plan){ const li=document.createElement('li'); li.className='wbitem a-'+p.action;
+    const a=document.createElement('span'); a.className='wbact'; a.textContent=WB_ACT[p.action]||p.action;
+    const m=document.createElement('div'); m.className='wbmain';
+    const to=document.createElement('div'); to.className='wbto'; to.textContent=p.to||p.from;
+    const sub=document.createElement('div'); sub.className='wbsub'; sub.textContent=(p.action==='skip'&&p.why?p.why.charAt(0).toUpperCase()+p.why.slice(1)+' · ':'')+'from '+p.from;
+    m.append(to,sub); const sz=document.createElement('span'); sz.className='wbsize'; sz.textContent=wbSize(p.size);
+    li.append(a,m,sz); li.setAttribute('aria-label',`${WB_ACT[p.action]||p.action}: ${p.to||p.from}, ${wbSize(p.size)}${p.action==='skip'&&p.why?', '+p.why:''}`); ul.append(li); }
+  const foot=document.createElement('div'); foot.className='wbfoot';
+  const cancel=document.createElement('button'); cancel.type='button'; cancel.className='cbtn wbcancel'; cancel.textContent='Cancel'; cancel.onclick=()=>wbSheetClose();
+  const go=document.createElement('button'); go.type='button'; go.className='cbtn go wbgo'; go.id='wbGo';
+  go.textContent=n?`Copy ${n} file${n===1?'':'s'} back`:'Nothing to copy back'; go.disabled=!n;
+  go.onclick=async()=>{ if(go.disabled) return; go.disabled=true; cancel.disabled=true;
+    let r=null; try{ r=await termApi('/brain/workbench/copyback',{id:j.id, hash:d.hash}); }catch(e){}
+    wbSheetClose();
+    if(!(r&&r.ok)){ showToast((r&&r.text)||'Nothing was copied back: my server didn’t answer.','warn'); if(r&&r.text) addQuiet(r.text, Date.now()); }
+    else { showToast(r.text,'good'); addQuiet(r.text, Date.now()); }
+    wbLoad(); try{ todayLoad(false, true); }catch(e){} };
+  foot.append(cancel, go); dlg.append(h, lead, ul, foot); back.append(dlg); document.body.append(back);
+  back.addEventListener('mousedown',e=>{ if(e.target===back) wbSheetClose(); });
+  dlg.addEventListener('keydown',e=>{ e.stopPropagation();
+    if(e.key==='Escape'){ e.preventDefault(); wbSheetClose(); return; }
+    if(e.key!=='Tab') return; const f=[...dlg.querySelectorAll('button:not([disabled]),[tabindex="0"]')]; if(!f.length) return;
+    const first=f[0], last=f[f.length-1];
+    if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
+    else if(!dlg.contains(document.activeElement)){ e.preventDefault(); first.focus(); } });
+  WB.sheet=back; (n?go:cancel).focus(); }
+function wbSheetClose(quietly){ const b=WB.sheet||$('wbBack'); if(!b) return; b.remove(); WB.sheet=null;
+  const o=WB.opener; WB.opener=null; if(!quietly && o && o.isConnected) try{ o.focus(); }catch(e){} }
+
+// ---------- a job asked for by voice ----------
+// The model's [[do: job | name | instruction | file …]] runs only when your own words named every file (its stem, or a
+// word of it of four letters or more) and the instruction is mostly yours: luke_brain._job_ask is the same rule.
+function jobYours(x, said){ x=x||[]; const low=String(said||'').toLowerCase();
+  for(const f of x.slice(2)){
+    if(String(f).includes('*')){ const ws=(String(f).toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>=3);   // "*.csv in Downloads" (2026-12-21)
+      if(ws.length && ws.every(w=>low.includes(w))) continue; return false; }
+    const base=String(f).split(/[\\/]/).pop(), stem=base.replace(/\.[^.]*$/,'').toLowerCase();
+    if(stem && low.includes(stem)) continue;
+    if((stem.match(/[a-z0-9]+/g)||[]).some(w=>w.length>=4 && low.includes(w))) continue;
+    return false; }
+  return closeWords(said, x[1]||''); }
+function jobAskText(a){ const names=(a||[]).slice(2).map(f=>String(f).split(/[\\/]/).pop());
+  return 'Start a workbench job'+(names.length?' with '+(names.length>1?names.slice(0,-1).join(', ')+' and '+names[names.length-1]:names[0]):'')+'?'; }
+DO_ASK.job=a=>jobAskText(a);
 termInit();
 itemsInit();
 try{ inboxInit(); }catch(e){ console.warn('LUKE inbox:',e); }

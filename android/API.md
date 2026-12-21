@@ -233,6 +233,16 @@ Messages in `GET /phone/session` may carry `"answer":true`: the user's answer to
 - `POST /phone/session/upload?id=&name=&caption=` (raw body, ≤12 MB; jpg/png/pdf/text; more kinds from 1.2.1, below) → `{"ok","saved":".luke_phone/…"}`.
 - Feed events: `asking` (`session_id`, `sig`, `options:[{n,label}]`, `free`, `prompt_kind`), `limit`, `away`; `reply` lines.
 
+### Connections (1.3)
+The user's connections (email, calendars, notes folders, MCP servers; set up on the PC, Settings › Connections) can be
+switched on and off from the phone. The phone sees names and switches only: never a server, user name, folder, path,
+address, command or anything a connection has read.
+- `GET /phone/connections` → `{"connections":[{"id","name","kind":"mail"|"calendar"|"notes"|"mcp","on":bool,
+  "last":{"ok":bool|null,"t":epoch}}]}` (`last.ok` null and `t` 0 = never checked). Bucket "read".
+- `POST /phone/connections/toggle {"id","on":true|false}` → `{"ok":true,"on"}`; `400 bad_request` when `on` is not a
+  bool, `404 not_found` for an unknown id. Bucket "act". Adds the feed event `connection` (`text`: "Work mail is off.")
+  for the phone and the PC page, and a line in `phone.log`.
+
 ### New projects: browse and New Folder (1.2.0, 2026-12-20; server `luke_newproj.py`)
 The user chooses "Where new projects go" on the PC (Settings › Phones); nothing is browsable until they do. The phone
 browses only under those places, two levels deep, sees folder names only, and never sends or receives a whole path.
@@ -266,11 +276,108 @@ browses only under those places, two levels deep, sees folder names only, and ne
   and docx/xlsx/pptx/zip by name; anything else is `415` with a message, which the app shows. "Take Photo" sends a
   camera picture exactly like a library photo (name `photo`, JPEG ≤2048 px). The wire format of the upload is unchanged.
 
+### Tasks and reminders (1.3)
+The user's list and reminders (server `luke_tasks.py`; times are worked out on the PC by `luke_when.py`, never on the
+phone). A task: `{"id":"t"+8 hex,"text","kind":"task"|"reminder","due":epoch|null,"due_hm":"17:00","due_label":"Today 17:00"
+| "Tomorrow 09:00" | "Fri 19 Dec 17:00","every":{"freq","days","day","time","label":"every weekday at 08:30"}|null,
+"state":"open"|"done"|"dropped","overdue":bool,"snoozed_until":epoch|null,"created","done_t":epoch|null,
+"origin":"pc"|"phone"|"settings","fired_t":epoch|null}` (`fired_t` set: it has come due and is not done yet).
+- `GET /phone/tasks` → `{"seq","tasks":[open, and done today],"fired":[the last 10 fired items]}`; a fired item is
+  `{"seq","t","id","text","line":"Reminder: call the garage.","speak":bool,"why_quiet":"quiet hours"|"during <event>"|…,
+  "missed":bool,"said":bool}`. Bucket "read".
+- `POST /phone/task {"op":"add"|"done"|"snooze"|"drop"|"undo"|"ack","id"?,"text"?,"when"?,"minutes"?,"seq"?}` →
+  `200 {"ok":true,"text":"Reminder set: Today 17:00 — call the garage.","task"?,"change"?}` or `409 {"ok":false,"text"}`
+  (nothing found, a time that does not parse or has passed). `when` is the user's words ("at five", "tomorrow morning");
+  `snooze` takes `minutes` (default 10) or `when`; `done`/`drop`/`snooze` take the task's `id` (or words of it in `text`);
+  `undo` takes a change id in `id`, or undoes the phone's newest change within ten minutes. Bucket "act". A tap in the
+  app is the user's own action: no question is asked.
+- Feed events: `reminder` `{task_id, text (the task), due, due_label, line}` when one comes due; `missed` `{text}` ("While
+  I was off: call the garage (17:00)…", once, at Luke's start); `task` `{task_id, text (the line), op}` for a change
+  made at the PC (a quiet line). Push kind `reminder` (below) goes with `reminder` and `missed`.
+
+### Today (1.3)
+The day in one document, built on the PC by `luke_today.py` (every time, count, tier and overlap is the server's; the
+phone only draws it and counts down to `next.start`).
+- `GET /phone/today` → `{"v":1,"t","date":"YYYY-MM-DD","day_label":"Monday 21 December","fresh_t",
+  "next":{"id","title","start","start_hm","end","end_hm","in_s","where","conn","now"}|null,
+  "calendar":{"items":[{"id","conn","title","start","start_hm","end","end_hm","all_day","where","overlaps":[ids],"now","past"}],"errors":[names]},
+  "mail":{"items":[{"id","conn","from_name","from_addr","subject","t","date_hm","unread","tier":"person"|"direct","why"}],
+  "counts":{"person","direct","cc","fyi"},"errors":[names]},
+  "tasks":{"overdue":[task],"today":[task],"later":n,"done_today":n},
+  "projects":{"needs_you":[{"id","name","questions","wait"}],"overnight":[{"id","name","did","standing","last_t"}],"running":[{"id","name"}]},
+  "results":[{"kind":"workbench"|"schedule","id","name","t","state","line","actions"}],
+  "sources":[{"kind","name","in_brief","policy","ok"}],"privacy":"Stays on this PC." | "For the spoken brief, …",
+  "brief":{"plain":"Next: Stand-up at 08:55, in 25 minutes. …"}}`. Mail is headers only (who and what, never a body);
+  `tier` person = someone the user has written to, direct = sent to the user. Bucket "read".
+  `GET /phone/today?fresh=1` (2026-12-21, the apps' pull to refresh and Refresh) asks for a new copy: the PC rebuilds one
+  that is older than 15 s, else answers the cached one; the apps also send `fresh` at most every 15 s.
+- Feed event `brief` `{text}` (the plain brief) when a brief set for a time (Settings › Reminders on the PC) comes while
+  no Luke window is in use, or in quiet hours; push kind `brief` goes with it. The feed line (read over the tailnet)
+  is the whole brief; the push's `text` and `body` leave out facts from connections set to "never leaves this PC"
+  (a push passes through Google), and are "Your brief is ready." when nothing else is left.
+
+### Record (1.3)
+What Luke did on the user's behalf, and which requests left the PC, built on the PC by `luke_record.py` (read only on the
+phone: there is no Undo from here). Bucket "read".
+- `GET /phone/ledger?tab=actions|sent&days=1..30&limit=1..500` → `{"tab","days","items":[…],"today":{"actions":n,"sent":n,
+  "left_pc":bool,"since_hm":"08:12"|""}}`, newest first.
+  - `tab=actions`: `{"id":"a"+10 hex,"t","t_hm","t_label","kind":"act","action","line","who":"pc"|"phone"|"settings"|
+    "trigger"|"schedule"|"system","said" (the user's own words, when known),"folder","name","result":"ok"|"failed"|"asked"|
+    "refused","undo":null,"undone":bool,"can_undo":false}`. `action` is one of tell, open, answer, end, interrupt, away,
+    alias, rule, when, trigger, task, remind, memory, guard, update, workbench, copyback, schedule, handoff, connection.
+  - `tab=sent`: `{"id","t","t_hm","t_label","purpose":"reply"|"phone_reply"|"brief"|"tools"|"board_summary"|"learn"|
+    "condition"|"gist"|"summary","provider","model","origin","sources":[connection names, "memory"],"items":[item ids,
+    ≤40],"chars","profile":bool,"withheld":[connection names held back]}`. Never content: counts, names and ids only.
+    Item ids: mail `m:<conn>:<folder idx>.<uid>`, event `e:<conn>:<n>`, note `n:<conn>:<path>`, MCP tool `t:<conn>:<tool>`.
+
+### Workbench jobs (1.3)
+Copies of the user's own files, worked on by a new Claude Code session in a folder of Luke's (server `luke_workbench.py`).
+The phone can start one by voice or chat ("make a budget from my three bank CSVs in Downloads"); copying the results
+back is done at the PC only (it writes into the user's folders, after showing every write).
+- `GET /phone/workbench` → `{"seq","jobs":[{"id":"w"+6 hex,"name","state":"open"|"working"|"done"|"copied_back"|"failed",
+  "created","instruction","files":["in/statement-oct.csv",…] (the copies' names in the job folder; never a path on the
+  PC),"result":{"t","new":["out/budget.xlsx",…],"changed":["in/…"]}|null,"copied_t":epoch|null,"line","summary":"2 new
+  files, 1 changed","session_id":"host:<id>"|""}]}`, newest first. Bucket "read". `session_id` (2026-12-21) names the
+  job's session in Luke's window; the apps offer Open Session only while it is in `GET /phone/sessions`.
+- Feed event `result` `{job_id, name, text:"Budget is done: 2 new files, 1 changed."}` when a job's session settles or
+  ends; push kind `result` goes with it (title "<name>: result ready", data `job_id`; a scheduled run sends `run_id`).
+
+### Scheduled work (1.3)
+"Every night at 2, run the tests in Heron Yard" starts a new Claude Code session in the project at that time, in Luke's
+own window on the PC, with the instruction typed as its first message (server `luke_triggers.py`). Away mode is on while
+it runs (put back afterwards if Luke turned it on). Set up by voice or chat (the brain's `when … | session | …` line);
+the phone lists and cancels them.
+- `GET /phone/schedule` → `{"seq","timed":[{"id":10 hex,"line":"Every day at 02:00 I'll start a new session in Heron Yard:
+  “Run the tests.”, with away mode's checks on.","then":"session"|"tell"|"notify"|"interrupt","name","next":epoch,
+  "next_label":"Tomorrow 02:00","every":bool}] (soonest first),"runs":[{"id":"r"+8 hex,"name","started","ended":epoch|null,
+  "state":"running"|"needs_you"|"finished"|"stopped"|"missed"|"failed","line":"Heron Yard's 02:00 run finished: 3 commits;
+  tests passed.","summary","commits","alive":bool,"session_id":"host:<id>"|""}] (the last 24 hours, newest first)}`.
+  No folder or path. Bucket "read". `session_id` opens the run's session in the Sessions screen while it is alive.
+- `POST /phone/schedule/drop {"id"}` → 200 `{"ok":true,"text":"Done. I've dropped that."}`, 404 when there is no such
+  instruction. Bucket "act" (a tap is the user's own).
+- Feed events: `result {run_id, name, text}` when a run finishes, stops, is missed or fails (push kind `result`, data
+  `run_id`); `schedule {run_id, name, text:"Heron Yard's scheduled run is waiting for your yes."}` once when a run reaches
+  a prompt (draw as a quiet line; the session's own prompt card answers it). A time missed while the PC was off is a
+  `result` with state missed ("I was off at 02:00, so Heron Yard's run didn't happen.").
+
+### Hand-off between phone and desk (1.3)
+One session (or project) and an unsent draft, carried from one device to the other (server `luke_phone.py`). One hand-off
+each way is kept, for 30 minutes, in `luke_phone_state.json`; it goes with the last phone.
+- `POST /phone/handoff {"to":"pc","session_id"?: "host:<id>" from /phone/sessions,"project_id"?: a board row id,
+  "draft"?: ≤2000 characters}` → `200 {"ok":true,"seq":n}` or `404 {"error":"not_found"}` when neither the session (a
+  session open in Luke's own window) nor the project is there. Control characters are taken out of the draft and it is
+  clipped to 2000. Bucket "act". The PC applies it only once Luke's window is in front: it opens that session's tab, puts
+  the draft into the message box (never sends it) and marks it taken. A new hand-off replaces the one before.
+- From the PC ("Take this with me"): feed event `handoff` `{to:"phone","session_id","project_id","name","text":"Continue
+  Heron Yard on your phone."}` and a push of kind `handoff` (title "Continue on your phone", data `session_id`). The app
+  opens that session (`GET /phone/session?id=`) when the notification or the line is tapped.
+
 ### `POST /phone/fcm_token`
 `{"token":"<FCM registration token>"}` → `200 {"ok":true}`. `{"token":""}` turns push off for this device.
 
 ### `GET /phone/prefs` / `POST /phone/prefs`
-`{"needs_you":true,"permission":true,"finished":true,"luke":false}` — which kinds the server pushes to this device.
+`{"needs_you":true,"permission":true,"finished":true,"luke":false,"reminder":true,"brief":true,"handoff":true,"result":true}` — which kinds the server pushes to
+this device (a device that never set a kind gets its default).
 The app also filters locally.
 
 ## 4. Push (Firebase Cloud Messaging, HTTP v1)
@@ -282,7 +389,18 @@ with the service account key in `interface\phone\firebase-service-account.json` 
  "data":{"kind":"needs_you","project_id":"a1b2c3d4","ask_id":"9f2e…","title":"Yarrow Panel needs you",
          "body":"Do you approve the four fixes…?","seq":"412"}}}
 ```
-`kind`: `needs_you | permission | finished | luke`. Triggers: the same moments the page would say them aloud
+| kind | priority | title | data beyond kind, project_id, ask_id, title, body, seq |
+|---|---|---|---|
+| `needs_you` | high | "<name> needs you" | |
+| `permission` | high | "<name>: permission" | |
+| `finished` | normal | "<name> has finished" | |
+| `luke` | normal | "Luke" | |
+| `brief` (1.3) | normal | "Your brief" | |
+| `handoff` (1.3) | normal | "Continue on your phone" | `session_id` ("host:<id>", or "" when only the project is known) |
+| `result` (1.3) | normal | "<name>: result ready" | `job_id` (a workbench job) or `run_id` (a scheduled run) |
+| `reminder` (1.3) | high | "Reminder" | `task_id` ("" for a missed-while-off line), `due` (epoch, as a string); Web Push adds `actions` `[{"action":"done","title":"Done"},{"action":"snooze","title":"Snooze 10 min"}]` → `POST /phone/task` |
+
+`kind`: `needs_you | permission | finished | luke | reminder | brief | handoff | result`. Triggers: the same moments the page would say them aloud
 (new `ask_id`, a confirmed permission wait, a finish), plus `luke` for a line Luke says while no window is in use.
 `body` is clipped to 200 characters. **This text passes through Google.** Nothing else does.
 An FCM `UNREGISTERED`/`NOT_FOUND` answer clears that device's token.
@@ -382,3 +500,37 @@ buttons); "ping" → `{"kind","seq","ping":1}` and the phone shows a fixed line 
 opens `/phone/app/#session=<id>&answer=<n>&sig=<sig>`, and the page answers through `POST /phone/session/answer`
 (the server checks the sig as always). Logged: device, kind, project name, status, the endpoint's host and last 6
 characters. Never the endpoint, the keys or the payload.
+
+## 9. 1.3 in the phone apps (2026-12-21)
+
+What the web app (`interface/phone_web/`) and the Android app do with the 1.3 routes above. Nothing here adds a route;
+every time, count, tier and line is the PC's, and the apps only draw it.
+- **Today** is the second tab (Lucide calendar-days), between Luke and Projects; the Luke tab stays the one the apps
+  open on. It draws `GET /phone/today`: Next with a countdown worked out from the document's own `t` (so a phone clock
+  that is off does not matter), the calendar with its overlap notes, Your list (`GET /phone/tasks`: open tasks, a check
+  button = `POST /phone/task {op:"done"}`, ✕ = `{op:"drop"}`, an Add field = `{op:"add", text, when: text}`, the last
+  change's line with Undo = `{op:"undo", id: change}`), mail rows and the counts line, projects that need you (a tap opens
+  the project), what happened while you were away, Results (workbench jobs from `GET /phone/workbench` with their state
+  words, "Copy back at the PC." when they made files, Open Session while the job's session is open; scheduled runs from
+  `results`), the privacy line, "Updated h:mm" and Refresh. Pull down (or Refresh) = `?fresh=1`. "Show Brief" shows
+  `brief.plain`: the phone has no voice for arbitrary text, so it is shown, not spoken.
+- **Cards** on the Luke tab, in the PC's order (permission, question, reminder, prompt, project question, window, result,
+  usage, done): a reminder (an open task with `fired_t`; the feed event `reminder` makes the app read the list) with
+  Done / Snooze 10 min / Later… (In 1 hour, This evening, Tomorrow morning: `{op:"snooze", when}`), "· Done" at once and
+  one quiet line after; a workbench result (feed `result` with `job_id`) with its summary, "Copy back at the PC." and Open
+  Session, until dismissed or copied back (12 hours at most).
+- **Feed lines**: `brief`, `handoff` (to the phone: Open Session, or Show Project) and a scheduled run's `result` are
+  Luke's own lines; `missed`, `task`, `connection`, `schedule` are quiet lines; `reminder` and a job's `result` are cards.
+- **Notifications**: `reminder` with Done and Snooze 10 min (web: the service worker opens `#task=<id>&op=done|snooze` and
+  the app acts while that reminder is still open; Android: `ActionReceiver.ACTION_TASK_DONE` / `ACTION_TASK_SNOOZE`, the
+  phone unlocked first, the list read first); `brief` and `result` open Today; `handoff` opens its session (`#session=`
+  / the session extra). Settings > More > Notify me when gains Reminders, Morning and evening brief, Hand-off, Results
+  (prefs `reminder`, `brief`, `handoff`, `result`).
+- **Continue on PC**: in a session's view (web: a button beside Stop; Android: its More menu) = `POST /phone/handoff
+  {to:"pc", session_id, draft: the box's text}` (`project_id` for a window session); on a project row = `{project_id}`.
+  The answer is "It opens when you're at your desk."
+- **Settings > More**: Connections (each `GET /phone/connections` row with its kind word and "read 5 min ago" or
+  "couldn't read" in red text, a switch = `POST /phone/connections/toggle`, optimistic, put back with a toast when
+  refused; "Add or change connections on the PC."), Scheduled (`GET /phone/schedule` `timed`, "Next: <next_label>", ✕ =
+  `POST /phone/schedule/drop`; schedules are made by asking Luke), and Record (a read-only screen from `GET /phone/ledger`:
+  Actions | Sent out, Today / 7 days / 30 days, the day's sentence; "Undo at the PC").

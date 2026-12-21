@@ -70,6 +70,11 @@ object Lucide {
             "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z",
             "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")
     }
+    val calendarDays by lazy {
+        icon("calendar-days", "M8 2v4", "M16 2v4", rect(3f, 4f, 18f, 18f, 2f), "M3 10h18", "M8 14h.01", "M12 14h.01", "M16 14h.01",
+            "M8 18h.01", "M12 18h.01", "M16 18h.01")
+    }
+    val monitorUp by lazy { icon("monitor-up", "m9 10 3-3 3 3", "M12 13V7", rect(2f, 3f, 20f, 14f, 2f), "M12 17v4", "M8 21h8") }
     val smartphone by lazy { icon("smartphone", rect(5f, 2f, 14f, 20f, 2f), "M12 18h.01") }
     private const val FOLDER =
         "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"

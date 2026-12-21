@@ -22,6 +22,14 @@ the browser (`luke.settings`); these live here because the server acts on them.
     project_roots Folders under which the phone may browse, create a new project folder and start a task there
                   (luke_newproj.py; 1.2.0). Empty by default: nothing is browsable until the user adds a place on the PC.
                   Each entry is checked by luke_newproj.root_problem (never a system folder or the Users folder itself).
+    quiet_on, quiet_from, quiet_to   Quiet hours (1.3, luke_quiet): no reminder is spoken between these times ("HH:MM",
+                  a window may cross midnight); the card and the phone's push still come.
+    speak_reminders   Say reminders aloud (1.3, luke_tasks); off = card and push only.
+    brief_morning, brief_evening   When Luke gives the brief by himself (1.3, luke_today): "HH:MM", or "" = off. With a
+                  window in use he says it; otherwise it goes to the phone's feed and push.
+    workbench_root   Where workbench jobs are made (1.3, luke_workbench): an absolute folder, or "" = ~/LUKE Workbench.
+    wake_for_schedule   Wake the PC for scheduled work (1.3, luke_power.schedule_wake; Windows only): a wake timer two
+                  minutes before the next timed instruction. Needs wake timers allowed in Windows' power options.
     setup         The first-run wizard: "" not decided yet (decided once at the first start: an existing install with a
                   profile and a working provider counts as done), "done", or "open" (shown until POST /setup/done).
 
@@ -38,7 +46,9 @@ STORE = HERE / "luke_prefs.json"
 DEFAULTS = {"channelEnter": False, "ruleOffers": True, "provider": "claude_code", "local_model": "", "local_path": "",
             "openai_model": "", "gemini_model": "", "compat_kind": "", "compat_base": "", "compat_model": "", "setup": "",
             "learn": True, "project_roots": [],
-            "connect_mode": "auto", "connect_local_tools": False}
+            "connect_mode": "auto", "connect_local_tools": False,
+            "quiet_on": True, "quiet_from": "22:00", "quiet_to": "07:00", "speak_reminders": True,
+            "brief_morning": "", "brief_evening": "", "workbench_root": "", "wake_for_schedule": False}
 PROVIDERS = ("claude_code", "anthropic_api", "openai_api", "openai_codex", "gemini_api", "gemini_cli", "openai_compatible", "local")
 CHOICES = {"provider": PROVIDERS, "setup": ("", "done", "open"),
            "compat_kind": ("", "openrouter", "ollama", "lmstudio", "custom"),

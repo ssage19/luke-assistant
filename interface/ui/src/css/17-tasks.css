@@ -1,0 +1,38 @@
+/* -----------------------------------------------------------------------------------------------------
+   TASKS AND REMINDERS (1.3, 48-tasks.js). A reminder that has come due is a live card with a blue rail,
+   Done / Snooze 10 min / Later…; a change made by voice is a quiet line with Undo. Settings › Reminders
+   holds the spoken-reminders switch and quiet hours. Targets are 44 px; motion follows the cards' own.
+   ----------------------------------------------------------------------------------------------------- */
+.lcard.k-reminder{box-shadow:inset 3px 0 0 var(--accent)}
+.k-reminder .lcw{color:var(--accent-text)} .k-reminder .lcw::before{background:var(--accent)}
+.lcard.k-reminder.answered{box-shadow:inset 3px 0 0 var(--label-3)}
+.k-reminder .cbtn,.lcmenu .cbtn{min-height:44px; padding:6px 16px}
+.lcmenu{display:flex; gap:var(--s2); flex-wrap:wrap; padding:var(--s2) 0 0}
+.lcmenu[hidden]{display:none}
+.qline.qtask::before{background:var(--accent)}
+.qline.qtask .qundo{min-height:32px}
+@media (max-width:900px){ .qline .qundo,.qline.qtask .qundo{min-height:44px} }
+
+/* Settings › Reminders: two time fields side by side */
+.quiettimes{display:flex; align-items:center; gap:var(--s3); flex-wrap:wrap}
+.quiettimes.off{opacity:.55}
+.quiettimes label{font:400 var(--t-body)/20px var(--font); color:var(--label-2)}
+.quiettimes input[type="time"]{font:400 var(--t-body)/20px var(--font); color:var(--label); background:var(--fill-2); border:0; border-radius:var(--r-sm);
+  min-height:44px; padding:6px 12px; font-variant-numeric:tabular-nums; color-scheme:light dark}
+.quiettimes input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--red)}
+.quiettimes input:focus-visible{outline:3px solid var(--ring); outline-offset:2px}
+@media (prefers-reduced-motion: reduce){ .k-reminder.new{animation:none} }
+
+/* Settings › Reminders › Scheduled (1.3 item 15): each timed instruction, when it next comes due, and ✕ */
+.schedrow{flex-wrap:wrap}
+.schedrow .schednext{order:2; flex-basis:100%; white-space:normal}
+.schedx{flex:none; display:grid; place-items:center; width:44px; height:44px; margin:-8px -10px -8px 0; border:0; border-radius:50%;
+  background:transparent; color:var(--label-2); font:600 13px/1 var(--font); cursor:pointer}
+.schedx:hover{color:var(--red-text)}   /* on --red-tint it was 4.06:1 in dark, on --fill-3 4.13 (2026-12-21) */
+.schedx:focus-visible{outline:3px solid var(--ring); outline-offset:-3px}
+.schedx:disabled{opacity:.5; cursor:default}
+/* Today › Results: a scheduled run's state word */
+.tdrunst{flex:none; font:600 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.tdrunst.needs_you{color:var(--orange-text)}
+.tdrunst.finished{color:var(--green-text)}
+.tdrunst.failed,.tdrunst.stopped{color:var(--red-text)}

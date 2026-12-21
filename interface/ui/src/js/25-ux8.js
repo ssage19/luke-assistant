@@ -15,10 +15,12 @@ DO_ASK.away=a=>/^on$/i.test(a[0]||'')?'Switch away mode on?':'Switch away mode o
 DO_ASK.rule=a=>/^(?:add|yes|always|allow)$/i.test(a[1]||'')?`Always allow “${a[2]||'that'}” in ${a[0]||'it'}?`:/^(?:remove|undo|stop|delete)$/i.test(a[1]||'')?`Make ${a[0]||'it'} ask about “${a[2]||'that'}” again?`:`Keep ${a[0]||'it'} asking?`;
 // A chained instruction or a stop the model chose reads back first, like a tell (2026-12-19; yoursToDo in 19-commands.js).
 DO_ASK.interrupt=a=>`Stop ${a[0]||'that session'}?`;
-DO_ASK.when=a=>{ const t=String(a[2]||'').toLowerCase();
-  if(/^(?:tell|send|pass|ask|message)$/.test(t)) return `When ${a[0]||'it'} ${a[1]||'finishes'}, tell ${a[3]||'it'} “${(a||[]).slice(4).join(' | ')}”?`;
-  if(/^(?:interrupt|stop|halt|esc)$/.test(t)) return `When ${a[0]||'it'} ${a[1]||'finishes'}, stop ${a[3]||'it'}?`;
-  return `When ${a[0]||'it'} ${a[1]||'finishes'}, shall I tell you?`; };
+// A time instead of an event (1.3: "at 9 tonight", "every weekday at 2"): read back as that time.
+const WHEN_TIME_RE=/^(?:at|every|each|in|on|tonight|tomorrow|today|this|next|noon|midnight|\d)/i;
+DO_ASK.when=a=>{ const t=String(a[2]||'').toLowerCase(), w=String(a[1]||'finishes'), lead=WHEN_TIME_RE.test(w)?w.charAt(0).toUpperCase()+w.slice(1):`When ${a[0]||'it'} ${w}`;
+  if(/^(?:tell|send|pass|ask|message)$/.test(t)) return `${lead}, tell ${a[3]||'it'} “${(a||[]).slice(4).join(' | ')}”?`;
+  if(/^(?:interrupt|stop|halt|esc)$/.test(t)) return `${lead}, stop ${a[3]||'it'}?`;
+  return `${lead}, shall I tell you?`; };
 function askDo(verb, args, userText, lead){ const q=DO_ASK[verb]; if(!q) return false;
   const b=localReply(userText||'', (lead||'')+q(args||[]));
   pendingDo={verb, args:args||[], t:Date.now()};
@@ -29,7 +31,8 @@ function askDo(verb, args, userText, lead){ const q=DO_ASK[verb]; if(!q) return 
   return true; }
 async function doNow(pd, yesText){ const x=pd.args||[];
   if(pd.verb==='set'){ await setConfirmed(pd, yesText); return; }      // 33-settings-voice.js
-  if(pd.verb==='answer'||pd.verb==='end'||pd.verb==='away'||pd.verb==='rule'||pd.verb==='when'){ const r=await brainAct(pd.verb, x, {yes:true}); localReply(yesText, r.text||'Done.'); return; }
+  if(pd.verb==='task'||pd.verb==='remind'){ const r=await brainAct(pd.verb, x, {yes:true}); tasksAfter(r, yesText); return; }   // 48-tasks.js
+  if(pd.verb==='answer'||pd.verb==='end'||pd.verb==='away'||pd.verb==='rule'||pd.verb==='when'||pd.verb==='job'){ const r=await brainAct(pd.verb, x, {yes:true}); localReply(yesText, r.text||'Done.'); if(pd.verb==='job') try{ wbLoad(); }catch(e){} return; }
   if(pd.verb==='interrupt'){ const r=await termApi('/phonelink/interrupt',{project:x[0]}).catch(()=>null); localReply(yesText, (r&&r.text)||'I’m sorry, I couldn’t stop it.'); return; }
   if(pd.verb==='sleep'){ showUser(yesText); goToSleep('', false); return; }
   if(pd.verb==='mode'){ showUser(yesText); setMode(String(x[0]||'').toLowerCase()); return; }

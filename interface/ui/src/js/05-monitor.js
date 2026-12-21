@@ -16,7 +16,9 @@ async function pollStats(){
     try{ termSeen(s.term); }catch(e){ console.warn('LUKE sessions:',e); }
     try{ phoneSeen(s.phone); }catch(e){ console.warn('LUKE phone:',e); }
     try{ rtSeen(s); }catch(e){ console.warn('LUKE rules/instructions:',e); }
-    try{ learnSeen(s); }catch(e){ console.warn('LUKE learning:',e); }   // a memory learned from what you said (41-learn.js)
+    try{ learnSeen(s); }catch(e){ console.warn('LUKE learning:',e); }
+    try{ tasksSeen(s.tasks); }catch(e){ console.warn('LUKE reminders:',e); }
+    try{ todaySeen(s.today, s.tasks); }catch(e){ console.warn('LUKE today:',e); }   // the Today panel and a brief at a set time (47-today.js)   // the list and reminders (48-tasks.js)   // a memory learned from what you said (41-learn.js)
     try{ pollKick(s); }catch(e){}                                  // something moved: the session list and inbox now   // always-allow offers, chained instructions      // the session host's sessions changed
     // The page file changed on disk (an update): reload quietly once nothing is going on.
     if(s.ui){ if(!uiVer) uiVer=s.ui; else if(s.ui!==uiVer && !busy && !speaking && !ttsBusy && !$('in').value.trim() && !pendingAccess && !pendingSend && !pendingStart && !pendingPick && !(opening&&!opening.done) && !pendingAnswer && !pendingDo && !compose && !parked && !pendingFor && !tune.on && !tune.starting && !TERM.perm && !TERM.copy){ try{sessionStorage.setItem('luke.quiet','1')}catch(e){} location.reload(); return; } }

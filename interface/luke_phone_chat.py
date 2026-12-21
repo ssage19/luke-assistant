@@ -37,7 +37,10 @@ def split_actions(raw):
 PHONE_NOTE = ("[THIS TURN COMES FROM THE USER'S PHONE, not the PC.] From the phone you cannot read files or look inside "
               "project folders, so there is no FILE CONTENTS or PROJECT FILES here; go, sleep, voice, clear, carry_on and length "
               "do nothing from the phone. Everything else works as on the PC: tell, answer, open, start, interrupt, end, away, "
-              "remember, forget and alias are carried out at once.")
+              "remember, forget and alias are carried out at once. When they want to carry on with a project's session at "
+              "the PC (\"continue this on my PC\", \"I'll pick it up at my desk\"), write [[do: handoff | project]]: its "
+              "session is put on the PC's screen for them. The project is the one this conversation is about when they "
+              "do not name it.")
 
 
 def _persona(claude):
@@ -336,23 +339,31 @@ def _answer_asked(did, text):
             return "I can't find that project any more, so nothing was sent."
         _learn_alias(did, p)
         return _act(did, p, a["msg"], a["fresh"], a["said"], False, confirmed=True)[0]
+    if a["kind"] == "note":
+        return "Noted." if P.SRV.add_note(a["text"]) else "I couldn't keep that note."
     import luke_brain
     return luke_brain.act(a["verb"], a["args"], "phone", did, a["said"], True, True)[1]
 
 
-def _act(did, p, msg, fresh, said, mended, confirmed=False):
+def _act(did, p, msg, fresh, said, mended, confirmed=False, untrusted=False):
     """Carry out what a phone turn asked for. -> (line to show, offer card or None). A message the user's own words did
     not ask for (the project not named by him, or most of the message not his words: the PC's namesIt and closeWords)
     is not sent: he is asked once instead (2026-12-19). confirmed: he said yes to that question, or a chained
-    instruction he set up is firing."""
+    instruction he set up is firing. untrusted: the reply drew on a connection (an email, a calendar, notes): what it
+    asks for is asked about first, as the PC's connActions does (2026-12-21)."""
     name = p.get("name") or ""
+    if not msg and not confirmed and (untrusted or not _named(said, p, did)):
+        # An open with nothing to pass on used to run unasked (validation 2026-12-21: a start_session planted in an
+        # email or calendar entry would have opened a session from the phone). It sends nothing, but runs only on his words.
+        return _ask(did, {"kind": "tell", "project_id": p.get("id"), "msg": "", "fresh": fresh, "said": said},
+                    f"Open {name}{' in a new conversation' if fresh else ''}?"), None
     if msg:
         import luke_screen
         msg = luke_screen.clean_typed(msg).strip()
         why = luke_screen.command_like(msg)
         if why:
             return f"I didn't pass that to {name}: {why} at the PC.", None
-        if not confirmed and not (_named(said, p, did) and close_words(said, msg)):
+        if not confirmed and (untrusted or not (_named(said, p, did) and close_words(said, msg))):
             if not _named(said, p, did):                  # a yes then teaches his words for it (_learn_alias)
                 with P._LOCK:
                     P._GUESS[did] = {"project_id": p["id"], "said": said, "t": time.time()}
@@ -390,6 +401,17 @@ def _act(did, p, msg, fresh, said, mended, confirmed=False):
         P._BOARD["t"] = 0.0
     P._after_send(did, p, ch, msg)
     return f"Done. I've passed that to {name}.", None
+
+
+def _handoff_words(did, rows, name):
+    """The phone's Continue on PC button, asked for in words. -> the line to show."""
+    hit = _find_rows(rows, name)
+    if len(hit) != 1:
+        return f"I couldn’t find one project called {name}."
+    code, body = P.handoff_from_phone({"device_id": did}, {"to": "pc", "project_id": hit[0].get("id")})
+    if code == 200:
+        return f"Done. {hit[0].get('name')} is waiting for you on the PC."
+    return (body or {}).get("message") or "That didn't reach the PC."
 
 
 def _about(p):
@@ -455,6 +477,18 @@ def _about_block(said, did):
 
 
 def _run_turn(tid, text):
+    """One phone turn; whatever it does is written in the record as the phone's, in these words (1.3)."""
+    try:
+        import luke_timeline
+        ctx = luke_timeline.acting("phone", text)
+    except Exception:  # noqa: BLE001
+        import contextlib
+        ctx = contextlib.nullcontext()
+    with ctx:
+        return _run_turn_inner(tid, text)
+
+
+def _run_turn_inner(tid, text):
     t = P._TURNS[tid]
     did = t["device"]
     try:
@@ -518,12 +552,21 @@ def _run_turn(tid, text):
                     t.update(text=shown, state="writing")
             elif k == "done":
                 break
+        try:                                                  # what left this PC (1.3): counts and ids, never content
+            import luke_egress
+            luke_egress.record("phone_reply", prov_now, model=(model if claude else luke_providers.model_of(prov_now) if api else ""),
+                               origin="phone", chars=luke_egress.chars_of(messages),
+                               sources=list(cinfo.get("sources") or []) + (["memory"] if "# What you know about the user" in messages[0]["content"] else []),
+                               items=cinfo.get("items") or [], profile=bool(P._PAGE_PREFS.get("share")) and "# About the user: their own profile" in messages[0]["content"],
+                               withheld=cinfo.get("withheld") or [])
+        except Exception:  # noqa: BLE001
+            pass
         shown, acts = split_actions(raw)
         rows = P._board_raw()
         tell = next((a for a in acts if a["verb"] in ("tell", "reply") and len(a["args"]) >= 2), None)
         opn = next((a for a in acts if a["verb"] in OPEN_VERBS and a["args"]), None)
         hands = [a for a in acts if a["verb"] in ("answer", "interrupt", "end", "away", "alias", "remember", "forget",
-                                                  "rule", "when", "unwhen")]
+                                                  "rule", "when", "unwhen", "task", "remind", "job")]   # job: 1.3 (copy back is PC only)
         if cinfo.get("sources"):                              # a reply built on an email or note never writes a memory
             hands = [a for a in hands if a["verb"] not in ("remember", "forget", "alias")]
         other = [a for a in acts if a["verb"] in ("sleep", "voice", "clear", "brief", "set")]   # settings live in the PC page
@@ -538,10 +581,14 @@ def _run_turn(tid, text):
                 msg = " | ".join(tell["args"][1:]).strip()[:P.TEXT_MAX] if tell else ""
                 fresh = bool(NEW_SESSION_RE.search(text)) or bool(
                     opn and opn["verb"] == "start_session" and P.NEW_RE.search(text) and _find_rows(rows, opn["args"][0])[:1] == [p])
-                shown, offer = _act(did, p, msg, fresh, text, t.get("mended"))
+                shown, offer = _act(did, p, msg, fresh, text, t.get("mended"), untrusted=bool(cinfo.get("sources")))
                 acted = True
         for a in hands[:2]:                                   # carried out on this PC, exactly as for the page (luke_brain.act)
-            if a["verb"] == "remember" and a["args"]:
+            if a["verb"] == "remember" and a["args"] and not close_words(text, " | ".join(a["args"])):
+                # mostly not his words (2026-12-21): text from a report or a file must not become a memory unasked
+                note = " | ".join(a["args"])[:300]
+                ok, line = False, _ask(did, {"kind": "note", "text": note}, f"Remember that “{note}”?")
+            elif a["verb"] == "remember" and a["args"]:
                 ok, line = bool(P.SRV.add_note(" | ".join(a["args"]))), "Noted."
             elif a["verb"] == "forget" and a["args"]:
                 gone = P.SRV.forget_note(match=a["args"][0])[0]
@@ -554,6 +601,11 @@ def _run_turn(tid, text):
             if line:
                 shown = (shown + "\n" if shown else "") + line
             acted = acted or ok
+        ho = next((a for a in acts if a["verb"] == "handoff" and a["args"]), None)
+        if ho and not cinfo.get("sources"):                  # 2026-12-21: "continue this on my PC" in words, as the button
+            line = _handoff_words(did, rows, ho["args"][0])
+            shown = (shown + "\n" if shown else "") + line
+            acted = acted or line.startswith("Done")
         if other:
             shown = (shown + "\n" if shown else "") + "That one is done at the PC."
         if not shown.startswith(t["text"]):

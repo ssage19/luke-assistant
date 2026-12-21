@@ -13,7 +13,11 @@ const USAGE={warned:null, queue:[]};
 const POPS={bc:null, seen:{}, list:null};
 
 // ---------- presets ----------
-async function presetsLoad(){ try{ const d=await termApi('/term/presets'); if(d&&d.ok){ PRESETS.map.clear(); (d.presets||[]).forEach(p=>PRESETS.map.set(normPath(p.folder),p)); PRESETS.loaded=true; } }catch(_){} }
+async function presetsLoad(){ let good=false;
+  try{ const d=await termApi('/term/presets'); if(d&&d.ok){ PRESETS.map.clear(); (d.presets||[]).forEach(p=>PRESETS.map.set(normPath(p.folder),p)); PRESETS.loaded=true; good=true; PRESETS.wait=0; } }catch(_){}
+  // a failed or non-ok answer waits before the next try (2 s, doubling to a minute): it used to be asked again at once,
+  // thousands of times a second (validation 2026-12-21)
+  if(!good){ PRESETS.failT=Date.now(); PRESETS.wait=Math.min(Math.max(2000,(PRESETS.wait||0)*2),60000); } }
 const presetOf=folder=>folder?PRESETS.map.get(normPath(folder))||null:null;
 function presetWords(p){ if(!p) return ''; return [PRESET_LAB.model[p.model]&&p.model?PRESET_LAB.model[p.model]:'', p.effort?PRESET_LAB.effort[p.effort].toLowerCase()+' effort':'', p.mode?PRESET_LAB.mode[p.mode]:'', p.prompt?'starting prompt':''].filter(Boolean).join(' · '); }
 function presetForm(host, folder, name, done){ host.textContent=''; const p=presetOf(folder)||{};
@@ -34,7 +38,7 @@ function presetForm(host, folder, name, done){ host.textContent=''; const p=pres
   clr.onclick=()=>{ m.value=e.value=md.value=''; ta.value=''; put({}); };
   row.append(save,clr,msg); f.append(pl,ta,note,row); host.appendChild(f); a11yPass(f); return f; }
 // a line under the row's name when it has a preset
-function fillRowPreset(){ if(!PRESETS.loaded){ if(!PRESETS.loading&&termOn()){ PRESETS.loading=true; presetsLoad().then(()=>{ PRESETS.loading=false; fillRowPreset(); }); } return; }
+function fillRowPreset(){ if(!PRESETS.loaded){ if(!PRESETS.loading&&termOn()&&Date.now()-(PRESETS.failT||0)>=(PRESETS.wait||0)){ PRESETS.loading=true; presetsLoad().then(()=>{ PRESETS.loading=false; fillRowPreset(); }); } return; }
   boardRows.forEach(el=>{ const p=el._p; if(!p) return; let d=el.querySelector('.ppre'); const w=presetWords(presetOf(p.folder));
   if(!w){ if(d) d.remove(); return; } if(!d){ d=document.createElement('div'); d.className='ppre'; el.querySelector('.pname').after(d); } const t='Preset · '+w; if(d.textContent!==t) d.textContent=t; }); }
 
@@ -249,7 +253,8 @@ function palCommands(){ const out=[], P=palProjects();
     push('PROJECTS',`${p.name}: session preset`,()=>palPreset(p),{hint:pre||'none yet', keep:true, deep:true});
     if(tab&&!tab.popped) push('SESSIONS',`Pop out ${p.name}`,()=>termPop(t.id),{hint:'its own window', deep:true});
     if(tab&&tab.popped) push('SESSIONS',`Bring ${p.name} back`,()=>termDock(tab),{hint:'into this pane', top:1});
-    if(t) push('SESSIONS',`End ${p.name}’s session`,()=>termAskClose(t.id),{hint:'asks first', deep:true}); }
+    if(t) push('SESSIONS',`End ${p.name}’s session`,()=>termAskClose(t.id),{hint:'asks first', deep:true});
+    if(t&&termLive(termRow(t.id))) push('SESSIONS',`Take ${p.name} with me`,()=>hoTake(termRow(t.id)),{hint:hoPaired()?'to your phone':'pair a phone first', deep:true}); }
   if(DIFF.open) push('SESSIONS','Close the changes view',diffClose,{top:1});
   const cl=CFG&&CFG.claude, cur=modeState&&modeState.mode;
   for(const m of ((CFG&&CFG.modes)||[])) push('LUKE',`${m.label} mode`,()=>setMode(m.key),{hint:cur===m.key?'on now':m.name||'', cur:cur===m.key});

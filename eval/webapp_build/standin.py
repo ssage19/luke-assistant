@@ -42,6 +42,13 @@ MESSAGES = [{"role": "user", "text": "Make the panel colour configurable."},
             {"role": "assistant", "text": "Done. **Two** options:\n\n- `amber`\n- `green`\n\n```\ncolour = amber\n```"}]
 
 
+# 1.3 (2026-12-21): what the PC would say about the day, the list, workbench jobs, scheduled work, the record and the
+# connections. Empty by default (so the earlier checks see what they always saw); a test fills these in.
+T13 = {"tasks": [], "fired": [], "jobs": [], "timed": [], "runs": [], "conns": [], "ledger": {"actions": [], "sent": []},
+       "today": None, "brief": "Next: Stand-up at 08:55. Nothing else needs you."}
+CALLS13 = {"task": [], "toggle": [], "drop": [], "handoff": [], "today": [], "ledger": []}
+
+
 def start(port):
     """Start the real luke_phone listener on 127.0.0.1:<port> against the stand-ins. -> the luke_phone module."""
     os.environ["LUKE_PHONE_FILE"] = os.path.join(TMP, "luke_phone.json")
@@ -135,6 +142,7 @@ def start(port):
         return 200, {"ok": True, "name": "Kestrel Forge"}
 
     luke_remote.interrupt = interrupt
+    _stand_in_13(P, luke_remote)
 
     # push services: never reached from a test (the board watcher pushes as soon as a subscription exists)
     import luke_webpush
@@ -171,3 +179,97 @@ def make_code(P):
 
 def background(fn):
     threading.Thread(target=fn, daemon=True).start()
+
+
+def _stand_in_13(P, luke_remote):
+    """Stand-ins for the 1.3 routes' modules (the real /phone/ handler calls these; nothing real is read)."""
+    import luke_record
+    import luke_tasks
+    import luke_today
+    import luke_triggers
+    import luke_workbench
+
+    def phone_tasks():
+        return {"seq": 1, "tasks": [dict(t) for t in T13["tasks"]], "fired": list(T13["fired"])}
+
+    def task_post(d, origin="pc"):
+        CALLS13["task"].append(dict(d))
+        op, tid = d.get("op"), d.get("id")
+        if op == "add":
+            t = {"id": "t%08x" % (len(T13["tasks"]) + 1), "text": d.get("text"), "kind": "task", "due": None, "due_label": "", "state": "open",
+                 "overdue": False, "fired_t": None, "every": None}
+            T13["tasks"].append(t)
+            return {"ok": True, "text": "Added to your list: " + str(d.get("text")) + ".", "task": t, "change": "c0000001"}
+        if op == "undo":
+            return {"ok": True, "text": "Undone."}
+        t = next((x for x in T13["tasks"] if x["id"] == tid and x["state"] == "open"), None)
+        if not t or t.get("refuse"):
+            return {"ok": False, "text": "I couldn't find that on your list."}
+        if op == "done":
+            t["state"], t["fired_t"] = "done", None
+            return {"ok": True, "text": "Done: " + t["text"] + ".", "change": "c0000002"}
+        if op == "drop":
+            t["state"] = "dropped"
+            return {"ok": True, "text": "Dropped: " + t["text"] + ".", "change": "c0000003"}
+        if op == "snooze":
+            t["fired_t"], t["due_label"] = None, "Today 17:10"
+            return {"ok": True, "text": "Snoozed until 17:10: " + t["text"] + ".", "change": "c0000004"}
+        return {"ok": False, "text": "No."}
+
+    def today_get(fresh=False):
+        CALLS13["today"].append(bool(fresh))
+        d = dict(T13["today"] or {"v": 1, "t": time.time(), "day_label": "Monday 21 December", "next": None, "calendar": {"items": [], "errors": []},
+                                   "mail": {"items": [], "counts": {}, "errors": []}, "tasks": {"overdue": [], "today": [], "later": 0, "done_today": 0},
+                                   "projects": {"needs_you": [], "overnight": [], "running": []}, "results": [], "sources": [], "privacy": "Stays on this PC."})
+        d["brief"] = {"plain": T13["brief"]}
+        return d
+
+    def ledger(q, phone=False):
+        tab = (q.get("tab") or ["actions"])[0]
+        days = int((q.get("days") or ["1"])[0])
+        CALLS13["ledger"].append((tab, days))
+        return {"tab": tab, "days": days, "items": [dict(x) for x in T13["ledger"].get(tab, [])],
+                "today": {"actions": len(T13["ledger"]["actions"]), "sent": len(T13["ledger"]["sent"]), "left_pc": bool(T13["ledger"]["sent"]), "since_hm": "08:12"}}
+
+    def sched_act(verb, args, origin="pc", *a, **k):
+        CALLS13["drop"].append((verb, list(args)))
+        before = len(T13["timed"])
+        T13["timed"][:] = [t for t in T13["timed"] if t["id"] != args[0]]
+        return (len(T13["timed"]) < before), "Done. I've dropped that."
+
+    def conn_toggle(dev, d):
+        CALLS13["toggle"].append(dict(d))
+        c = next((x for x in T13["conns"] if x["id"] == d.get("id")), None)
+        if not c:
+            return 404, {"error": "not_found", "message": "That connection is not there."}
+        if c.get("refuse"):
+            return 500, {"error": "failed", "message": "The connections file could not be written."}
+        c["on"] = bool(d.get("on"))
+        return 200, {"ok": True, "on": c["on"]}
+
+    def handoff(dev, d):
+        CALLS13["handoff"].append(dict(d))
+        if d.get("session_id") and d["session_id"] != SESSION["id"]:
+            return 404, {"error": "not_found"}
+        return 200, {"ok": True, "seq": len(CALLS13["handoff"])}
+
+    luke_tasks.phone_get, luke_tasks.page_post = phone_tasks, task_post
+    luke_today.phone_get = today_get
+    luke_workbench.phone_get = lambda: {"seq": 1, "jobs": [dict(j) for j in T13["jobs"]]}
+    luke_triggers.phone_get = lambda: {"seq": 1, "timed": [dict(t) for t in T13["timed"]], "runs": [dict(r) for r in T13["runs"]]}
+    luke_triggers.act = sched_act
+    luke_record.view = ledger
+    # connections and hand-off are the real ones unless a test asks (t_connect_scope and t_handoff test the real code)
+    STUB13["conns"] = lambda: (setattr(luke_remote, "connections", lambda: {"connections": [{k: v for k, v in c.items() if k != "refuse"}
+                                                                                             for c in T13["conns"]]}),
+                               setattr(luke_remote, "connection_toggle", conn_toggle))
+    STUB13["handoff"] = lambda: setattr(P, "handoff_from_phone", handoff)
+
+
+STUB13 = {}
+
+
+def stub_connections_and_handoff():
+    """For the web app's page test: the connections list and hand-off answered by stand-ins too (after start)."""
+    STUB13["conns"]()
+    STUB13["handoff"]()

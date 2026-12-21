@@ -85,6 +85,14 @@
       </div>
     </section>
 
+    <!-- today (1.3): the day in one place, built on the PC (a tab of its own keeps the conversation calm) -->
+    <section id="v-today" class="view" hidden aria-labelledby="h-today">
+      <h2 class="large" id="h-today">Today</h2>
+      <p id="todayDay" class="lede"></p>
+      <div id="todayPull" class="pull" aria-hidden="true" hidden>Release to refresh</div>
+      <div id="todayBody"></div>
+    </section>
+
     <!-- projects (the board) -->
     <section id="v-board" class="view" hidden aria-labelledby="h-board">
       <h2 class="large" id="h-board">Projects</h2>
@@ -112,7 +120,10 @@
     <section id="v-session" class="view" hidden aria-labelledby="sessName">
       <div class="navrow">
         <button id="sessBack" class="nav-back" type="button"><span data-icon="chevron-left" aria-hidden="true"></span>Sessions</button>
-        <button id="sessStop" class="btn plain danger" type="button" hidden><span data-icon="square" aria-hidden="true"></span>Stop</button>
+        <span class="navacts">
+          <button id="sessStop" class="btn plain danger" type="button" hidden><span data-icon="square" aria-hidden="true"></span>Stop</button>
+          <button id="sessHand" class="btn plain iconbtn" type="button" aria-label="Continue on PC" title="Continue on PC" hidden><span data-icon="monitor-up" aria-hidden="true"></span></button>
+        </span>
       </div>
       <div id="sessHead" class="sesshead"><h2 id="sessName"></h2></div>
       <p id="sessSum" class="sum" role="status"></p>
@@ -127,6 +138,26 @@
         </form>
         <p id="sessCost" class="cost"></p>
       </div>
+    </section>
+
+    <!-- the record (1.3): what Luke did, and what left the PC; read only here -->
+    <section id="v-record" class="view" hidden aria-labelledby="h-record">
+      <div class="navrow">
+        <button id="recBack" class="nav-back" type="button"><span data-icon="chevron-left" aria-hidden="true"></span>Settings</button>
+      </div>
+      <h2 class="large" id="h-record">Record</h2>
+      <p id="recSum" class="lede" role="status"></p>
+      <div class="segmented rec-seg" role="tablist" aria-label="What to show">
+        <button type="button" role="tab" id="recTabActions" data-rectab="actions" aria-controls="recList">Actions</button>
+        <button type="button" role="tab" id="recTabSent" data-rectab="sent" aria-controls="recList">Sent out</button>
+      </div>
+      <div class="segmented rec-seg" role="radiogroup" aria-label="How far back">
+        <button type="button" role="radio" data-recdays="1">Today</button>
+        <button type="button" role="radio" data-recdays="7">7 days</button>
+        <button type="button" role="radio" data-recdays="30">30 days</button>
+      </div>
+      <div id="recList" class="list" role="tabpanel"></div>
+      <p class="footnote">Undo at the PC, in Luke's Record.</p>
     </section>
 
     <!-- settings -->
@@ -168,6 +199,23 @@
           <div class="list"><div id="prefRows"></div></div>
         </div>
 
+        <div id="connWrap" hidden>
+          <h3 class="group-title">Connections</h3>
+          <div id="connList" class="list"></div>
+          <p class="footnote">Add or change connections on the PC.</p>
+        </div>
+
+        <div id="schedWrap" hidden>
+          <h3 class="group-title">Scheduled</h3>
+          <div id="schedList" class="list"></div>
+          <p class="footnote">Ask Luke to schedule work; cancel it here.</p>
+        </div>
+
+        <h3 class="group-title">Record</h3>
+        <div class="list">
+          <button id="recordBtn" class="cell" type="button"><span class="cell-main"><span class="cell-title">Record</span><span class="cell-sub">What Luke did, and what left the PC</span></span><span class="chev" data-icon="chevron-right" aria-hidden="true"></span></button>
+        </div>
+
         <h3 class="group-title">Model</h3>
         <div class="list">
           <div class="cell"><span class="cell-title">Luke Thinks With</span><span id="setProv" class="cell-value">—</span></div>
@@ -204,6 +252,7 @@
   <nav id="tabs" class="tabbar" aria-label="Screens">
     <span id="tabMark" class="tabmark" aria-hidden="true"></span>
     <button type="button" data-tab="luke"><span data-icon="message-circle" aria-hidden="true"></span><span>Luke</span></button>
+    <button type="button" data-tab="today"><span data-icon="calendar-days" aria-hidden="true"></span><span>Today</span></button>
     <button type="button" data-tab="board"><span data-icon="layout-list" aria-hidden="true"></span><span>Projects</span><span class="badge" id="boardCount" hidden></span></button>
     <button type="button" data-tab="sessions"><span data-icon="terminal" aria-hidden="true"></span><span>Sessions</span><span class="badge" id="sessCount" hidden></span></button>
     <button type="button" data-tab="settings"><span data-icon="settings" aria-hidden="true"></span><span>Settings</span></button>
