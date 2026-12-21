@@ -9,5 +9,7 @@ phonemizer-fork==3.3.2
 psutil==7.2.2
 ptyprocess==0.7.0 ; sys_platform != "win32"
 pyte==0.8.2
+python-dateutil==4.0.0
+tzdata==2026.6
 soundfile==0.14.0
 wcwidth==0.9.6

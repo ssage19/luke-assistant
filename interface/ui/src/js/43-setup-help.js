@@ -156,10 +156,12 @@ const SET_HELP=[
   ['adv:Corrections he has learned', 'Words he now hears your way, after you fixed them twice.', 'corrections vocabulary'],
   ['adv:Agentic integrations', 'What he can reach beyond this window.', 'integrations github mcp'],
   ['int:GitHub connection', 'Not available yet.'],
-  ['int:MCP servers', 'Not available yet.'],
+  ['int:MCP servers', 'Add them in Settings › Connections; the model reads through them.'],
   ['int:Read files in folders you allow', 'Only the folders listed above, and only to read.'],
   ['int:Agentic tools', 'Not available yet.'],
   ['int:Local Whisper', 'Private voice input on this PC; shows whether it is installed.', 'speech recognition'],
+  ['adv:Already connected', 'What Luke can already reach. Read only; a fix shows when one is not set up.', 'github phone push'],
+  ['adv:Your connections', 'Email, calendars, notes and MCP servers the model may read. Switch one off any time.', 'email calendar notes mcp'],
   ['btn:exportBtn', 'Downloads this conversation as a Markdown file.', 'export save download'],
   ['btn:diagBtn', 'Copies a report for a bug report, with your name, folders and addresses taken out.', 'diagnostics bug report support'],
   ['btn:resetBtn', 'Puts the settings on this page back to how they started. Asks once.', 'reset defaults'],
@@ -169,7 +171,8 @@ const SET_KW={'s-appearance':'theme dark light mode colour color', 't-mic':'micr
   's-voice':'tts speaker accent', 's-stt':'speech recognition transcription whisper parakeet privacy', 's-holdkey':'push to talk keyboard ctrl',
   't-away':'safety risky commands', 's-provider':'model brain ai claude openai gemini api key local', 's-claude':'sonnet opus haiku',
   't-share':'privacy profile', 's-length':'short long answer', 't-learn':'memory remember', 'phoneSet':'mobile android iphone pair tailscale',
-  't-barge':'interrupt talk over', 's-endwait':'pause silence wait', 't-wake':'sleep wake up', 's-temp':'creativity random', 's-max':'tokens length limit'};
+  't-barge':'interrupt talk over', 's-endwait':'pause silence wait', 't-wake':'sleep wake up', 's-temp':'creativity random', 's-max':'tokens length limit',
+  secConnections:'email mail inbox imap gmail icloud calendar ical caldav notes obsidian mcp integrations connections', cnPrivacy:'email mail inbox calendar notes obsidian mcp integrations connections privacy'};
 const SET_EXAMPLES={'s-address':'e.g. Robin', memIn:'e.g. I like short answers in the morning', vocIn:'e.g. Yarrow Panel'};
 
 function setRowOf(el){ return el && (el.closest('.sw,.set,.btnlist') || el); }
@@ -220,7 +223,7 @@ function setSearch(q){ HELP.q=q=String(q||'').trim(); const body=$('setBody'), d
   d.classList.toggle('searching', !!q); let total=0, needAdv=false;
   body.querySelectorAll(':scope > .group').forEach(sec=>{ const navb=nav&&nav.querySelector(`button[data-sec="${sec.id}"]`);
     if(!q){ if(navb) navb.classList.remove('shide'); return; }
-    const head=(sec.querySelector('.ghead')||{}).textContent||'';
+    const head=((sec.querySelector('.ghead')||{}).textContent||'')+' '+(sec.dataset.kw||'');
     if(appHidden(sec)){ if(navb) navb.classList.add('shide'); return; }
     if(helpMatch(q, head)){ const n=setItems(sec).filter(it=>!appHidden(it.els[0])).length; total+=n||1; if(sec.querySelector('.adv:not(.open)')) needAdv=true; if(navb) navb.classList.remove('shide'); return; }
     let hits=0;

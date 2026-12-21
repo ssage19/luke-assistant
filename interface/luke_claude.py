@@ -173,12 +173,17 @@ def _system_file(system):
     return f
 
 
-def _spawn(model, system, effort="", prov=None):
+def _spawn(model, system, effort="", prov=None, tools=None):
+    """`tools` (1.2.2): {config, allowed} from luke_connect.claude_tools(): Luke's own read-only MCP server and only its
+    tools. --safe-mode would skip that server, so such a process runs with --setting-sources project instead (in the
+    empty work folder: no user hooks, plugins, skills or CLAUDE.md; built-in tools stay off with --tools "")."""
     LOG.parent.mkdir(exist_ok=True)
     err = open(LOG, "a", encoding="utf-8", errors="replace")
+    mode = (["--setting-sources", "project", "--mcp-config", tools["config"], "--allowedTools", ",".join(tools["allowed"])]
+            if tools else ["--safe-mode"])
     return subprocess.Popen(
         [program(), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-         "--tools", "", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands", "--no-session-persistence",
+         "--tools", "", "--strict-mcp-config", *mode, "--disable-slash-commands", "--no-session-persistence",
          "--model", model, "--system-prompt-file", str(_system_file(system)), *(["--effort", effort] if effort else [])],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=_env(prov or provider()), cwd=WORK, text=True, encoding="utf-8",
         errors="replace", creationflags=_flags())
@@ -277,7 +282,7 @@ def render(messages):
     return system, f"Our conversation so far:\n\n{said}\n\nThe user now says:\n\n{newest}"
 
 
-def reply(messages, model=DEFAULT_MODEL, max_out=4096, holder=None, effort=""):
+def reply(messages, model=DEFAULT_MODEL, max_out=4096, holder=None, effort="", tools=None):
     """Yield ('text', piece) as Claude writes, then ('done', figures) — or ('error', sentence) if it could not answer.
 
     `max_out` is Luke's reply-length setting in tokens. Claude Code's own limit turns an over-long reply into an error
@@ -295,7 +300,10 @@ def reply(messages, model=DEFAULT_MODEL, max_out=4096, holder=None, effort=""):
     key = (provider(), model, effort, hashlib.sha256(system.encode("utf-8")).hexdigest())   # a provider switch never reuses a process
     t0 = time.time()
     try:
-        proc, warm = _take(key, model, system, effort)
+        if tools:                                # a turn that needs the connections: a process of its own, never the waiting one
+            proc, warm = _spawn(model, system, effort, key[0], tools), False
+        else:
+            proc, warm = _take(key, model, system, effort)
     except OSError as e:
         yield "error", f"Claude Code could not be started ({e})."
         return
@@ -318,6 +326,9 @@ def reply(messages, model=DEFAULT_MODEL, max_out=4096, holder=None, effort=""):
                     yield "error", "Claude Code was about to use an API key instead of your subscription, so Luke stopped it."
                     return
             elif kind == "stream_event":
+                if tools and (ev.get("event") or {}).get("type") == "message_start" and chars:
+                    yield "text", " "                     # words before and after a look-up stay apart
+                    chars += 1
                 d = (ev.get("event") or {}).get("delta") or {}
                 if d.get("type") == "text_delta" and d.get("text"):
                     first = first or time.time()

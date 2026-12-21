@@ -480,6 +480,17 @@ def _run_turn(tid, text):
         ctx = luke_brain.context("phone", text) + _about_block(text, did) + "\n" + PHONE_NOTE + "\n\n" + LENGTH.get(P._PAGE_PREFS.get("length") or "brief", LENGTH["brief"])
         msgs.append({"role": "user", "content": ctx + "\n\n[The user says:]\n" + text})
         messages = [{"role": "system", "content": _persona(leaves)}] + msgs
+        import luke_connect                                   # mail, calendar, notes, MCP (1.2.2)
+        import luke_providers
+        prov_now = (P.SRV.provider() if hasattr(P.SRV, "provider") else "claude_code") if (api or claude) else "local"
+        if api:
+            once = lambda m, tl: luke_providers.chat_once(prov_now, m, tl)       # noqa: E731
+        elif not claude:
+            once = lambda m, tl: luke_providers.chat_once("local", m, tl, url=f"http://127.0.0.1:{P.SRV.MODEL_PORT}/v1/chat/completions",   # noqa: E731
+                                                       headers=P.SRV.AUTH, timeout=300)
+        else:
+            once = None
+        messages, cinfo = luke_connect.augment(messages, prov_now, chat_once=once, said=text)
         if api:
             holder = {}
             t["_holder"] = holder
@@ -489,7 +500,8 @@ def _run_turn(tid, text):
             holder = {}
             t["_holder"] = holder
             model = P._PAGE_PREFS.get("claudeModel") or luke_claude.DEFAULT_MODEL
-            gen = luke_claude.reply(messages, model, 1200, holder, P._PAGE_PREFS.get("claudeEffort") or "")
+            gen = luke_claude.reply(messages, model, 1200, holder, P._PAGE_PREFS.get("claudeEffort") or "",
+                                    **({"tools": cinfo["claude_tools"]} if cinfo.get("claude_tools") else {}))
         else:
             gen = _stream_local(messages, 1200)
         raw = ""
@@ -512,6 +524,8 @@ def _run_turn(tid, text):
         opn = next((a for a in acts if a["verb"] in OPEN_VERBS and a["args"]), None)
         hands = [a for a in acts if a["verb"] in ("answer", "interrupt", "end", "away", "alias", "remember", "forget",
                                                   "rule", "when", "unwhen")]
+        if cinfo.get("sources"):                              # a reply built on an email or note never writes a memory
+            hands = [a for a in hands if a["verb"] not in ("remember", "forget", "alias")]
         other = [a for a in acts if a["verb"] in ("sleep", "voice", "clear", "brief", "set")]   # settings live in the PC page
         offer, acted = None, False
         aim = tell or opn

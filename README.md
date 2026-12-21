@@ -41,6 +41,9 @@ your PC; the thinking is done by the model you choose.
   project folder it makes for you. Pairing is a QR code or six digits. Nothing is opened to the internet.
 - **Your choice of model.** Your Claude account through Claude Code's own sign-in, an Anthropic, OpenAI or Gemini API
   key, OpenRouter, Ollama, LM Studio, or a GGUF model running on your PC.
+- **Connections, read only.** Your email (IMAP), calendar (iCal link or CalDAV), notes folders and MCP servers, so
+  "what's on tomorrow?" or "any emails from Dan?" are answered from your own data. With a model on your PC, nothing
+  Luke reads leaves it. Settings › Connections.
 - **Automatic memory.** With a Claude provider he notes lasting facts from your own words ("Dan reviews the layouts")
   and shows each as a quiet "Noted: …" line with Undo. "Remember that …" and "forget …" work too; Settings › Memory
   lists everything and has the "Learn automatically" switch.
@@ -202,11 +205,12 @@ Stays on your PC:
   Listening › Tune to my voice.
 - Your profile, notes, memories, settings, paired phones, logs and the record of turns, all in files that git ignores.
 - Everything, when you choose Ollama, LM Studio or a local GGUF model for Luke (the Claude Code sessions he manages still
-  talk to Anthropic, as they always do).
+  talk to Anthropic, as they always do). That includes what he reads from your connections (email, calendar, notes).
 
 Leaves your PC:
 - What you say to Luke and the context he builds (project names, their status, what session screens show) go to the
-  provider you chose. Your profile is sent to Claude only if you turn on "Share my profile with Claude".
+  provider you chose. Your profile is sent to Claude only if you turn on "Share my profile with Claude". With a cloud
+  provider, the emails, events or notes Luke reads for a request go with that request.
 - With a Claude provider: short project summaries for the board and, when "Learn automatically" is on, your own recent
   words for finding things to remember (Claude Haiku, on your Claude account or key).
 - The phone talks to Luke only through your own tailnet. The web app's notifications pass through your phone's push

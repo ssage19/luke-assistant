@@ -1,0 +1,69 @@
+/* -----------------------------------------------------------------------------------------------------
+   SETTINGS › CONNECTIONS (1.2.2, 2026-12-20; 46-connections.js). What Luke is already connected to, the
+   user's own connections (email, calendars, notes, MCP servers) with a switch, Test, Edit and Remove, the
+   add / edit panel with its four kinds, and how models use them. The quiet "Used: …" caption under a reply.
+   ----------------------------------------------------------------------------------------------------- */
+.cnline{display:flex; align-items:center; gap:var(--s2); min-height:22px}
+.cnname{font:400 var(--t-body)/20px var(--font); color:var(--label); overflow-wrap:anywhere}
+.cnsr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+.cnfix{color:var(--orange-text)}
+.cnpriv{font:400 var(--t-subhead)/20px var(--font); color:var(--label)}
+.cnempty .foot{padding:2px 0}
+
+/* one connection: icon, name and kind, the switch; the last test; Test / Edit / Remove (/ Tools) */
+.cnhead{display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; column-gap:var(--s3)}
+.cnicon{display:grid; place-items:center; width:30px; height:30px; border-radius:8px; background:var(--fill-2); color:var(--accent-text)}
+.cnicon svg.i{width:18px; height:18px}
+.cnnm{display:flex; flex-direction:column; min-width:0}
+.cnkind{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.cnlast.ok{color:var(--label-2)}
+.cnlast.bad{color:var(--red-text)}
+.cnbtns{display:flex; flex-wrap:wrap; gap:var(--s2)}
+.cnbtns .prev{min-height:28px; padding:2px 12px; font-size:13px; color:var(--label)}         /* neutral: accent text on a fill fell under 4.5:1 in dark */
+.cnbtns .prev.danger{color:var(--red-text); background:var(--sheet-cell); box-shadow:inset 0 0 0 1px var(--red)}
+.cnbtns .prev[disabled]{opacity:.6; cursor:default}
+.cntools{display:flex; flex-direction:column; gap:var(--s2); margin-top:var(--s1)}
+.cntool{display:flex; flex-direction:column; gap:4px; padding:var(--s2) var(--s3); border-radius:var(--r-sm); background:var(--fill-3)}
+.cntooltop{display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2)}
+.cntooltop code{font:400 12px/18px var(--mono); color:var(--label); overflow-wrap:anywhere}
+.cnbadge{padding:1px 8px; border-radius:var(--r-pill); background:var(--sheet-cell); color:var(--green-text); font:500 12px/18px var(--font)}
+.cntool .cnallow{display:inline-flex; justify-content:flex-start; align-items:center; gap:var(--s2); min-height:32px; font:400 var(--t-footnote)/18px var(--font); color:var(--label); cursor:pointer}
+.cntool .cnallow input{width:18px; height:18px; margin:0; accent-color:var(--accent-fill)}
+.cntool .cnallow input:focus-visible{outline:3px solid var(--ring); outline-offset:2px}
+
+/* Add a Connection and its panel */
+.cnadd{margin-top:var(--s2)}
+.cnadd .reset{background:var(--sheet-cell)}
+.cnpanel{display:flex; flex-direction:column; gap:var(--s3); margin-top:var(--s2); padding:var(--s4); border-radius:var(--r-md); background:var(--sheet-cell)}
+.cnpanel[hidden]{display:none}
+.cnph{font:600 var(--t-headline)/22px var(--font); color:var(--label)}
+.cnkinds{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s2)}
+.cnkinds[hidden]{display:none}
+.cnkinds label{position:relative; display:flex; cursor:pointer}
+.cnkinds input{position:absolute; inset:0; opacity:0; margin:0; cursor:pointer}
+.cnkinds span{flex:1; display:flex; flex-direction:column; gap:2px; min-height:64px; padding:var(--s2) var(--s3); border-radius:var(--r-sm);
+  background:var(--fill-3); box-shadow:inset 0 0 0 1px var(--separator-soft); transition:box-shadow var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out}
+.cnkinds b{font:600 var(--t-subhead)/20px var(--font); color:var(--label)}
+.cnkinds small{font:400 12px/16px var(--font); color:var(--label-2)}
+.cnkinds input:checked + span{background:var(--accent-tint); box-shadow:inset 0 0 0 2px var(--accent)}
+.cnkinds input:checked + span small{color:var(--label)}
+.cnkinds input:focus-visible + span{outline:3px solid var(--ring); outline-offset:2px}
+.cnform{display:flex; flex-direction:column; gap:var(--s3)}
+.cnfield{display:flex; flex-direction:column; gap:4px}
+.cnfield .fieldnote{margin:0 2px}
+.cnfield input.bad{box-shadow:inset 0 0 0 2px var(--red)}
+.cnsellab{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.cnform select{-webkit-appearance:none; appearance:none; width:100%; min-height:44px; padding:6px 32px 6px 12px; cursor:pointer}
+.cnpbtns{display:flex; gap:var(--s2)}
+.cnpbtns .askbtn{min-height:36px; padding:4px 16px}
+.cnpbtns .askbtn[disabled]{opacity:.6; cursor:progress}
+#cnModeSeg{margin-top:2px}
+
+/* the quiet caption under a reply that drew on a connection */
+.srcline{margin-top:4px; font:400 12px/16px var(--font); color:var(--label-2)}
+
+@media (max-width:899px){
+  .cnkinds{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cnbtns .prev,.cnpbtns .askbtn,.cntool .cnallow{min-height:44px}
+  .cnhow .howbtn{min-width:44px}
+}

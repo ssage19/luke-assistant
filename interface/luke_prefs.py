@@ -37,10 +37,12 @@ HERE = Path(__file__).resolve().parent
 STORE = HERE / "luke_prefs.json"
 DEFAULTS = {"channelEnter": False, "ruleOffers": True, "provider": "claude_code", "local_model": "", "local_path": "",
             "openai_model": "", "gemini_model": "", "compat_kind": "", "compat_base": "", "compat_model": "", "setup": "",
-            "learn": True, "project_roots": []}
+            "learn": True, "project_roots": [],
+            "connect_mode": "auto", "connect_local_tools": False}
 PROVIDERS = ("claude_code", "anthropic_api", "openai_api", "openai_codex", "gemini_api", "gemini_cli", "openai_compatible", "local")
 CHOICES = {"provider": PROVIDERS, "setup": ("", "done", "open"),
-           "compat_kind": ("", "openrouter", "ollama", "lmstudio", "custom")}     # keys whose value must be one of these
+           "compat_kind": ("", "openrouter", "ollama", "lmstudio", "custom"),
+           "connect_mode": ("auto", "fetch", "tools")}     # keys whose value must be one of these
 LOOSENS = {"channelEnter": True}          # setting -> the value that loosens safety (asks first when set by voice)
 VALIDATORS = {}                           # key -> fn(value) -> (ok, message): a check beyond the type (luke_setup's)
 LISTENERS = []                            # fn(key, old, new), called after a value changed (luke_setup switches the provider)

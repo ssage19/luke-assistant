@@ -433,6 +433,32 @@ def reply(provider, messages, max_out=4096, holder=None, model=None):
             pass
 
 
+def chat_once(provider, messages, tools, model=None, url=None, headers=None, timeout=60):
+    """One non-streaming chat request with OpenAI-style function tools (1.2.2, luke_connect.tool_rounds) -> the assistant
+    message dict. Gemini through its OpenAI-compatible endpoint; `url`/`headers` for Luke's own model server."""
+    p = _prefs()
+    if url is None:
+        problem = why_not(provider, p)
+        if problem:
+            raise RuntimeError(problem)
+        model = model or model_of(provider, p)
+        if provider == "gemini_api":
+            url = ENDPOINTS["gemini"] + "/openai/chat/completions"
+            headers = {"Authorization": "Bearer " + luke_secrets.get("gemini_api_key")}
+        elif provider == "openai_api":
+            url, headers = ENDPOINTS["openai"] + "/chat/completions", _headers(provider, luke_secrets.get("openai_api_key"))
+        else:
+            kind, base, key = compat_target(p)
+            url, headers = base + "/chat/completions", _headers(provider, key, base)
+    body = {"messages": messages, "tools": tools, "tool_choice": "auto", "stream": False}
+    if model:
+        body["model"] = model
+    with urllib.request.urlopen(_req(url, headers or {}, body), timeout=timeout) as r:
+        j = json.loads(r.read(4_000_000) or b"{}")
+    ch = (j.get("choices") or [{}])[0] if isinstance(j, dict) else {}
+    return ch.get("message") or {}
+
+
 def stop(holder):
     """The page gave up on this reply: close the stream (the provider stops generating when the connection goes)."""
     holder["stopped"] = True

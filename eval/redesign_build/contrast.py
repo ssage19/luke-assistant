@@ -153,6 +153,18 @@ PAIRS = [
     ("--label", ["--sheet", "--fill-2"], "words typed in the Settings search"),
     ("--label-2", ["--sheet-cell"], "a Settings row's description"),
     ("--label-2", ["--sheet"], "descriptions under list headings and buttons"),
+    # Settings › Connections (1.2.2, 2026-12-20, 15-connections.css)
+    ("--orange-text", ["--sheet-cell"], "a builtin's fix line"),
+    ("--label", ["--sheet-cell", "--fill-2"], "a connection's Test / Edit / Tools buttons"),
+    ("--red-text", ["--sheet-cell"], "'Remove It? Press Again' (its own --sheet-cell, a red edge)"),
+    ("--label", ["--sheet-cell", "--fill-3"], "an MCP tool's name, 'I know this only reads'"),
+    ("--label-2", ["--sheet-cell", "--fill-3"], "an MCP tool's description"),
+    ("--green-text", ["--sheet-cell"], "'Reads only' badge (its own --sheet-cell)"),
+    ("--label", ["--sheet-cell", "--fill-3"], "a kind card's name"),
+    ("--label-2", ["--sheet-cell", "--fill-3"], "a kind card's line"),
+    ("--label", ["--sheet-cell", "--accent-tint"], "the chosen kind card's name"),
+    ("--label", ["--sheet-cell", "--accent-tint"], "the chosen kind card's line"),
+    ("--label-2", ["--bg"], "'Used: …' under a reply"),
 ]
 
 
@@ -172,6 +184,9 @@ GRAPHICS = [
     ("--accent", ["--bg-cell", "--focus-tint"], "the accent rail of the row in focus"),
     ("--accent", ["--bg", "--fill"], "the active session tab's underline"),
     ("--accent-text", ["--bg-2", "--fill"], "the active rail tab's edge"),
+    ("--accent", ["--sheet-cell", "--accent-tint"], "the chosen kind card's ring (Connections)"),
+    ("--red", ["--sheet-cell", "--fill-2"], "a Connections field that needs fixing"),
+    ("--accent-text", ["--sheet-cell", "--fill-2"], "a connection's kind icon"),
     # a session tab's status dot (green, amber, grey, red, hollow) is not the only carrier: the state is in its
     # accessible name and tooltip, as on the board rows, whose dots are the same system colours
 ]

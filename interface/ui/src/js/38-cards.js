@@ -207,7 +207,7 @@ function renderPrior(prior){ const log=$('log'); const day=new Date(); day.setHo
     ...quietLoad().map(q=>({t:+q.t, q}))].sort((a,b)=>a.t-b.t);
   const old=items.filter(x=>x.t<t0), today=items.filter(x=>x.t>=t0);
   const put=(x,into)=>{ if(x.q){ into.appendChild(quietEl(x.q.text,x.q.t,x.q.mem,x.q.gone)); return; } const m=x.m, b=addMsg(m.role,m.content,{time:m.t}), el=b.parentElement;
-    if(m.v && m.role==='user') markVoice(el, m.content, m.h||''); if(m.ph) phoneMark(el, m.role==='user'?'from':'to'); if(into!==log) into.appendChild(el); };
+    if(m.v && m.role==='user') markVoice(el, m.content, m.h||''); if(m.ph) phoneMark(el, m.role==='user'?'from':'to'); if(m.src && typeof srcLine==='function') el.appendChild(srcLine(m.src)); if(into!==log) into.appendChild(el); };
   if(old.length){ const wrap=document.createElement('div'); wrap.className='earlier'; wrap.id='logEarlier'; wrap.hidden=true;
     const b=document.createElement('button'); b.type='button'; b.className='showearlier'; b.id='showEarlier'; b.setAttribute('aria-expanded','false'); b.setAttribute('aria-controls','logEarlier');
     b.textContent=`Show earlier (${old.length})`; b.onclick=()=>{ const on=wrap.hidden; glideToggle(wrap, on, v=>{ wrap.hidden=!v; }); b.setAttribute('aria-expanded',on?'true':'false'); b.textContent=on?'Hide earlier':`Show earlier (${old.length})`; };

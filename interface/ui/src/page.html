@@ -257,6 +257,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
     <button type="button" data-sec="secVoice">Voice</button>
     <button type="button" data-sec="secListen">Listening</button>
     <button type="button" data-sec="secModel">Model</button>
+    <button type="button" data-sec="secConnections" id="navConnections" hidden>Connections</button>
     <button type="button" data-sec="secPhones">Phones</button>
     <button type="button" data-sec="secMemory">Memory</button>
     <button type="button" data-sec="secUpdates" id="navUpdates" hidden>Updates</button>
@@ -318,6 +319,40 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
       <div class="set" id="localServerRow" hidden><label>Model server <button type="button" class="prev" id="localServerBtn" hidden>Download It</button></label><small class="foot" id="localServerText">—</small></div>
     </div>
     <div class="list btnlist" id="setupAgainWrap" hidden><button type="button" class="reset" id="setupAgain">Run Setup Again</button></div>
+  </section>
+
+  <!-- Settings > Connections (46-connections.js; shown only when the server has /connect) -->
+  <section class="group" id="secConnections" aria-labelledby="gh10" hidden>
+    <h3 class="ghead" id="gh10">Connections</h3>
+    <div class="advlbl" id="cnBuiltinsLbl">Already connected</div>
+    <div class="list" id="cnBuiltins" aria-labelledby="cnBuiltinsLbl"></div>
+    <div class="advlbl" id="cnListLbl">Your connections</div>
+    <div class="list" id="cnList" aria-labelledby="cnListLbl">
+      <div class="set" id="cnPrivacyRow"><span class="cnpriv" id="cnPrivacy" aria-live="polite">…</span><small class="foot" id="cnReadOnly">Luke only reads. He never sends, moves, deletes or replies.</small></div>
+    </div>
+    <div class="cnadd"><button type="button" class="reset" id="cnAddBtn" aria-expanded="false" aria-controls="cnPanel">Add a Connection</button></div>
+    <div class="cnpanel" id="cnPanel" hidden role="group" aria-labelledby="cnPanelH">
+      <h4 class="cnph" id="cnPanelH">Add a Connection</h4>
+      <div class="cnkinds" id="cnKinds" role="radiogroup" aria-label="Kind of connection">
+        <label><input type="radio" name="cn-kind" value="mail" checked><span><b>Email</b><small>IMAP: Gmail, iCloud, Fastmail…</small></span></label>
+        <label><input type="radio" name="cn-kind" value="calendar"><span><b>Calendar</b><small>An iCal link or CalDAV</small></span></label>
+        <label><input type="radio" name="cn-kind" value="notes"><span><b>Notes folder</b><small>A folder of notes on this PC</small></span></label>
+        <label><input type="radio" name="cn-kind" value="mcp"><span><b>MCP server</b><small>A program that offers tools</small></span></label>
+      </div>
+      <div class="cnhow" id="cnHow"></div>
+      <div class="cnform" id="cnForm"></div>
+      <small class="fieldnote" id="cnNote" role="status"></small>
+      <div class="cnpbtns"><button type="button" class="askbtn yes" id="cnSave">Save &amp; Test</button><button type="button" class="askbtn" id="cnCancel">Cancel</button></div>
+    </div>
+    <div class="advlbl" id="cnModeLbl">How models use them</div>
+    <div class="list">
+      <div class="set" id="cnModeRow"><label id="cnModeL">Who does the reading</label><div class="segc" id="cnModeSeg" role="radiogroup" aria-labelledby="cnModeL" aria-describedby="cnModeFoot">
+        <label><input type="radio" name="cn-mode" value="auto" checked><span>Automatic</span></label>
+        <label><input type="radio" name="cn-mode" value="fetch"><span>Luke fetches</span></label>
+        <label><input type="radio" name="cn-mode" value="tools"><span>Model uses tools</span></label>
+      </div><small class="foot" id="cnModeFoot"></small></div>
+      <div class="sw" id="cnLocalRow" hidden><span>This PC’s model handles tools</span><div class="toggle" id="t-cnlocal" role="switch" tabindex="0" aria-checked="false" aria-label="This PC’s model handles tools"></div><small class="foot">On: a model on this PC calls the tools itself in Automatic. Off: Luke fetches for it.</small></div>
+    </div>
   </section>
 
   <section class="group" id="secPhones" aria-labelledby="gh5">
@@ -382,7 +417,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
       <div class="advlbl">Agentic integrations</div>
       <div class="list">
         <div class="sw int"><span>GitHub connection</span><span class="pillsoon">Soon</span></div>
-        <div class="sw int"><span>MCP servers</span><span class="pillsoon">Soon</span></div>
+        <div class="sw int"><span>MCP servers</span><span class="pillon">On</span></div>
         <div class="sw int"><span>Read files in folders you allow</span><span class="pillon">On</span></div>
         <div class="sw int"><span>Agentic tools &amp; actions</span><span class="pillsoon">Soon</span></div>
         <div class="sw int"><span>Local Whisper (voice input)</span><span class="pillsoon" id="whisperPill">—</span></div>

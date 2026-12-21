@@ -64,6 +64,7 @@ import luke_brain         # one picture of the work and one pair of hands, for t
 import luke_phone         # the phone app's API on its own listener (127.0.0.1:8755) and Settings > Phones
 import luke_prefs         # server-side settings, the chosen provider among them
 import luke_providers     # Luke's brain from OpenAI, Google or an OpenAI-compatible server (2026-12-18)
+import luke_connect       # connections: mail, calendars, notes, MCP servers for the model (1.2.2): /connect/*
 import luke_setup         # first-run setup and the provider switch: /setup/* (2026-12-18)
 import luke_update        # updates from the GitHub releases, diagnostics: /update/* (2026-12-19)
 try:
@@ -665,6 +666,20 @@ def relay_to_model(handler, method):
         return claude_relay(handler, method, body)
     if not port_open():
         return handler._send(502, b"the model is not loaded", "text/plain")
+    lead = b""
+    if method == "POST" and handler.path.split("?", 1)[0] == "/v1/chat/completions" and luke_connect.conns(True):
+        try:
+            req = json.loads(body or b"{}")
+            url = f"http://127.0.0.1:{MODEL_PORT}/v1/chat/completions"
+            msgs, cinfo = luke_connect.augment(req.get("messages") or [], "local",
+                                               chat_once=lambda m, t: luke_providers.chat_once("local", m, t, url=url, headers=AUTH, timeout=300))
+            if cinfo.get("sources"):
+                req["messages"] = msgs
+                body = json.dumps(req).encode("utf-8")
+                if req.get("stream"):
+                    lead = b"data: " + json.dumps({"luke": {"sources": cinfo["sources"], "how": cinfo.get("how")}}).encode("utf-8") + b"\n\n"
+        except (ValueError, TypeError, AttributeError):
+            pass
     conn = http.client.HTTPConnection("127.0.0.1", MODEL_PORT, timeout=900)
     try:
         conn.request(method, handler.path.split("?", 1)[0], body=body, headers={"Content-Type": "application/json", **AUTH})
@@ -699,6 +714,8 @@ def relay_to_model(handler, method):
         handler.send_header("Content-Type", r.getheader("Content-Type") or "application/json")
         handler.send_header("Cache-Control", "no-store")
         handler.end_headers()
+        if lead and r.status == 200:
+            handler.wfile.write(lead)
         while True:
             chunk = r.read1(8192)              # returns as soon as the model has sent anything
             if not chunk:
@@ -753,6 +770,7 @@ def claude_relay(handler, method, body):
         return handler._send(400, b"bad request", "text/plain")
     if not api or luke_providers.leaves_pc(prov):
         withhold_profile(messages, opt)
+    messages, cinfo = luke_connect.augment(messages, prov, chat_once=(lambda m, t: luke_providers.chat_once(prov, m, t)) if api else None)
     holder, done, started, complete = {}, threading.Event(), False, False
     stop_fn = luke_providers.stop if api else luke_claude.stop
 
@@ -775,7 +793,8 @@ def claude_relay(handler, method, body):
     threading.Thread(target=watch_page, daemon=True).start()
     try:
         gen = luke_providers.reply(prov, messages, limit, holder) if api else \
-            luke_claude.reply(messages, opt.get("model"), limit, holder, opt.get("effort") or "")
+            luke_claude.reply(messages, opt.get("model"), limit, holder, opt.get("effort") or "",
+                              **({"tools": cinfo["claude_tools"]} if cinfo.get("claude_tools") else {}))
         for kind, val in gen:
             if kind == "error":
                 print("claude:", val, file=sys.stderr)
@@ -790,6 +809,8 @@ def claude_relay(handler, method, body):
                 handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 handler.send_header("Cache-Control", "no-store")
                 handler.end_headers()
+                if cinfo.get("sources"):          # the page asks before any action in a reply built on a connection
+                    chunk({"luke": {"sources": cinfo["sources"], "how": cinfo.get("how")}})
             if kind == "text":
                 chunk({"choices": [{"index": 0, "delta": {"content": val}}]})
             else:
@@ -1330,6 +1351,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/term/"): return luke_term.handle_get(self, path, q)      # sessions inside Luke's window
         if path.startswith("/phonelink/"): return luke_phone.page_get(self, path, q)  # noqa: E701
         if path.startswith("/setup/"): return luke_setup.page_get(self, path, q)      # first-run setup and providers (luke_setup.py)
+        if path.startswith("/connect/"): return luke_connect.page_get(self, path, q)  # Settings > Connections (luke_connect.py)
         if path.startswith("/update/"): return luke_update.page_get(self, path, q)    # updates and diagnostics (luke_update.py)
         if path.startswith("/brain/"): return luke_brain.page_get(self, path, q)      # what Luke knows and does (luke_brain.py)  # Settings > Phones (Luke's page only)
         if path.startswith("/phone/") or path == "/phone": return self._send(404, b"", "text/plain")    # the phone API lives on 8755 only
@@ -1482,6 +1504,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0].startswith("/phonelink/"): return luke_phone.page_post(self, self.path.split("?", 1)[0])
         if self.path.split("?", 1)[0].startswith("/brain/"): return luke_brain.page_post(self, self.path.split("?", 1)[0])
         if self.path.split("?", 1)[0].startswith("/setup/"): return luke_setup.page_post(self, self.path.split("?", 1)[0])
+        if self.path.split("?", 1)[0].startswith("/connect/"): return luke_connect.page_post(self, self.path.split("?", 1)[0])
         if self.path.split("?", 1)[0].startswith("/update/"): return luke_update.page_post(self, self.path.split("?", 1)[0])
         if self.path.split("?", 1)[0] in ("/v1/chat/completions", "/speak", "/transcribe") or self.path.startswith("/voice_check"):
             luke_update.touch()                       # someone is using Luke: no update is installed for five minutes

@@ -36,6 +36,7 @@ function claimOf(shown){ const s=String(shown||'').trim(), n=s?s.split(/\s+/).le
   return null; }
 async function runActions(acts, said, spoke, shown, info){
   const all=acts||[]; acts=all.slice(0,2);
+  if(info && info.sources && all.length){ await connActions(all, said, shown, info); return; }   // a reply built on a connection asks first (46-connections.js)
   const claim=shown ? claimOf(shown) : null, other=shown ? claimKind(shown) : null, empty=!String(shown||'').trim();
   if(!acts.length && !claim && !other) return;
   for(let i=0;i<50 && (speaking||ttsBusy);i++) await new Promise(r=>setTimeout(r,200));   // let him finish the few words he said with it
@@ -118,7 +119,7 @@ async function streamReply(bodyEl, messages, maxTokens, think){
     const reader=res.body.getReader(), dec=new TextDecoder(); let buf='';
     while(true){ const {value,done}=await reader.read(); if(done)break; buf+=dec.decode(value,{stream:true}); const lines=buf.split('\n'); buf=lines.pop();
       for(const line of lines){ const t=line.trim(); if(!t.startsWith('data:'))continue; const pl=t.slice(5).trim(); if(pl==='[DONE]')continue;
-        try{ const j=JSON.parse(pl); if(j.timings) out.timings=j.timings; if(j.claude) out.claude=j.claude; if(j.error) out.failed=j.error.message||'the reply ended early';
+        try{ const j=JSON.parse(pl); if(j.luke&&Array.isArray(j.luke.sources)){ out.sources=j.luke.sources.map(String).filter(Boolean).slice(0,12); out.how=j.luke.how||''; } if(j.timings) out.timings=j.timings; if(j.claude) out.claude=j.claude; if(j.error) out.failed=j.error.message||'the reply ended early';
           const d=j.choices?.[0]?.delta?.content;
           if(d){ if(!out.tFirst) out.tFirst=performance.now(); out.nTok++; raw+=d; out.acc=splitActions(raw).shown; echoText=out.acc;
             const stick=atBottom(); bodyEl.innerHTML=mdLite(out.acc); if(stick)$('log').scrollTop=1e9;
@@ -181,20 +182,21 @@ async function send(text, extra, viaVoice, opts){
   if(my!==runId) return;
   currentAbort=null; r.finish();
   if(r.failed) notify('A reply was cut off: '+r.failed,'warn','reply');
-  const acc=r.acc, acts=r.stopped?[]:(r.actions||[]); bodyEl.classList.remove('cursor'); bodyEl.innerHTML=acc?mdLite(acc):'<span style="opacity:.4">(stopped)</span>'; msgEl.dataset.raw=acc;
+  const acc=r.acc, acts=r.stopped?[]:(r.actions||[]), src=(r.sources&&r.sources.length)?r.sources:null;   // src: it drew on your connections
+  const actInfo=src?Object.assign({}, myInfo||{}, {sources:src}):myInfo; bodyEl.classList.remove('cursor'); bodyEl.innerHTML=acc?mdLite(acc):'<span style="opacity:.4">(stopped)</span>'; msgEl.dataset.raw=acc;
   if(!acc && acts.length) msgEl.remove();                       // he simply did it: no empty line
-  if(acc){ if(!r.stopped&&!r.failed) resolveAlert('reply'); history.push({role:'assistant',content:acc,t:Date.now(), ...((readName||lookName)?{fx:1}:{})}); saveHistory();
+  if(acc){ if(!r.stopped&&!r.failed) resolveAlert('reply'); history.push({role:'assistant',content:acc,t:Date.now(), ...((readName||lookName||src)?{fx:1}:{}), ...(src?{src}:{})}); saveHistory();
     const tm=r.timings, tps=lastTps=Math.round((tm&&tm.predicted_per_second)||(r.nTok/Math.max(0.1,(performance.now()-(r.tFirst||r.t0))/1000)));
     const used=tm&&tm.prompt_n!=null?((tm.cache_n||0)+tm.prompt_n+(tm.predicted_n||r.nTok)):null;   // cached + new + reply
     const meta=document.createElement('div'); meta.className='meta';
     meta.textContent=(readName?'read '+readName+' · ':'')+(lookName?'looked in '+lookName+' · ':'')+(modeState&&modeState.label?stateWord(modeState.label):'')+(r.claude?' · '+claudeName(r.claude.model):'')+` · ${(((r.tFirst||r.t0)-r.t0)/1000).toFixed(1)}s`+(r.stopped?' · stopped':'');
-    msgEl.appendChild(meta); tick(); if(atBottom()) $('log').scrollTop=1e9; }
+    msgEl.appendChild(meta); if(src) msgEl.appendChild(srcLine(src)); tick(); if(atBottom()) $('log').scrollTop=1e9; }
   busy=false; app.classList.remove('thinking'); replied=!!acc && !r.stopped;
   if(ttsBusy) setState('SPEAKING','on'); else ttsDone();
   updateStop();
   clock.sent=r.t0; clock.first=r.tFirst||undefined;
-  if(!(opts&&opts.auto)) brainLogTimed({said:text, heard:(voiceTurn&&voiceTurn.raw)||'', reply:acc, fx:!!(readName||lookName), actions:acts, voice:!!viaVoice, barge:!!(myInfo&&myInfo.barge), ms:Math.round(((r.tFirst||r.t0)-r.t0)), claude:r.claude||null},
+  if(!(opts&&opts.auto)) brainLogTimed({said:text, heard:(voiceTurn&&voiceTurn.raw)||'', reply:acc, fx:!!(readName||lookName||src), actions:acts, voice:!!viaVoice, barge:!!(myInfo&&myInfo.barge), ms:Math.round(((r.tFirst||r.t0)-r.t0)), claude:r.claude||null},
                                        clock, !!acc && !!S.voiceOn && !r.stopped && !r.failed);
-  if(!(opts&&opts.auto)) runActions(acts, text, !!acc, r.stopped||r.failed?'':acc, myInfo);      // only on a turn you worded yourself
+  if(!(opts&&opts.auto)) runActions(acts, text, !!acc, r.stopped||r.failed?'':acc, actInfo);      // only on a turn you worded yourself
 }
 

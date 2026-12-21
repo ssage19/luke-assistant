@@ -10,6 +10,7 @@ calls. The page only ever learns is_set(). LUKE_NO_KEYRING=1 forces the file (th
 """
 import json
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -65,7 +66,7 @@ def _write_file(d):
 
 
 def _check_name(name):
-    if name not in NAMES:
+    if name not in NAMES and not (isinstance(name, str) and re.fullmatch(r"conn_[0-9a-f]{12}", name)):   # connections (1.2.2)
         raise KeyError("unknown secret")
 
 

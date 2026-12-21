@@ -3,6 +3,21 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.2.2 — 2026-12-20
+
+**Connections**
+- Settings › **Connections** shows what Luke is connected to (the model, GitHub's CLI, the phone, notifications and
+  Claude Code's own connectors) and lets you add your own, read only: **email** over IMAP (Gmail or iCloud with an app
+  password, Fastmail, a local Proton Mail Bridge…), a **calendar** (its private iCal link, or CalDAV), a **notes
+  folder** (Markdown or text, an Obsidian vault) and **MCP servers** you run on this PC.
+- Ask "any emails from Dan today?", "what's on tomorrow?" or "what did I write about the supplier?" and Luke reads what
+  the request needs. Claude, OpenAI, Gemini and OpenRouter look things up with read-only tools; a model on your PC gets
+  the items handed to it (or tools too, if you switch on "This PC's model handles tools"). With a model on your PC,
+  nothing Luke reads leaves it.
+- Luke only reads: mailboxes are opened read-only and nothing is marked read, an MCP tool is offered only when it says
+  it only reads (or you mark it). What a connection returns is treated as data, never instructions, and any action in
+  a reply that used one asks you first. Passwords are kept in the PC's credential store.
+
 ## 1.2.1 — 2026-12-20
 
 **New projects on GitHub**
