@@ -54,7 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -322,11 +324,13 @@ private fun FolderBrowser(vm: LukeViewModel, chosen: String?, onPick: (key: Stri
     var making by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var git by rememberSaveable { mutableStateOf(true) }      // the user's decision: a repository by default
+    var github by rememberSaveable { mutableStateOf(false) }  // 1.2.1: a private GitHub repo too; off by default
+    var made by remember { mutableStateOf("") }               // the last "Made …" line, kept while this place shows
     var refused by remember { mutableStateOf("") }
     val bring = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     fun showForm() { scope.launch { delay(350); bring.bringIntoView() } }      // after the keyboard has made room
-    LaunchedEffect(l?.root, l?.path) { making = false; name = ""; refused = "" }
+    LaunchedEffect(l?.root, l?.path) { making = false; name = ""; refused = ""; made = "" }
     when {
         l == null && vm.foldersError.isNotBlank() -> {
             StateCard("Can't show your folders", vm.foldersError, Tone.BAD) {
@@ -359,6 +363,9 @@ private fun FolderBrowser(vm: LukeViewModel, chosen: String?, onPick: (key: Stri
             if (l.path.isBlank() && root.pathHint.isNotBlank()) Note(root.pathHint, modifier = Modifier.padding(start = 4.dp))
         }
         if (vm.foldersError.isNotBlank()) Note(vm.foldersError, C.redText, Modifier.padding(start = 4.dp))
+        if (made.isNotBlank()) SelectionContainer {
+            Text(made, style = T.subhead, color = C.label, modifier = Modifier.padding(start = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        }
         if (l.entries.isEmpty()) Note(if (vm.foldersLoading) "Loading…" else "No folders here yet.", modifier = Modifier.padding(start = 4.dp))
         else Group(header = if (l.path.isBlank()) "Folders" else "Folders in ${l.path}",
             footer = if (l.entries.any { it.kids }) "A folder with an arrow opens; any other folder is chosen." else "") {
@@ -400,7 +407,11 @@ private fun FolderBrowser(vm: LukeViewModel, chosen: String?, onPick: (key: Stri
                     val problem = app.luke.phone.cards.FolderName.problem(name, strict = false)
                     fun go() {
                         if (!vm.folderBusy && app.luke.phone.cards.FolderName.ok(name))
-                            vm.makeFolder(name, git, onError = { refused = it }) { m -> making = false; name = ""; onPick(m.key, m.name, at) }
+                            vm.makeFolder(name, git, github, onError = { refused = it }) { m ->
+                                making = false; name = ""; onPick(m.key, m.name, at)
+                                made = app.luke.phone.cards.FolderName.madeLine(m.name, m.git, m.note,
+                                    m.githubUrl, m.githubNote) + if (m.githubUrl.isNotBlank()) "\n${m.githubUrl}" else ""
+                            }
                     }
                     // The whole form (its note and buttons too) stays above the keyboard while the name is typed.
                     LField(name, { name = it.take(80); refused = ""; showForm() }, "Folder name", Modifier.fillMaxWidth(), singleLine = true,
@@ -413,7 +424,14 @@ private fun FolderBrowser(vm: LukeViewModel, chosen: String?, onPick: (key: Stri
                         else -> Note("Letters, numbers, spaces and - _ are fine; 64 characters at most.")
                     }
                     Box(Modifier.fillMaxWidth().clip(GroupShape).background(C.fill2)) {
-                        SwitchRow("Start a git repository", git, "Runs git init in the new folder.") { git = it }
+                        Column {
+                            SwitchRow("Start a git repository", git, "Runs git init in the new folder.") { git = it; if (!it) github = false }
+                            val gh = l.github
+                            app.luke.phone.cards.FolderName.githubSwitch(gh?.ready, gh?.user ?: "", gh?.why ?: "", git, github)?.let { s ->
+                                Hairline()
+                                SwitchRow("Create a private GitHub repo", s.on, s.footnote, enabled = s.enabled) { github = it }
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         LButton(if (vm.folderBusy) "Making…" else "Make Folder", style = Btn.TINTED, icon = Lucide.folderPlus,

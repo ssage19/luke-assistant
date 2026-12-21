@@ -203,10 +203,30 @@ fun SessionScreen(vm: LukeViewModel) {
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { val b = withContext(Dispatchers.IO) { readPhoto(ctx, uri) }; send(b, "photo") }
     }
+    // 1.2.1: a picture taken now, by the phone's camera app, into a file of ours it may write through a FileProvider.
+    var shotPath by rememberSaveable(vm.sessionId) { mutableStateOf("") }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = shotPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+        shotPath = ""
+        if (f != null) scope.launch {
+            val b = if (ok && f.length() > 0) withContext(Dispatchers.IO) { readPhoto(ctx, android.net.Uri.fromFile(f)) } else null
+            withContext(Dispatchers.IO) { f.delete() }
+            if (ok) send(b, "photo")
+        }
+    }
+    fun shoot() {
+        val f = runCatching { cameraFile(ctx) }.getOrNull() ?: run { vm.toast("The phone has no room for a photo."); return }
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+        shotPath = f.absolutePath
+        try { takePhoto.launch(uri) } catch (_: android.content.ActivityNotFoundException) {
+            shotPath = ""; f.delete(); vm.toast("This phone has no camera app.")
+        }
+    }
+    // 1.2.1: any kind Luke takes, from the phone or from a cloud provider in the picker (Google Drive among them).
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            val b = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
-            send(b?.takeIf { it.size <= 12 * 1024 * 1024 }, uri.lastPathSegment?.substringAfterLast('/') ?: "file")
+            val p = withContext(Dispatchers.IO) { readDocument(ctx, uri) }
+            if (p.problem.isNotBlank()) vm.toast(p.problem) else send(p.bytes, p.name)
         }
     }
     val list = rememberLazyListState()
@@ -305,8 +325,9 @@ fun SessionScreen(vm: LukeViewModel) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (!atPrompt) {
                         AttachMenu(enabled = !vm.sessionBusy, name = name,
+                            camera = { shoot() },
                             photo = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            file = { pickFile.launch(arrayOf("application/pdf", "text/*")) })
+                            file = { pickFile.launch(app.luke.phone.cards.Attach.PICKER_TYPES) })
                         Spacer(Modifier.width(4.dp))
                     }
                     LField(text, { text = it }, hint, Modifier.weight(1f).focusRequester(focus), minLines = 1,
@@ -330,16 +351,18 @@ fun SessionScreen(vm: LukeViewModel) {
     }
 }
 
-/** Attach a photo or a file: a labelled button with the two choices under it. */
+/** Attach a photo or a file: a labelled button with the three choices under it. */
 @Composable
-private fun AttachMenu(enabled: Boolean, name: String, photo: () -> Unit, file: () -> Unit) {
+private fun AttachMenu(enabled: Boolean, name: String, camera: () -> Unit, photo: () -> Unit, file: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         LIconButton(Lucide.paperclip, "Attach a photo or a file for $name", tint = C.accentText, enabled = enabled) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }, containerColor = C.cell) {
-            DropdownMenuItem(text = { Text("Photo", style = T.body, color = C.label) },
+            DropdownMenuItem(text = { Text("Take Photo", style = T.body, color = C.label) },
+                leadingIcon = { Icon(Lucide.camera, null, tint = C.accentText) }, onClick = { open = false; camera() })
+            DropdownMenuItem(text = { Text("Photo Library", style = T.body, color = C.label) },
                 leadingIcon = { Icon(Lucide.image, null, tint = C.accentText) }, onClick = { open = false; photo() })
-            DropdownMenuItem(text = { Text("PDF or Text File", style = T.body, color = C.label) },
+            DropdownMenuItem(text = { Text("File", style = T.body, color = C.label) },
                 leadingIcon = { Icon(Lucide.paperclip, null, tint = C.accentText) }, onClick = { open = false; file() })
         }
     }
@@ -498,3 +521,64 @@ private fun readPhoto(ctx: android.content.Context, uri: android.net.Uri): ByteA
         ?: return@runCatching null
     java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
 }.getOrNull()
+
+/** A new, empty file for the camera app to write into (1.2.1): in the cache, under the FileProvider's `camera/` path.
+ *  Shots older than a day (left behind by a crash) are cleared first. */
+private fun cameraFile(ctx: android.content.Context): java.io.File {
+    val dir = java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }
+    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+    return java.io.File.createTempFile("shot-", ".jpg", dir)
+}
+
+/** A file read for sending: its bytes and the name to send under, or [problem] to say instead. */
+private class Picked(val bytes: ByteArray? = null, val name: String = "file", val problem: String = "")
+
+/**
+ * Reads a document from the picker (1.2.1). Its name is the provider's DISPLAY_NAME (a Drive id is not a name). A
+ * virtual document (a Google Doc, Sheet or Slides, which has no bytes of its own) is exported in the form
+ * [app.luke.phone.cards.Attach.exportType] picks. Never more than 12 MB is read.
+ */
+private fun readDocument(ctx: android.content.Context, uri: android.net.Uri): Picked {
+    val cr = ctx.contentResolver
+    val A = app.luke.phone.cards.Attach
+    return try {
+        var display: String? = null; var size = -1L; var flags = 0
+        cr.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !c.isNull(it) }?.let { display = c.getString(it) }
+                c.getColumnIndex(android.provider.OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
+                c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_FLAGS).takeIf { it >= 0 && !c.isNull(it) }?.let { flags = c.getInt(it) }
+            }
+        }
+        val type = cr.getType(uri)
+        val virtual = android.provider.DocumentsContract.isDocumentUri(ctx, uri) &&
+            flags and android.provider.DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT != 0
+        if (virtual) {
+            val ex = A.exportType(cr.getStreamTypes(uri, "*/*")?.toList().orEmpty(), type)
+                ?: return Picked(problem = "That document can't be sent: its app offers no PDF, Office or text copy of it.")
+            val bytes = cr.openTypedAssetFileDescriptor(uri, ex, null)?.use { fd -> fd.createInputStream().use { readCapped(it) } }
+                ?: return Picked(problem = "That file couldn't be read.")
+            if (A.tooBig(bytes.size.toLong())) Picked(problem = A.TOO_BIG) else Picked(bytes, A.uploadName(display, ex, exported = true))
+        } else {
+            if (A.tooBig(size)) return Picked(problem = A.TOO_BIG)
+            val bytes = cr.openInputStream(uri)?.use { readCapped(it) } ?: return Picked(problem = "That file couldn't be read.")
+            if (A.tooBig(bytes.size.toLong())) Picked(problem = A.TOO_BIG) else Picked(bytes, A.uploadName(display, type))
+        }
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        Picked(problem = "That file couldn't be read.")
+    }
+}
+
+/** At most one byte over the cap, so a size the provider did not report is still caught without reading it all. */
+private fun readCapped(input: java.io.InputStream): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    val limit = app.luke.phone.cards.Attach.MAX_BYTES + 1
+    while (out.size() < limit) {
+        val n = input.read(buf, 0, minOf(buf.size, limit - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}

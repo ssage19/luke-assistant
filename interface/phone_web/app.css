@@ -546,3 +546,4 @@ body.typing main{padding-bottom:0}
 .sheet.task > .label{margin-top:16px}
 .sheet.task > .fl{display:block; margin-top:6px}
 .sheet.task > .act-row{margin:4px 16px 0}
+.mk .cell.off .cell-title{color:var(--label-2)}

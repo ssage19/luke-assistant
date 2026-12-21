@@ -310,7 +310,29 @@ def new_task(dev, d):
 
 
 # ------------------------------------------------------------------------------------------------ files from the phone
-_KINDS = ((b"\xff\xd8\xff", ".jpg", "photo"), (b"\x89PNG", ".png", "image"), (b"%PDF", ".pdf", "PDF"))
+_KINDS = ((b"\xff\xd8\xff", ".jpg", "photo"), (b"\x89PNG", ".png", "image"), (b"%PDF", ".pdf", "PDF"),
+          (b"GIF87a", ".gif", "image"), (b"GIF89a", ".gif", "image"))
+# 1.2.1: Office files and zips are taken by their name (all are zip archives), text keeps a known text extension
+_ZIP_KINDS = {".docx": "Word document", ".xlsx": "spreadsheet", ".pptx": "presentation", ".zip": "zip archive"}
+_TEXT_EXT = {".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".xml", ".html", ".css", ".js", ".ts", ".py",
+             ".log", ".ini", ".toml", ".sql", ".sh", ".ps1", ".c", ".h", ".cpp", ".cs", ".java", ".kt", ".go", ".rs", ".rb"}
+
+
+def _upload_kind(name, body):
+    """-> (extension, kind) for what the phone sent, by its bytes (and, for zips and text, its name); (None, None)."""
+    for magic, ext, kind in _KINDS:
+        if body.startswith(magic):
+            return ext, kind
+    if body[:4] == b"RIFF" and body[8:12] == b"WEBP":
+        return ".webp", "image"
+    suffix = Path(str(name or "")).suffix.lower()
+    if body.startswith(b"PK\x03\x04"):
+        return (suffix, _ZIP_KINDS[suffix]) if suffix in _ZIP_KINDS else (".zip", "zip archive")
+    try:
+        body.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, None
+    return (suffix if suffix in _TEXT_EXT else ".txt"), "text file"
 
 
 def upload(dev, sid, name, caption, body):
@@ -321,13 +343,10 @@ def upload(dev, sid, name, caption, body):
         return 404, {"error": "not_found", "message": "That session is not open any more."}
     if not body:
         return 400, {"error": "empty", "message": "There is no file."}
-    ext, kind = next(((e, k) for m, e, k in _KINDS if body.startswith(m)), (None, None))
+    ext, kind = _upload_kind(name, body)
     if not ext:
-        try:
-            body.decode("utf-8")
-            ext, kind = ".txt", "text file"
-        except UnicodeDecodeError:
-            return 415, {"error": "type", "message": "I can take photos, PDFs and text files."}
+        return 415, {"error": "type", "message": "I can take photos and images, PDFs, text files, Word, Excel and "
+                                                 "PowerPoint files, and zips."}
     stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(str(name or "phone")).stem)[:40].strip("-") or "phone"
     proj = Path(c.get("cwd") or "")
     dest = proj / UPLOAD_DIR

@@ -230,7 +230,7 @@ Messages in `GET /phone/session` may carry `"answer":true`: the user's answer to
   model, or a local model's id or file name; "" = its default),"via":"via Claude"|"on this PC","leaves_pc":bool}` — read
   only: the phone shows it and never changes it. `focus` = `{"project_id","name"}` of the project this device's
   conversation is about (the chat's 15-minute focus), or `null`.
-- `POST /phone/session/upload?id=&name=&caption=` (raw body, ≤12 MB; jpg/png/pdf/text) → `{"ok","saved":".luke_phone/…"}`.
+- `POST /phone/session/upload?id=&name=&caption=` (raw body, ≤12 MB; jpg/png/pdf/text; more kinds from 1.2.1, below) → `{"ok","saved":".luke_phone/…"}`.
 - Feed events: `asking` (`session_id`, `sig`, `options:[{n,label}]`, `free`, `prompt_kind`), `limit`, `away`; `reply` lines.
 
 ### New projects: browse and New Folder (1.2.0, 2026-12-20; server `luke_newproj.py`)
@@ -251,6 +251,20 @@ browses only under those places, two levels deep, sees folder names only, and ne
   Allowance: the quick-action one plus 10 new folders an hour. Feed event `folder` ("Made a new folder, X, from your phone").
 - A new folder is untrusted by Claude Code: the first session there shows its folder-trust question, which the phone
   answers like any prompt (session view, `prompt_kind` "trust").
+- **1.2.1: a private GitHub repository with the folder.** `GET /phone/folders` answers gain
+  `"github": {"ready": bool, "user": "<login>"|"", "why": "<sentence when not ready>"}` (absent from an older server:
+  the app then shows no GitHub switch). `POST /phone/folder/new` accepts `"github": true`, sent only together with
+  `"git": true` and only when `github.ready`; the answer gains `"github_url": "https://github.com/<user>/<repo>"|""` and
+  `"github_note": "<sentence>"|""` (the repo name used, or why GitHub refused). The folder is made even when GitHub
+  fails (`github_url` "" and the reason in `github_note`). App: a second switch "Create a private GitHub repo" under
+  "Start a git repository", off by default, "As <user> on GitHub." when ready, disabled with `why` when not, turned off
+  and disabled while git is off; after success "Made X and a private GitHub repo." with the URL, then `github_note`.
+- **1.2.1: more kinds of file.** The app's picker offers images, PDF, text (any extension), JSON, CSV, docx, xlsx, pptx
+  and zip (Google Drive and other cloud providers list theirs there). The name sent is the document's display name; a
+  Google Doc/Sheet/Slides (a virtual document) is exported as PDF, else its Office type, else plain text, and named with
+  that extension. Still ≤12 MB (the app refuses larger itself). The server accepts jpg, png, gif, webp, pdf, UTF-8 text,
+  and docx/xlsx/pptx/zip by name; anything else is `415` with a message, which the app shows. "Take Photo" sends a
+  camera picture exactly like a library photo (name `photo`, JPEG ≤2048 px). The wire format of the upload is unchanged.
 
 ### `POST /phone/fcm_token`
 `{"token":"<FCM registration token>"}` → `200 {"ok":true}`. `{"token":""}` turns push off for this device.

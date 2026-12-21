@@ -716,19 +716,19 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Makes a folder where the browser stands; [onMade] gets it (on the main thread) so the task can start there. */
-    fun makeFolder(name: String, git: Boolean, onError: (String) -> Unit, onMade: (FolderMade) -> Unit) {
+    fun makeFolder(name: String, git: Boolean, github: Boolean = false, onError: (String) -> Unit, onMade: (FolderMade) -> Unit) {
         val l = folders ?: return
         if (folderBusy) return
         folderBusy = true
         viewModelScope.launch(Dispatchers.IO) {
-            val r = try { api().newFolder(l.root, l.path, name, git) to "" }
+            val r = try { api().newFolder(l.root, l.path, name, git, github && git && l.github?.ready == true) to "" }
                 catch (e: CancellationException) { throw e } catch (e: ApiException) { null to e.message } catch (e: Exception) { null to errorText(e) }
             withContext(Dispatchers.Main) {
                 folderBusy = false
                 val m = r.first
                 if (m != null && m.key.isNotBlank()) {
                     onMade(m)
-                    toast(if (m.note.isNotBlank()) "Made ${m.name}. ${m.note}" else if (m.git) "Made ${m.name}, with a git repository." else "Made ${m.name}.")
+                    toast(app.luke.phone.cards.FolderName.madeLine(m.name, m.git, m.note, m.githubUrl, m.githubNote))
                     browseFolders(l.root, l.path)
                 } else onError(r.second.ifBlank { "Luke couldn't make that folder." })
             }

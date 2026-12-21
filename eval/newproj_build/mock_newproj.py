@@ -6,6 +6,11 @@ Never touches Luke (8750/8751/8755).
     python mock_newproj.py --port 8766 --code 123456
 
 GET /mock/roots?on=0|1 (no auth, loopback only) empties or restores the places, for the "no place chosen" screen.
+
+1.2.1: /phone/folders carries "github" ({ready: true, user: "robin-example"}; --no-gh = not ready, with the server's
+sentence); /phone/folder/new with "github": true answers a github_url (a made-up address; nothing reaches GitHub).
+GET /mock/gh?ready=0|1 switches it while running. POST /phone/session/upload is accepted and logged (name, caption,
+bytes, the first bytes' kind); a name ending in .exe gets the server's 415. Uploads are kept in memory only.
 """
 import hashlib
 import json
@@ -31,7 +36,8 @@ TREE = {
                "Osprey Mill": {"git": True, "kids": {"firmware": True}}},
     "r_code": {"Wren Ledger": {"git": True, "kids": {}}, "Scratch": {"git": False, "kids": {"try-1": False}}},
 }
-STATE = {"roots": True}
+STATE = {"roots": True, "gh": True, "uploads": []}
+GH_WHY = "Sign in to GitHub on the PC first: gh auth login."
 NAME_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
@@ -55,7 +61,18 @@ def name_problem(name):                              # luke_newproj.name_problem
     return ""
 
 
+def gh_state():
+    return {"ready": True, "user": "robin-example", "why": ""} if STATE["gh"] else {"ready": False, "user": "", "why": GH_WHY}
+
+
 def listing(root, path):
+    code, body = _listing(root, path)
+    if code == 200:
+        body["github"] = gh_state()
+    return code, body
+
+
+def _listing(root, path):
     roots = ROOTS if STATE["roots"] else []
     if not roots:
         return 200, {"roots": [], "root": "", "path": "", "here": "", "here_key": "", "entries": [], "can_create": False,
@@ -99,7 +116,28 @@ def make(d):
             return 409, {"error": "refused", "message": f"There is already a folder called {n} there."}
         top[n] = {"git": git, "kids": {}}
         k = key(root, n)
-    return 200, {"ok": True, "key": k, "name": n, "git": git, "note": ""}
+    out = {"ok": True, "key": k, "name": n, "git": git, "note": "", "github_url": "", "github_note": ""}
+    if git and d.get("github") is True:
+        if STATE["gh"]:
+            repo = re.sub(r"[^a-z0-9._-]+", "-", n.lower()).strip("-")
+            out["github_url"] = f"https://github.com/robin-example/{repo}"
+            if repo != n:
+                out["github_note"] = f"The repository is called {repo}."
+        else:
+            out["github_note"] = "GitHub wasn't ready, so only the folder was made."
+    return 200, out
+
+
+def kind_of(b):
+    if b[:3] == b"\xff\xd8\xff":
+        return "jpeg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if b[:4] == b"%PDF":
+        return "pdf"
+    if b[:2] == b"PK":
+        return "zip/ooxml"
+    return "other"
 
 
 class H(MC.H):
@@ -109,6 +147,11 @@ class H(MC.H):
         if u.path == "/mock/roots":
             STATE["roots"] = (q.get("on") or ["1"])[0] != "0"
             return self._out(200, {"roots": STATE["roots"]})
+        if u.path == "/mock/gh":
+            STATE["gh"] = (q.get("ready") or ["1"])[0] != "0"
+            return self._out(200, {"gh": STATE["gh"]})
+        if u.path == "/mock/uploads":
+            return self._out(200, {"uploads": STATE["uploads"]})
         if u.path == "/phone/folders":
             if not self._gate():
                 return
@@ -120,7 +163,25 @@ class H(MC.H):
         return super().do_GET()
 
     def do_POST(self):
-        if urlparse(self.path).path == "/phone/folder/new":
+        u = urlparse(self.path)
+        if u.path == "/phone/session/upload":
+            if not self._gate():
+                return
+            if not self._auth():
+                return self._out(401, {"error": "unpaired"})
+            q = parse_qs(u.query)
+            b = self._body(limit=12 * 1024 * 1024)
+            if b is None:
+                return self._out(413, {"error": "too_large", "message": "That file is larger than 12 MB."})
+            name = (q.get("name") or [""])[0]
+            rec = {"id": (q.get("id") or [""])[0], "name": name, "caption": (q.get("caption") or [""])[0],
+                   "bytes": len(b), "kind": kind_of(b)}
+            print("UPLOAD", json.dumps(rec), flush=True)
+            if name.lower().endswith(".exe"):
+                return self._out(415, {"error": "unsupported", "message": "Luke takes photos, PDFs, text and Office files only."})
+            STATE["uploads"].append(rec)
+            return self._out(200, {"ok": True, "saved": ".luke_phone/" + (name or "photo")})
+        if u.path == "/phone/folder/new":
             if not self._gate():
                 return
             if not self._auth():
@@ -136,4 +197,6 @@ if __name__ == "__main__":
     MC.H = H                      # mock_cards.main installs its module's H into mock_plus and mock_phone
     if "--empty" in sys.argv:
         sys.argv.remove("--empty"); STATE["roots"] = False
+    if "--no-gh" in sys.argv:
+        sys.argv.remove("--no-gh"); STATE["gh"] = False
     MS.main()

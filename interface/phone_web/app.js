@@ -1454,7 +1454,7 @@
   function newFolderBlock(t) {
     if (!t.mk) {
       return h('div', { class: 'act-row' }, h('button', { class: 'btn plain', type: 'button', onclick: () => {
-        t.mk = { name: '', git: true, err: '', busy: false }; renderTask(); setTimeout(() => { const i = $('mkName'); if (i) i.focus(); }, 0);
+        t.mk = { name: '', git: true, gh: false, err: '', busy: false }; renderTask(); setTimeout(() => { const i = $('mkName'); if (i) i.focus(); }, 0);
       } }, icon('folder-plus'), 'New Folder'));
     }
     const m = t.mk;
@@ -1469,12 +1469,20 @@
       err.textContent = m.err; mb.disabled = m.busy || !!folderNameProblem(m.name);
     });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); makeFolder(); } });
+    // 1.2.1: a private GitHub repo (off by default), only when the PC's GitHub CLI is signed in and git is on
+    const gh = t.f.github || null, ghOk = !!(gh && gh.ready);
+    const ghSub = h('span', { class: 'cell-sub', text: ghOk ? 'As ' + gh.user + ' on GitHub.' : (gh && gh.why) || '' });
+    const ghSw = h('button', { class: 'switch', type: 'button', role: 'switch', id: 'mkGh', 'aria-label': 'Create a private GitHub repo',
+      'aria-checked': m.gh ? 'true' : 'false', onclick: () => { m.gh = !m.gh; ghSw.setAttribute('aria-checked', m.gh ? 'true' : 'false'); pulse(ghSw); } });
+    ghSw.disabled = !ghOk || !m.git;
     const sw = h('button', { class: 'switch', type: 'button', role: 'switch', 'aria-label': 'Start a git repository', 'aria-checked': m.git ? 'true' : 'false',
-      onclick: () => { m.git = !m.git; sw.setAttribute('aria-checked', m.git ? 'true' : 'false'); pulse(sw); } });
+      onclick: () => { m.git = !m.git; sw.setAttribute('aria-checked', m.git ? 'true' : 'false'); pulse(sw);
+        if (!m.git) { m.gh = false; ghSw.setAttribute('aria-checked', 'false'); } ghSw.disabled = !ghOk || !m.git; } });
     return h('div', { class: 'mk' }, h('div', { class: 'label', text: 'New folder in ' + (t.f.here || '') }),
       h('label', { class: 'fl' }, inp, h('span', { class: 'fl-l', text: 'Folder name' })), err,
       h('div', { class: 'list' }, h('div', { class: 'cell' }, h('span', { class: 'cell-main' }, h('span', { class: 'cell-title', text: 'Start a git repository' }),
-        h('span', { class: 'cell-sub', text: 'So Claude’s changes show as diffs on the phone.' })), sw)),
+        h('span', { class: 'cell-sub', text: 'So Claude’s changes show as diffs on the phone.' })), sw),
+        gh ? h('div', { class: 'cell' + (ghOk ? '' : ' off') }, h('span', { class: 'cell-main' }, h('span', { class: 'cell-title', text: 'Create a private GitHub repo' }), ghSub), ghSw) : null),
       h('div', { class: 'mkbtns' }, h('button', { class: 'btn plain', type: 'button', text: 'Cancel', onclick: () => { t.mk = null; renderTask(); } }), mb));
   }
   async function makeFolder() {
@@ -1482,10 +1490,11 @@
     const why = folderNameProblem(m.name); if (why) { m.err = why; renderTask(); return; }
     m.busy = true; renderTask();
     try {
-      const r = await api('POST', 'folder/new', { root: t.root, path: t.path, name: m.name.trim(), git: m.git });
+      const r = await api('POST', 'folder/new', { root: t.root, path: t.path, name: m.name.trim(), git: m.git, github: !!(m.git && m.gh) });
       if (S.task !== t) return;
       t.mk = null; t.pick = { key: r.key, name: r.name };
-      toast('Made ' + r.name + (r.git ? ', a git repository.' : '.') + (r.note ? ' ' + r.note.charAt(0).toUpperCase() + r.note.slice(1) + '.' : ''));
+      const cap = (x) => x ? ' ' + x.charAt(0).toUpperCase() + x.slice(1) + (/[.!?]$/.test(x) ? '' : '.') : '';
+      toast('Made ' + r.name + (r.github_url ? ' and a private GitHub repo.' : r.git ? ', a git repository.' : '.') + cap(r.note) + cap(r.github_note), !!(r.github_note && !r.github_url));
       await loadFolders(t.root, t.path);
       return;
     } catch (e) { if (S.task !== t) return; m.busy = false; m.err = e.message; failed(e, true); }

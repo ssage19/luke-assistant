@@ -287,12 +287,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._slow()
             try:
                 r = luke_newproj.create(str(d.get("root") or "")[:40], str(d.get("path") or "")[:200],
-                                        str(d.get("name") or "")[:80], d.get("git") is not False)
+                                        str(d.get("name") or "")[:80], d.get("git") is not False, d.get("github") is True)
             except luke_newproj.Refused as e:
                 return self._out(409, {"error": "refused", "message": str(e)})
-            P.log(f"{did} new folder: {r['name']}" + (" (git)" if r["git"] else ""))
+            P.log(f"{did} new folder: {r['name']}" + (" (git)" if r["git"] else "") + (" (GitHub)" if r["github_url"] else ""))
             P.add_feed({"kind": "event", "event": "folder", "name": r["name"],
-                        "text": f"Made a new folder, {r['name']}, from your phone" + (" (a git repository)." if r["git"] else ".")})
+                        "text": f"Made a new folder, {r['name']}, from your phone"
+                                + (", with a private GitHub repo: " + r["github_url"] if r["github_url"]
+                                   else " (a git repository)." if r["git"] else ".")})
             return self._out(200, r)
         if path == "/phone/memory/forget":                     # Undo on a "Noted: …" line: only a learned memory, by id
             import luke_learn

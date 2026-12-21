@@ -174,11 +174,19 @@ data class FolderList(
     val entries: List<FolderEntry> = emptyList(),
     @SerialName("can_create") val canCreate: Boolean = false,
     val message: String = "",
+    /** 1.2.1: whether New Folder can also make a private GitHub repository; null from an older server (no switch). */
+    val github: GithubState? = null,
 )
 
-/** `POST /phone/folder/new`: the folder made, as a `/phone/new` key. */
+/** 1.2.1: the PC's GitHub sign-in as New Folder needs it. [why] says what is missing when not [ready]. */
 @Serializable
-data class FolderMade(val ok: Boolean = false, val key: String = "", val name: String = "", val git: Boolean = false, val note: String = "")
+data class GithubState(val ready: Boolean = false, val user: String = "", val why: String = "")
+
+/** `POST /phone/folder/new`: the folder made, as a `/phone/new` key. 1.2.1: [githubUrl] when a GitHub repository was
+ *  made too, [githubNote] the repo name used or why GitHub refused (the folder is made either way). */
+@Serializable
+data class FolderMade(val ok: Boolean = false, val key: String = "", val name: String = "", val git: Boolean = false, val note: String = "",
+                      @SerialName("github_url") val githubUrl: String = "", @SerialName("github_note") val githubNote: String = "")
 
 @Serializable
 data class Started(val ok: Boolean = false, val name: String = "", @SerialName("session_id") val sessionId: String = "")

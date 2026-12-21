@@ -2,7 +2,7 @@
    and keeps a copy of the app's own files so the app opens (and says it is offline) when the PC cannot be reached.
    It never touches the /phone/ API and holds no token: an option button on a notification opens the app, which answers. */
 'use strict';
-const CACHE = 'luke-web-10';
+const CACHE = 'luke-web-11';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'theme.js', 'rec-worklet.js', 'manifest.webmanifest', 'icons/mark.png', 'icons/icon-192.png',
   'icons/badge-72.png'];
 const BASE = new URL('./', self.registration.scope).pathname;          // /phone/app/

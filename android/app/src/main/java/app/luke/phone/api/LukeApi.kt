@@ -102,9 +102,11 @@ class LukeApi(
     /** The places chosen on the PC for new projects and one level of folders ([path] "" or one folder name). */
     fun folders(root: String = "", path: String = ""): FolderList =
         get(if (root.isBlank()) "folders" else "folders?root=${enc(root)}&path=${enc(path)}")
-    /** Makes folder [name] in place [root] ([path] "" or one folder name below it); `git init` when [git]. */
-    fun newFolder(root: String, path: String, name: String, git: Boolean): FolderMade = post("folder/new", buildJsonObject {
+    /** Makes folder [name] in place [root] ([path] "" or one folder name below it); `git init` when [git]; a private
+     *  GitHub repository too when [github] (1.2.1; only sent with [git], so an older server sees the 1.2.0 body). */
+    fun newFolder(root: String, path: String, name: String, git: Boolean, github: Boolean = false): FolderMade = post("folder/new", buildJsonObject {
         put("root", root); put("path", path); put("name", name.trim()); put("git", git)
+        if (git && github) put("github", true)
     }.toString())
     fun status(): PcStatus = get("status")
     fun setAway(on: Boolean? = null, stayAwake: Boolean? = null): AwayState = post("away", buildJsonObject {

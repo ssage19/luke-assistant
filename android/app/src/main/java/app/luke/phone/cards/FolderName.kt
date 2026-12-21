@@ -22,4 +22,27 @@ object FolderName {
     }
 
     fun ok(name: String): Boolean = problem(name) == ""
+
+    /**
+     * The line said after a folder was made (1.2.1): "Made Wren Mill and a private GitHub repo." when [githubUrl] is set,
+     * then the server's [note] and [githubNote] (the repo name used, or why GitHub refused) as they come.
+     */
+    fun madeLine(name: String, git: Boolean, note: String = "", githubUrl: String = "", githubNote: String = ""): String {
+        val head = when {
+            githubUrl.isNotBlank() -> "Made $name and a private GitHub repo."
+            git -> "Made $name, with a git repository."
+            else -> "Made $name."
+        }
+        return listOf(head, note.trim(), githubNote.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    /** The GitHub switch under "Start a git repository" (1.2.1): null = hide it (an older server). */
+    data class GithubSwitch(val enabled: Boolean, val on: Boolean, val footnote: String)
+
+    fun githubSwitch(ready: Boolean?, user: String, why: String, git: Boolean, want: Boolean): GithubSwitch? = when {
+        ready == null -> null
+        !ready -> GithubSwitch(false, false, why.ifBlank { "GitHub isn't set up on the PC." })
+        !git -> GithubSwitch(false, false, "Needs a git repository.")
+        else -> GithubSwitch(true, want, if (user.isNotBlank()) "As $user on GitHub." else "On GitHub.")
+    }
 }

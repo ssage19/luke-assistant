@@ -65,3 +65,8 @@
 .btnlist{margin-top:var(--s5); background:transparent; display:flex; flex-direction:column; gap:var(--s2)}
 .btnlist .reset{background:var(--sheet-cell)}
 #phoneSet select{margin-top:var(--s2)}
+
+/* Zoom (1.2.1): − 100% + Reset in Settings › General */
+.zoomctl{display:flex; align-items:center; gap:8px}
+.zoomctl #zoomVal{min-width:52px; text-align:center; font-variant-numeric:tabular-nums; color:var(--label)}
+.zoomctl .prev{min-width:44px; min-height:44px; justify-content:center}

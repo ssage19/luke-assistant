@@ -3,6 +3,25 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.2.1 — 2026-12-20
+
+**New projects on GitHub**
+- New Folder (web app and Android app) has a **Create a private GitHub repo** switch, off by default. It works when the
+  GitHub CLI (`gh`) is signed in on the PC and says which account; the repository is private, named after the folder,
+  and set as the folder's `origin` (nothing is pushed until the session does). Luke never handles a GitHub token. If
+  GitHub refuses, the folder is still made and the reason is said.
+
+**Files from the phone (Android app)**
+- **Take Photo** straight from the camera in a session, beside Photo Library and File.
+- **File** takes more kinds: images (JPEG, PNG, GIF, WebP), PDFs, text and code files, Word, Excel, PowerPoint and zips,
+  from the phone or from Google Drive and other cloud storage in the phone's own picker. Native Google Docs, Sheets and
+  Slides are converted (to PDF first) on the way. Files keep their names; the limit is 12 MB.
+
+**Zoom on the PC**
+- Hold **Ctrl and scroll** to zoom Luke's window, everywhere in it, including over the sessions pane, where the
+  browser's own zoom did not reach. Ctrl + = and Ctrl + − also work, Ctrl + 0 resets, and Settings › General › Zoom has
+  − / + / Reset. The zoom is remembered.
+
 ## 1.2.0 — 2026-12-20
 
 **Start new projects from your phone**

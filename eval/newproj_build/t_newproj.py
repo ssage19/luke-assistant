@@ -114,6 +114,69 @@ check(r[0] and not (OUTSIDE / "Escape").exists(), "no folder is made through a j
 r = refused(N.create, b["root"], "..", "Escape", False)
 check(r[0] and not (TMP / "Escape").exists(), "no folder is made above the place", r[1])
 
+# ---------------------------------------------------------------- GitHub (1.2.1): gh is a stand-in, nothing reaches GitHub
+GH_CALLS = []
+GH = {"auth": (0, "github.com\n  \u2713 Logged in to github.com account robin-example (keyring)\n  - Active account: true\n"),
+      "create": (0, "\u2713 Created repository robin-example/Osprey-Bank on GitHub\n  https://github.com/robin-example/Osprey-Bank\n")}
+
+
+def fake_gh(args, cwd=None, timeout=60):
+    GH_CALLS.append((list(args), cwd))
+    return GH["auth"] if args[:2] == ["auth", "status"] else GH["create"]
+
+
+real_run, real_exe = N._run_gh, N._gh_exe
+N._run_gh, N._gh_exe = fake_gh, (lambda: "gh")
+st = N.github_state(force=True)
+check(st == {"ready": True, "user": "robin-example", "why": ""}, "a signed-in gh: ready, with the account", st)
+check("--active" in GH_CALLS[-1][0], "only the active account is asked about (a signed-out second account does not count)")
+GH["auth"] = (1, "github.com\n  X Failed to log in to github.com account old-one (default)\n")
+check(not N.github_state(force=True)["ready"] and "gh auth login" in N.github_state()["why"], "not signed in: not ready, says how")
+GH["auth"] = (1, "unknown flag: --active")
+st = N.github_state(force=True)
+check(not st["ready"], "an older gh without --active and no good account: not ready", st)
+GH["auth"] = (0, "github.com\n  \u2713 Logged in to github.com account robin-example (keyring)\n  - Active account: true\n")
+N._gh_exe = lambda: ""
+check(not N.github_state(force=True)["ready"] and "Install the GitHub CLI" in N.github_state()["why"], "gh missing: says to install it")
+N._gh_exe = lambda: "gh"
+N.github_state(force=True)
+check(N.repo_name("Osprey Bank") == "Osprey-Bank" and N.repo_name("Wren Mill (v2)!") == "Wren-Mill-v2" and N.repo_name("...") == "project",
+      "folder names become GitHub repository names")
+check(N.browse(b["root"], "")["github"]["user"] == "robin-example", "/phone/folders says whether GitHub is ready")
+GH_CALLS.clear()
+made = N.create(b["root"], "", "Osprey Bank", True, True)
+create_call = next((c for c in GH_CALLS if c[0][:2] == ["repo", "create"]), None)
+if has_git:
+    check(made["github_url"] == "https://github.com/robin-example/Osprey-Bank" and "Osprey-Bank" in made["github_note"],
+          "with the switch on: a private repo is made and its address given (and its GitHub name said)", made)
+    check(create_call and create_call[0] == ["repo", "create", "Osprey-Bank", "--private", "--source", str(ROOT / "Osprey Bank"), "--remote", "origin"],
+          "  ... gh repo create <name> --private --source <the folder> --remote origin (never public, nothing pushed)", create_call)
+GH_CALLS.clear()
+made = N.create(b["root"], "", "No Hub", True, False)
+check(not made["github_url"] and not any(c[0][:2] == ["repo", "create"] for c in GH_CALLS), "with the switch off (the default): GitHub is never asked")
+made = N.create(b["root"], "", "No Git", False, True)
+check(not made["github_url"] and "without git" in made["github_note"] and not (ROOT / "No Git" / ".git").exists(),
+      "GitHub without git: refused with a note, the folder still made")
+GH["create"] = (1, "GraphQL: Name already exists on this account (createRepository)")
+made = N.create(b["root"], "", "Dup Repo", True, True)
+if has_git:
+    check((ROOT / "Dup Repo").is_dir() and not made["github_url"] and "already have a GitHub repository called Dup-Repo" in made["github_note"],
+          "GitHub refusing: the folder is still made and the reason is said", made)
+N._run_gh, N._gh_exe = real_run, real_exe
+N._GH["v"] = None
+
+# ---------------------------------------------------------------- what the phone may upload (1.2.1)
+U = R._upload_kind
+check(U("x.jpg", b"\xff\xd8\xff\xe0rest") == (".jpg", "photo") and U("x", b"\x89PNGrest")[0] == ".png"
+      and U("x", b"GIF89arest")[0] == ".gif" and U("x", b"RIFF\x00\x00\x00\x00WEBPVP8 ")[0] == ".webp" and U("x", b"%PDF-1.7")[0] == ".pdf",
+      "images (jpg, png, gif, webp) and PDFs by their bytes")
+check(U("Report.docx", b"PK\x03\x04rest") == (".docx", "Word document") and U("Sheet.XLSX", b"PK\x03\x04")[0] == ".xlsx"
+      and U("deck.pptx", b"PK\x03\x04")[0] == ".pptx" and U("photo.exe", b"PK\x03\x04") == (".zip", "zip archive"),
+      "Office files by name; any other zip is kept as .zip, never under the name it claims")
+check(U("notes.md", b"# hi") == (".md", "text file") and U("data.csv", b"a,b") [0] == ".csv" and U("run.bat", b"echo hi")[0] == ".txt",
+      "text keeps a known text extension; anything else (a .bat) is saved as .txt")
+check(U("x.bin", b"\x00\xff\xfe\x80") == (None, None) and U("evil.exe", b"MZ\x90\x00\xff\xfe") == (None, None), "other binaries are refused")
+
 okk, msg, roots = N.set_roots(remove=str(ROOT))
 gone = N.browse(b["root"], "")
 check(okk and roots == [] and gone["entries"] == [] and "Settings" in gone["message"], "a removed place can't be browsed any more", gone)

@@ -72,6 +72,20 @@ def new_task(dev, d):
 
 R.new_task = new_task
 
+# GitHub (1.2.1): gh is a stand-in, nothing reaches GitHub
+GH_CALLS = []
+
+
+def fake_gh(args, cwd=None, timeout=60):
+    GH_CALLS.append(list(args))
+    if args[:2] == ["auth", "status"]:
+        return 0, "github.com\n  \u2713 Logged in to github.com account robin-example (keyring)\n"
+    return 0, "https://github.com/robin-example/" + args[2] + "\n"
+
+
+N._run_gh, N._gh_exe = fake_gh, (lambda: "gh")
+N._GH["v"] = None
+
 with sync_playwright() as pw:
     br = pw.chromium.launch(channel="msedge", headless=True)
     ctx = br.new_context(viewport={"width": 360, "height": 780}, is_mobile=True, has_touch=True, device_scale_factor=2,
@@ -150,6 +164,17 @@ with sync_playwright() as pw:
     page.fill("#mkName", "Gamma")
     page.click("#taskPanel .mk .btn.small")
     check(until(lambda: "exists already" in page.text_content("#mkErr")), "an existing name: the server's refusal is shown")
+    # the GitHub switch (1.2.1)
+    check(page.get_attribute("#mkGh", "aria-checked") == "false" and not page.is_disabled("#mkGh")
+          and "As robin-example on GitHub." in page.text_content("#taskPanel .mk"), "Create a private GitHub repo: off by default, says which account")
+    page.click("#taskPanel .mk .switch >> nth=0")
+    check(page.is_disabled("#mkGh"), "turning git off disables the GitHub switch")
+    page.click("#taskPanel .mk .switch >> nth=0")
+    page.click("#mkGh")
+    page.fill("#mkName", "Osprey Bank")
+    page.click("#taskPanel .mk .btn.small")
+    check(until(lambda: "private GitHub repo" in page.text_content("#toast")), "made with a private GitHub repo, and said so")
+    check(any(c[:3] == ["repo", "create", "Osprey-Bank"] and "--private" in c for c in GH_CALLS), f"gh repo create … --private was run {GH_CALLS[-1:]}")
     page.click("#taskPanel .sheet-head .btn")
 
     # no place chosen on the PC

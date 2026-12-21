@@ -11,11 +11,16 @@ Every path the phone sends is (root key, relative path of at most one folder nam
 to be an existing, plain child of the one before it, so `..`, separators, links and junctions never get through.
 
     GET  /phone/folders?root=<key>&path=<name>     -> {roots, root, path, entries:[{name, key, git, kids}], can_create}
-    POST /phone/folder/new {root, path, name, git} -> {ok, key, name, git}
+    POST /phone/folder/new {root, path, name, git, github} -> {ok, key, name, git, github_url, github_note}
+
+1.2.1: "Create a private GitHub repo" (off by default): with the GitHub CLI signed in on the PC (`gh auth status`,
+cached five minutes), `gh repo create <name> --private --source <folder> --remote origin` after `git init`. No push (a
+new folder has no commits); the session can push later. Luke never handles a GitHub token: gh keeps its own sign-in.
     page: GET /phonelink/roots, POST /phonelink/roots {add|remove: path}
 """
 import os
 import re
+import shutil
 import stat
 import subprocess
 import time
@@ -182,7 +187,8 @@ def _resolve(root_key, path):
 def browse(root_key=None, path=""):
     import luke_remote as R
     rs = roots()
-    out = {"roots": [{"key": R._key(r), "name": Path(r).name or r, "path_hint": _hint(r)} for r in rs]}
+    out = {"roots": [{"key": R._key(r), "name": Path(r).name or r, "path_hint": _hint(r)} for r in rs],
+           "github": github_state()}
     if not rs:
         out.update({"root": "", "path": "", "entries": [], "can_create": False,
                     "message": "Choose where new projects go on the PC first: Settings › Phones › Where new projects go."})
@@ -238,8 +244,76 @@ def git_init(folder):
     return r.returncode == 0, "" if r.returncode == 0 else "git init did not finish"
 
 
-def create(root_key, path, name, git=True):
-    """-> {ok, key, name, git, note}; Refused with a message for the phone."""
+# ------------------------------------------------------------------------------------------------ GitHub (1.2.1)
+GH_TTL = 300
+_GH = {"t": 0.0, "v": None}
+
+
+def _gh_exe():
+    return shutil.which("gh") or ""
+
+
+def _run_gh(args, cwd=None, timeout=60):
+    """-> (exit code, output). gh with no prompts, no colour, no update check, never a console window."""
+    env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", NO_COLOR="1", GH_SPINNER_DISABLED="1")
+    try:
+        r = subprocess.run([_gh_exe(), *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env,
+                           creationflags=P.NO_WINDOW, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return -1, type(e).__name__
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def github_state(force=False):
+    """{ready, user, why}: whether a private repo can be made for a new folder (the GitHub CLI signed in on the PC)."""
+    now = time.time()
+    if not force and _GH["v"] is not None and now - _GH["t"] < GH_TTL:
+        return dict(_GH["v"])
+    if not _gh_exe():
+        v = {"ready": False, "user": "", "why": "Install the GitHub CLI (gh) on the PC and sign in with gh auth login."}
+    else:
+        # --active: only the account gh uses (another, signed-out account makes plain `auth status` exit 1)
+        code, out = _run_gh(["auth", "status", "--hostname", "github.com", "--active"], timeout=20)
+        if "unknown flag" in out:                           # an older gh: the logged-in account, not a failed one
+            code, out = _run_gh(["auth", "status", "--hostname", "github.com"], timeout=20)
+            ok_line = next((ln for ln in out.splitlines() if "Logged in to github.com" in ln and "Failed" not in ln), "")
+            code, out = (0, ok_line) if ok_line else (1, out)
+        m = re.search(r"Logged in to github\.com (?:account|as)\s+([A-Za-z0-9-]{1,39})\b", out)
+        if code == 0 and m:
+            v = {"ready": True, "user": m.group(1), "why": ""}
+        elif code == -1:
+            v = {"ready": False, "user": "", "why": "GitHub's tool on the PC did not answer."}
+        else:
+            v = {"ready": False, "user": "", "why": "Sign in to GitHub on the PC first: gh auth login."}
+    _GH.update(t=now, v=v)
+    return dict(v)
+
+
+def repo_name(name):
+    """A GitHub repository name for a folder name: letters, digits, . _ - (spaces and the rest become -)."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(name or "")).strip("-.")[:100] or "project"
+
+
+def create_github(folder, name):
+    """-> (url, note). A private repository named after the folder, set as its `origin` (nothing pushed)."""
+    st = github_state()
+    if not st["ready"]:
+        return "", st["why"]
+    repo = repo_name(name)
+    code, out = _run_gh(["repo", "create", repo, "--private", "--source", str(folder), "--remote", "origin"],
+                        cwd=str(folder), timeout=90)
+    url = next(iter(re.findall(r"https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+", out)), "")
+    if code == 0 and url:
+        return url, ("" if repo == name else f"On GitHub it is called {repo}.")
+    why = " ".join(out.split())[-200:] if code != -1 else "GitHub's tool did not answer"
+    if "already exists" in out.lower() or "name already exists" in out.lower():
+        why = f"you already have a GitHub repository called {repo}"
+    _GH["v"] = None                                         # look again next time (signed out, say)
+    return "", f"The folder is made, but GitHub said no: {why.rstrip('.')}."
+
+
+def create(root_key, path, name, git=True, github=False):
+    """-> {ok, key, name, git, note, github_url, github_note}; Refused with a message for the phone."""
     why = name_problem(name)
     if why:
         raise Refused(why)
@@ -261,7 +335,13 @@ def create(root_key, path, name, git=True):
     except OSError as e:
         raise Refused(f"I couldn't make it: {e.strerror or type(e).__name__}.")
     did_git, note = git_init(target) if git else (False, "")
-    return {"ok": True, "key": _register(target), "name": name, "git": did_git, "note": note, "t": time.time()}
+    gh_url, gh_note = "", ""
+    if github and did_git:
+        gh_url, gh_note = create_github(target, name)
+    elif github:
+        gh_note = "No GitHub repository without git in the folder."
+    return {"ok": True, "key": _register(target), "name": name, "git": did_git, "note": note,
+            "github_url": gh_url, "github_note": gh_note, "t": time.time()}
 
 
 def _validate_roots(value):

@@ -149,4 +149,22 @@ class LukeApiTest {
             assertEquals(409, e.status); assertEquals("There is already a folder called Wren Mill.", e.message)
         }
     }
+
+    @Test fun newFolderOnGithub() {      // 1.2.1
+        t.on("GET folders", body = """{"roots":[],"can_create":false}""")
+        assertNull(api.folders().github)                                           // an older server: no switch
+        t.on("GET folders", body = """{"roots":[{"key":"r1","name":"P"}],"root":"r1","can_create":true,
+            "github":{"ready":false,"user":"","why":"Sign in to GitHub on the PC first: gh auth login."}}""")
+        val g = api.folders().github!!
+        assertFalse(g.ready); assertEquals("Sign in to GitHub on the PC first: gh auth login.", g.why)
+        t.on("POST folder/new", body = """{"ok":true,"key":"k","name":"Wren Mill","git":true,"note":"",
+            "github_url":"https://github.com/robin-example/wren-mill","github_note":"Named wren-mill."}""")
+        val m = api.newFolder("r1", "", "Wren Mill", git = true, github = true)
+        assertEquals("https://github.com/robin-example/wren-mill", m.githubUrl); assertEquals("Named wren-mill.", m.githubNote)
+        assertEquals("true", Json.parseToJsonElement(t.requests.last().body!!).jsonObject["github"]!!.jsonPrimitive.content)
+        api.newFolder("r1", "", "Wren Mill", git = false, github = true)          // never GitHub without git
+        assertFalse("github" in Json.parseToJsonElement(t.requests.last().body!!).jsonObject)
+        api.newFolder("r1", "", "Wren Mill", git = true)                           // the 1.2.0 body
+        assertFalse("github" in Json.parseToJsonElement(t.requests.last().body!!).jsonObject)
+    }
 }

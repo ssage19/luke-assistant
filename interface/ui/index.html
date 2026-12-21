@@ -652,6 +652,11 @@ textarea#in:focus-visible{outline:none}
 .btnlist{margin-top:var(--s5); background:transparent; display:flex; flex-direction:column; gap:var(--s2)}
 .btnlist .reset{background:var(--sheet-cell)}
 #phoneSet select{margin-top:var(--s2)}
+
+/* Zoom (1.2.1): − 100% + Reset in Settings › General */
+.zoomctl{display:flex; align-items:center; gap:8px}
+.zoomctl #zoomVal{min-width:52px; text-align:center; font-variant-numeric:tabular-nums; color:var(--label)}
+.zoomctl .prev{min-width:44px; min-height:44px; justify-content:center}
 /* -----------------------------------------------------------------------------------------------------
    LIVE CARDS AND A QUIETER CONVERSATION (2026-12-18). What a session wants from you is a card in one strip
    above the composer (one per project, changed in place, gone when it is over); the conversation keeps your
@@ -1773,6 +1778,7 @@ div.lcqs{padding:0}
       <div class="sw"><span>Ask before sending to a session</span><div class="toggle on" id="t-asksend" title="On: he shows you the words and waits for your yes. Off: what you dictate with his name goes at once and he says back what he sent. He still asks when he had to mend what he heard, when it is not clear which session you mean, or when you spoke over him."></div><small class="foot">On: he shows you the words and waits for your yes.</small></div>
       <div class="sw"><span>Away mode</span><div class="toggle" id="t-away"></div><small class="foot">Risky commands wait for your yes in every session. Click Away in the header to end it.</small></div>
       <div class="set"><label for="s-appearance">Appearance</label><select id="s-appearance"><option value="dark">Dark (default)</option><option value="system">Follow the system</option><option value="light">Light</option></select><small class="foot">Dark by default. “Follow the system” matches your computer’s light or dark mode.</small></div>
+      <div class="set" id="zoomSet"><label id="zoomLbl">Zoom</label><div class="zoomctl" role="group" aria-labelledby="zoomLbl"><button type="button" class="prev" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" aria-live="polite">100%</span><button type="button" class="prev" id="zoomIn" aria-label="Zoom in">+</button><button type="button" class="prev" id="zoomReset">Reset</button></div><small class="foot">Or hold Ctrl and scroll, or press Ctrl + = and Ctrl + −. Ctrl + 0 resets it.</small></div>
       <div class="set"><label for="s-length">Reply length</label><select id="s-length"><option value="brief">Brief — a sentence or two (recommended)</option><option value="normal">Normal — up to four sentences</option><option value="detailed">Detailed — as long as it takes</option></select><small class="foot">How much he says by default; you can always ask for more.</small></div>
     </div>
   </section>
@@ -8006,6 +8012,40 @@ function rootsInit(){ const add=$('rootAdd'), inp=$('rootIn'); if(!add||!inp) re
   try{ floatField(inp); }catch(e){}
   rootsLoad(); }
 rootsInit();
+// ---------- Zoom: Ctrl + scroll wheel, Ctrl + = / - / 0, and Settings › General › Zoom (1.2.1, 2026-12-20) ----------
+// The browser's own zoom does not work over the sessions pane (the terminal takes the wheel), so Luke zooms the page
+// himself with CSS zoom on <html>, everywhere in his window, and remembers it in this browser (luke.zoom).
+const ZOOM_STEPS=[0.67,0.75,0.8,0.9,1,1.1,1.25,1.5,1.75,2];
+const ZOOM={v:1, wheel:0, t:0};
+function zoomLoad(){ try{ const v=parseFloat(localStorage.getItem('luke.zoom')); if(ZOOM_STEPS.includes(v)) return v; }catch(e){} return 1; }
+function zoomSave(v){ try{ if(v===1) localStorage.removeItem('luke.zoom'); else localStorage.setItem('luke.zoom', String(v)); }catch(e){} }
+function zoomLabel(v){ return Math.round(v*100)+'%'; }
+function zoomApply(v, say){
+  v=ZOOM_STEPS.includes(v)?v:1; const was=ZOOM.v; ZOOM.v=v;
+  document.documentElement.style.zoom=v===1?'':String(v);
+  const lab=$('zoomVal'); if(lab) lab.textContent=zoomLabel(v);
+  const dn=$('zoomOut'), up=$('zoomIn'); if(dn) dn.disabled=v<=ZOOM_STEPS[0]; if(up) up.disabled=v>=ZOOM_STEPS[ZOOM_STEPS.length-1];
+  const rs=$('zoomReset'); if(rs) rs.disabled=v===1;
+  if(v!==was){ zoomSave(v);
+    requestAnimationFrame(()=>{ try{ window.dispatchEvent(new Event('resize')); }catch(e){}
+      try{ sizeCanvas(); }catch(e){} try{ (TERM.tabs||[]).forEach(termFit); }catch(e){} });
+    if(say) showToast('Zoom '+zoomLabel(v)+(v===1?'':' · Ctrl + 0 resets it')); } }
+function zoomStep(dir){ const i=ZOOM_STEPS.indexOf(ZOOM.v); const j=Math.max(0, Math.min(ZOOM_STEPS.length-1, (i<0?4:i)+dir)); zoomApply(ZOOM_STEPS[j], true); }
+// capture phase on window, so it is seen before the terminal (or anything else) takes the wheel or the key
+window.addEventListener('wheel', e=>{ if(!e.ctrlKey || e.metaKey) return; e.preventDefault(); e.stopPropagation();
+  // a touchpad pinch arrives as many small ctrl+wheel events: add them up, one step per notch's worth
+  ZOOM.wheel+=e.deltaY; const now=performance.now(); if(now-ZOOM.t>400) ZOOM.wheel=e.deltaY;
+  if(Math.abs(ZOOM.wheel)>=50 || (now-ZOOM.t>120 && Math.abs(e.deltaY)>=4)){ zoomStep(ZOOM.wheel<0?1:-1); ZOOM.wheel=0; ZOOM.t=now; } },
+  {capture:true, passive:false});
+window.addEventListener('keydown', e=>{ if(!(e.ctrlKey||e.metaKey) || e.altKey) return;
+  const k=e.key; let d=null;
+  if(k==='='||k==='+'||e.code==='NumpadAdd') d=1; else if(k==='-'||k==='_'||e.code==='NumpadSubtract') d=-1; else if(k==='0'||e.code==='Numpad0') d=0;
+  if(d===null) return; e.preventDefault(); e.stopPropagation();
+  if(d===0) zoomApply(1, true); else zoomStep(d); }, {capture:true});
+function zoomInit(){ zoomApply(zoomLoad(), false);
+  const dn=$('zoomOut'), up=$('zoomIn'), rs=$('zoomReset');
+  if(dn) dn.onclick=()=>zoomStep(-1); if(up) up.onclick=()=>zoomStep(1); if(rs) rs.onclick=()=>zoomApply(1, true); }
+zoomInit();
 termInit();
 itemsInit();
 try{ inboxInit(); }catch(e){ console.warn('LUKE inbox:',e); }

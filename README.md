@@ -163,8 +163,9 @@ offered, because their makers' terms do not clearly allow another application to
 4. In Luke, Settings › Phones › **Pair a Phone**. Scan the QR code with the phone's camera to open the web app, or type
    the six digits. On iPhone, add the web app to the home screen to get notifications.
 5. Optional: to start new projects from the phone, add a parent folder (such as `D:\Projects`) under Settings › Phones ›
-   **Where new projects go**. The phone's New Task can then browse its folders, make a new one (with `git init`) and
-   start a session there. It sees folder names only, and nothing outside the folders you add.
+   **Where new projects go**. The phone's New Task can then browse its folders, make a new one (with `git init`, and a
+   private GitHub repo if the GitHub CLI `gh` is signed in on the PC) and start a session there. It sees folder names
+   only, and nothing outside the folders you add.
 
 The Android app is attached to each [release](https://github.com/ssage19/luke-assistant/releases) as an APK. Details,
 including Android push notifications, are in [interface/README.md](interface/README.md#phone) and

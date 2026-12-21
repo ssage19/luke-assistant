@@ -61,6 +61,7 @@ SUITES = [
     ("web app page",          "eval/webapp_build/t_webapp_page.py", "browser"),
     ("new task page",         "eval/newproj_build/t_newtask_page.py", "browser"),
     ("project places page",   "eval/newproj_build/t_roots_page.py", "browser luke"),
+    ("zoom page",             "eval/newproj_build/t_zoom_page.py", "browser luke"),
     ("pairing QR",            "eval/phoneux_build/t_pair_qr.py", ""),
     ("pairing QR page",       "eval/phoneux_build/t_pair_qr_page.py", "browser luke"),
     ("platform",              "eval/posix_build/t_platform.py", ""),
