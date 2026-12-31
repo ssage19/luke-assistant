@@ -22,7 +22,7 @@
 
 .reclist{display:flex; flex-direction:column; min-height:0; overflow-y:auto; background:var(--bg-cell); border-radius:var(--r-md); box-shadow:var(--shadow-1)}
 .reclist .skel{background:var(--bg-cell); border-radius:var(--r-md)}
-.recrow{position:relative; display:flex; flex-direction:column; gap:2px; padding:10px var(--s4); min-height:44px; box-sizing:border-box}
+.recrow{position:relative; flex:none; display:flex; flex-direction:column; gap:2px; padding:10px var(--s4); min-height:44px; box-sizing:border-box}
 .recrow + .recrow::before{content:""; position:absolute; top:0; left:var(--s4); right:0; height:.5px; background:var(--separator)}
 .recmain{display:flex; align-items:baseline; gap:var(--s2); min-width:0}
 .recwhen{flex:none; font:500 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}

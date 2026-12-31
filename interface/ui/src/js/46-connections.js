@@ -17,7 +17,8 @@ const CONN_MODE_FOOT={auto:'Tools for Claude, OpenAI, Gemini, OpenRouter; for a 
   tools:'The model decides what to look up, with read-only tools. Small models may struggle.'};
 // "How?" steps for each kind (the 43-setup-help.js disclosure). A command to type is set in the code face.
 const CONN_HOW={
-  mail:['Gmail: turn on 2-Step Verification, make an app password at myaccount.google.com/apppasswords, then use server imap.gmail.com, port 993.',
+  mail:['Type your email address first: Luke finds the server, port and security for you.',
+        'Gmail: turn on 2-Step Verification, make an app password at myaccount.google.com/apppasswords, then use server imap.gmail.com, port 993.',
         'iCloud: make an app-specific password at appleid.apple.com (Sign-In and Security), then use imap.mail.me.com, port 993.',
         'Proton Mail: run Proton Mail Bridge on this PC and use the server, port and password it shows. Outlook.com no longer takes a password over IMAP.',
         'The password is kept in this PC’s credential store, never in Luke’s files.'],
@@ -64,7 +65,7 @@ function connList(st){ const h=$('cnList'); if(!h) return;
   h.querySelectorAll('.cnconn,.cnempty').forEach(e=>e.remove());
   const list=st.connections||[];
   if(!list.length){ const e=document.createElement('div'); e.className='set cnempty';
-    const s=document.createElement('span'); s.className='foot'; s.textContent='None yet. Add your email, a calendar, a notes folder or an MCP server.'; e.append(s); h.append(e); return; }
+    const s=document.createElement('small'); s.className='foot'; s.textContent='None yet. Add your email, a calendar, a notes folder or an MCP server.'; e.append(s); h.append(e); return; }
   list.forEach(c=>h.append(connRow(c))); }
 function connRow(c){ const r=document.createElement('div'); r.className='set cnconn'; r.dataset.id=c.id; r.dataset.kind=c.kind;
   const head=document.createElement('div'); head.className='cnhead';
@@ -253,6 +254,7 @@ function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k
       help: saved?'Password saved. Leave this empty to keep it.':(k==='mail'?'An app password for Gmail or iCloud.':'An app password, if the server asks for one.'),
       check: k==='mail'&&!saved?(v=>v?'':'Enter the password (an app password for Gmail or iCloud).'):null}); };
   if(k==='mail'){
+    if(!e) connAddrField(f);                     // 1.3.1: the address alone fills the rest (46-mail-calendar-setup.js)
     connField(f,'cn-host','Mail server',{value:cfg.host||'', ph:'imap.gmail.com', check:CHK.host});
     connField(f,'cn-user','User name',{value:cfg.user||'', ph:'you@example.com', ac:'username', check:CHK.user});
     secret();
@@ -284,8 +286,11 @@ function connForm(){ const f=$('cnForm'); f.textContent=''; const e=CONN.edit, k
   hw.append(d);
   connNote(''); $('cnSave').disabled=false; $('cnSave').textContent='Save & Test'; }
 function connCalFields(){ const box=$('cnCalBox'); if(!box) return; box.textContent=''; const e=CONN.edit, cfg=(e&&e.cfg)||{}, dav=CONN.calHow==='caldav';
-  connField(box,'cn-url', dav?'Server address':'Calendar address',{value:cfg.url||'', ph:dav?'https://caldav.fastmail.com/':'https://calendar.google.com/…/basic.ics', check:CHK.url,
-    help: dav?'Your CalDAV server, starting with https://.':'The secret iCal or webcal:// link of the calendar.'});
+  const kept=!dav && !!(e&&e.link_set);          // 1.3.1: the link is kept in the credential store and never sent back here
+  connField(box,'cn-url', dav?'Server address':kept?'Replace calendar address':'Calendar address',{value:dav?(cfg.url||''):'', ph:dav?'https://caldav.fastmail.com/':'https://calendar.google.com/…/basic.ics',
+    check:kept?(v=>v?CHK.url(v):''):CHK.url,
+    help: dav?'Your CalDAV server, starting with https://.':kept?'Link saved. Leave this empty to keep it.':'The secret iCal or webcal:// link of the calendar.'});
+  if(!dav) connCalHook(box);                     // 1.3.1: a pasted link is recognised and read at once
   if(dav){ connField(box,'cn-user','User name',{value:cfg.user||'', ac:'username'});
     const saved=!!(e&&e.secret_set);
     connField(box,'cn-pass', saved?'Replace password':'Password', {type:'password', ac:'new-password', help:saved?'Password saved. Leave this empty to keep it.':'An app password, if the server asks for one.'}); } }
@@ -344,7 +349,7 @@ async function connActions(acts, said, shown, info){ const ask={...(info||{}), b
   const lead='That came from what I read, so I’m checking first. ';
   if(a.verb==='tell' && x[0] && x[1]){ if(!(await tellCommand('', x[0], x.slice(1).join(' | '), false, null, '', ask, {confirm:true}))) localReply('',`I couldn’t find a project called ${x[0]} to pass that to.`); }
   else if((a.verb==='start_session'||a.verb==='resume_session') && x[0]) await startCommand('', x[0], !(a.verb==='start_session' && NEW_RE.test(said||'')), false, null, {confirm:true, lead});
-  else if(a.verb==='set' && x[0]) await settingVerb(x, true);
+  else if(a.verb==='set' && x[0]){ const it=setPairsOf(x)[0]; if(it && it.k) await settingVerb([it.k, it.v], true, '', lead); }   // one setting, never a list
   else if(DO_ASK[a.verb]) askDo(a.verb, x, '', lead);
   else return; }
 

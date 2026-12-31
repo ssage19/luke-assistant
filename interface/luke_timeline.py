@@ -165,9 +165,25 @@ def _load():
             _ITEMS.append(_mem(e))
 
 
+def _line_of(e):
+    """An entry's line. The away guard before 1.3.1 could take a quoted value ("PASS='…' psql") for the program's name:
+    in its lines a name that is not a known program is not shown."""
+    line = clip(e.get("line"))
+    if e.get("action") == "guard" and "“" in line and "”" in line:
+        a, rest = line.split("“", 1)
+        name, b = rest.split("”", 1)
+        try:
+            import luke_guard
+            name = luke_guard.known(name)
+        except Exception:  # noqa: BLE001
+            name = "a command"
+        line = f"{a}“{name}”{b}"
+    return line
+
+
 def _mem(e):
     out = {"t": float(e.get("t") or 0), "folder": str(e.get("folder") or "")[:400], "name": clip(e.get("name"), 80),
-           "kind": e["kind"], "line": clip(e.get("line")), "id": str(e.get("id") or _old_id(e))[:12]}
+           "kind": e["kind"], "line": _line_of(e), "id": str(e.get("id") or _old_id(e))[:12]}
     if e["kind"] == "act":
         out["action"] = str(e.get("action") or "")[:20]
     return out
@@ -330,7 +346,7 @@ def _ledger_row(e):
     action = str(e.get("action") or "") if k == "act" else ("tell" if k == "sent" else "answer")
     undo = _undo_ok(e.get("undo")) if k == "act" else None
     return {"id": str(e.get("id") or _old_id(e))[:12], "t": float(e.get("t") or 0), "kind": "act",
-            "action": action if action in ACTIONS else "update", "line": clip(e.get("line")),
+            "action": action if action in ACTIONS else "update", "line": _line_of(e),
             "who": e.get("who") if e.get("who") in WHO else ("system" if action in ("guard", "update") else "pc"),
             "said": clip(e.get("said") or "", SAID_MAX), "folder": str(e.get("folder") or "")[:400],
             "name": clip(e.get("name"), 80), "result": e.get("result") if e.get("result") in RESULTS else "ok",

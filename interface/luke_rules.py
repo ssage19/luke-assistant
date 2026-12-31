@@ -16,7 +16,6 @@ Docs used (2026-12-18): code.claude.com/docs/en/permissions.md, /settings.md.
 import json
 import os
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -176,14 +175,9 @@ def _save(d):
     if not _MEM["on"]:
         _MEM["d"] = json.loads(json.dumps(d))
         return
-    tmp = STORE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, STORE)
-    try:
-        import luke_persist
-        luke_persist.restrict(STORE)                 # this Windows user only, like Luke's other state
-    except Exception:  # noqa: BLE001
-        pass
+    import luke_persist
+    luke_persist.write_json(STORE, d, ascii=False)
+    luke_persist.restrict(STORE)                     # this Windows user only, like Luke's other state (never raises)
 
 
 def _fkey(folder):
@@ -290,11 +284,12 @@ def _settings_path(folder):
 
 
 def _git(folder, *args):
-    try:
-        return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=10,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except Exception:  # noqa: BLE001
-        return None
+    """One read-only git command in a project folder through luke_projects' runner (its _GIT_SAFE switches off what a
+    repository's own config could make git run: fsmonitor, hooks, pager). -> .returncode/.stdout, or None."""
+    import types
+    import luke_projects
+    code, out = luke_projects._git_rc(folder, list(args), time.time() + 10)
+    return None if code is None else types.SimpleNamespace(returncode=code, stdout=out)
 
 
 def _tracked(path):

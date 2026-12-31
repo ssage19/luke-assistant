@@ -8,6 +8,8 @@
         whenever the model is not, or its reply does not pass.
     check_reply(reply, brief) -> (ok, why): no number or time that is not in the facts, every fact that must be said is
         said, at most 80 words, no action line.
+    The document's `since` (1.3.1, luke_since): what happened since the user left before an overnight gap; the page's
+        brief opens with it until it has been given once (/brain/today/briefed {id} acks it).
 
 The server computes everything: times, counts, overlaps, tiers. The model never sees a message body; with a model off
 this PC only subjects, senders and event titles go to it (the user's decision), and nothing from a connection whose
@@ -27,6 +29,7 @@ import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import luke_persist
 import luke_prefs
@@ -81,12 +84,22 @@ def enable(path):
                 _D["brief_said"] = {str(k): v for k, v in data["brief_said"].items() if isinstance(v, (int, float))}
     if _on_pref not in luke_prefs.LISTENERS:
         luke_prefs.LISTENERS.append(_on_pref)
+    try:                                       # 1.3.1 item 23: "since you left" keeps which block was said beside this file
+        import luke_since
+        luke_since.enable(Path(path).with_name("luke_since.json"))
+    except Exception as e:  # noqa: BLE001
+        log(f"since: {type(e).__name__}")
     return True
 
 
 def disable():
     """For tests: memory only, empty."""
     _STORE.disable()
+    try:
+        import luke_since
+        luke_since.disable()
+    except Exception:  # noqa: BLE001
+        pass
     with _LOCK:
         _D.update(v=1, seq=0, last_brief_t=0.0, brief_said={}, brief_due=0.0)
         _CACHE.update(t=0.0, doc=None, day="")
@@ -151,10 +164,11 @@ def _ts(x):
 
 
 def _provider():
+    """Who answers for Luke; "" when nobody is chosen (then the plain words are used, and go to no model)."""
     try:
-        return luke_prefs.get("provider") or "claude_code"
+        return luke_prefs.get("provider") or ""
     except Exception:  # noqa: BLE001
-        return "claude_code"
+        return ""
 
 
 def _leaves(provider):
@@ -275,6 +289,11 @@ def _mail_days(now):
     return 1
 
 
+def _care():
+    import luke_care
+    return luke_care.today_part()
+
+
 def _tasks(now):
     try:
         import luke_tasks
@@ -286,16 +305,27 @@ def _tasks(now):
     over = [t for t in op if t.get("due") and float(t["due"]) < now]
     today = [t for t in op if t.get("due") and now <= float(t["due"]) < d1]
     seen = {t["id"] for t in over + today}
-    return {"overdue": sorted(over, key=lambda t: t["due"]), "today": sorted(today, key=lambda t: t["due"]),
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    top = [t for t in op if t.get("top") == day]     # 1.3.1 item 22: the top three he named at last night's wrap-up
+    return {"top": sorted(top, key=lambda t: float(t.get("created") or 0)),
+            "overdue": sorted(over, key=lambda t: t["due"]), "today": sorted(today, key=lambda t: t["due"]),
             "later": sum(1 for t in op if t["id"] not in seen),
             "done_today": sum(1 for t in ts if t.get("state") == "done" and float(t.get("done_t") or 0) >= d0)}
+
+
+def waiting_on_you(row):
+    """A board row that is waiting on the user: a question, or a permission wait Claude Code has confirmed (`wait_sure`).
+    Claude Code reports a permission request, never its answer, so an unconfirmed wait is never said."""
+    if row.get("wait"):
+        return bool(row.get("wait_sure"))
+    return row.get("state") == "needs_you"
 
 
 def _projects(now):
     import luke_phone
     rows = luke_phone._board_raw()
     need = [{"id": p.get("id") or "", "name": p.get("name") or "", "questions": list(p.get("questions") or [])[:3],
-             "wait": p.get("wait") or ""} for p in rows if p.get("state") == "needs_you" or p.get("wait")]
+             "wait": p.get("wait") or ""} for p in rows if waiting_on_you(p)]
     running = [{"id": p.get("id") or "", "name": p.get("name") or ""} for p in rows if p.get("state") == "running"]
     with _LOCK:
         last = _D["last_brief_t"]
@@ -343,6 +373,12 @@ def _results(now):
     return sorted(out, key=lambda r: -float(r.get("t") or 0))[:10]
 
 
+def _since(now):
+    """1.3.1 item 23: the "since you left" block (luke_since), or None."""
+    import luke_since
+    return luke_since.block(now)
+
+
 RUN_WORDS = {"running": "Working", "needs_you": "Needs you", "finished": "Finished", "stopped": "Stopped",
              "missed": "Missed", "failed": "Failed"}
 
@@ -384,7 +420,9 @@ def build(now=None, fresh=False):
     mails = [c for c in _conns("mail") if _flag(c, "in_today")]
     days = _mail_days(t)
     jobs = {"calendar": lambda: _calendar(t), "tasks": lambda: _tasks(t), "projects": lambda: _projects(t),
-            "results": lambda: _results(t)}
+            "results": lambda: _results(t), "since": lambda: _since(t)}
+    if now is None:                                    # 1.3.1 item 24: unpushed, uncommitted, a full disk (read-only)
+        jobs["care"] = _care
     for c in mails:
         jobs["mail:" + c["id"]] = (lambda c=c: _mail_one(c, days))
     got = _gather(jobs)
@@ -405,6 +443,7 @@ def build(now=None, fresh=False):
     tasks = got["tasks"] if not isinstance(got["tasks"], Exception) else {"overdue": [], "today": [], "later": 0, "done_today": 0}
     projects = got["projects"] if not isinstance(got["projects"], Exception) else {"needs_you": [], "overnight": [], "running": []}
     results = got["results"] if not isinstance(got["results"], Exception) else []
+    since = got.get("since") if isinstance(got.get("since"), dict) else None
     prov = _provider()
     bad = set(cal["errors"]) | set(merr)
     sources = []
@@ -419,7 +458,9 @@ def build(now=None, fresh=False):
     doc = {"v": 1, "t": t, "date": d.strftime("%Y-%m-%d"),
            "day_label": f"{d.strftime('%A')} {d.day} {d.strftime('%B')}", "fresh_t": time.time(),
            "next": nx, "calendar": cal, "mail": {"items": shown, "counts": counts, "errors": merr, "by_conn": by_conn},
-           "tasks": tasks, "projects": projects, "results": results, "sources": sources, "privacy": _privacy(prov)}
+           "tasks": tasks, "projects": projects, "results": results, "sources": sources, "privacy": _privacy(prov),
+           "since": since,
+           "care": got["care"] if isinstance(got.get("care"), dict) else {"items": [], "lines": []}}
     if now is None:
         with _LOCK:
             _CACHE.update(t=time.time(), doc=doc, day=day)
@@ -474,12 +515,33 @@ def _fact(text, must=False, keys=(), conn_ids=(), items=()):
             "_items": [i for i in items if i]}
 
 
-def facts_of(doc, now=None, skip=()):
+def _since_unsaid(doc):
+    """The doc's "since you left" block while it has not been said (checked now: the doc may be a minute old)."""
+    sb = doc.get("since") if isinstance(doc.get("since"), dict) else None
+    if not sb or not sb.get("items"):
+        return None
+    try:
+        import luke_since
+        return None if luke_since.acked(sb.get("key")) else sb
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def facts_of(doc, now=None, skip=(), since=False):
     """The brief's facts in their fixed order, with the connections each came from (internal). `skip`: connection ids
-    left out of the brief entirely (in_brief off)."""
+    left out of the brief entirely (in_brief off). `since`: open with the "since you left" block when it is unsaid."""
     t = float(doc.get("t") or _now(now)) if now is None else float(now)
     skip = set(skip or ())
     out = []
+    tops = (doc.get("tasks") or {}).get("top") or []
+    if tops:                                           # 1.3.1 item 22: the brief opens with his top three for the day
+        import luke_tasks
+        out.append(_fact(luke_tasks.top_line([_clip(x["text"], 60) for x in tops[:3]]), True, _key_words(tops[0]["text"], 1)))
+    top_ids = {x.get("id") for x in tops}
+    sb = _since_unsaid(doc) if since else None
+    for it in (sb or {}).get("items") or []:          # 1.3.1 item 23: facts written by luke_since, worded here
+        out.append(_fact(it["text"], bool(it.get("must")), [it.get("name") or ""], (), [it.get("id")]))
+    covered = {it.get("name") for it in (sb or {}).get("items") or []}
     items = [i for i in (doc.get("calendar") or {}).get("items") or [] if i.get("conn_id") not in skip]
     nx = doc.get("next")
     if nx and nx.get("conn_id") in skip:
@@ -529,11 +591,15 @@ def facts_of(doc, now=None, skip=()):
     for x in tk.get("overdue") or []:
         if n >= 4:
             break
+        if x.get("id") in top_ids:
+            continue
         out.append(_fact(f"Overdue: {_clip(x['text'], 60)}, due {x.get('due_label') or x.get('due_hm')}.", True, _key_words(x["text"], 1)))
         n += 1
     for x in tk.get("today") or []:
         if n >= 4:
             break
+        if x.get("id") in top_ids:
+            continue
         out.append(_fact(f"At {x.get('due_hm')}: {_clip(x['text'], 60)}.", False, _key_words(x["text"], 1)))
         n += 1
     pr = doc.get("projects") or {}
@@ -542,7 +608,7 @@ def facts_of(doc, now=None, skip=()):
         txt = f"{p['name']} needs you" + (f": {_clip(q, 80)}" if q and not p.get("wait") else
                                           " to allow something" if p.get("wait") == "permission" else "") + "."
         out.append(_fact(txt, True, [p["name"]]))
-    for p in (pr.get("overnight") or [])[:3]:
+    for p in [p for p in pr.get("overnight") or [] if p.get("name") not in covered][:3]:
         out.append(_fact(f"Since last time, {p['name']}: {p['did']}.", False, [p["name"]]))
     with _LOCK:
         last = float(_D.get("last_brief_t") or 0)
@@ -594,11 +660,13 @@ def render_plain(doc, facts):
     return text
 
 
-def brief(doc, provider=None):
-    """-> {facts (what the model may be handed), plain, use_model, withheld (connection names)}."""
+def brief(doc, provider=None, since=False):
+    """-> {facts (what the model may be handed), plain, use_model, withheld (connection names), since_key}. `since`:
+    the page's brief opens with the unsaid "since you left" block (its key is acked when the brief is given)."""
     provider = provider or _provider()
     flags = _conn_flags()
-    every = facts_of(doc, skip={cid for cid, c in flags.items() if _flag(c, "in_brief") is False})
+    every = facts_of(doc, skip={cid for cid, c in flags.items() if _flag(c, "in_brief") is False}, since=since)
+    sb = _since_unsaid(doc) if since else None
     leaves = _leaves(provider)
     shown, withheld, must_out = [], [], False
     for f in every:
@@ -622,7 +690,8 @@ def brief(doc, provider=None):
     names = {c.get("name") or "" for f in shown for c in (flags.get(x) for x in f["_conns"] if x) if c}
     return {"facts": facts, "plain": plain, "safe_plain": safe, "use_model": use, "withheld": withheld,
             "date": doc.get("date") or "", "sources": sorted(n for n in names if n),
-            "items": [i for f in shown for i in f.get("_items") or []][:40]}
+            "items": [i for f in shown for i in f.get("_items") or []][:40],
+            "since_key": (sb or {}).get("key") or ""}
 
 
 CLAUDE_PROVIDERS = ("claude_code", "anthropic_api")
@@ -810,15 +879,22 @@ def page_get(q):
     doc = build(fresh=fresh)
     out = public(doc)
     if (q.get("brief") or [""])[0] in ("1", "true"):
-        b = brief(doc)
+        b = brief(doc, since=True)
         bid = uuid.uuid4().hex[:12]
         with _LOCK:                           # /check reads these same facts, never a rebuilt copy whose minutes moved
             _BRIEFS[bid] = (time.time(), b)
             for k in [k for k, (t0, _b) in _BRIEFS.items() if time.time() - t0 > BRIEF_KEEP_S]:
                 _BRIEFS.pop(k, None)
-            _LAST_BRIEF.update(t=time.time(), sources=b.get("sources") or [], items=b.get("items") or [])
+            _LAST_BRIEF.update(t=time.time(), sources=b.get("sources") or [], items=b.get("items") or [],
+                               since=b.get("since_key") or "")
         out["brief"] = {k: v for k, v in b.items() if k not in ("sources", "items")}
         out["brief"]["id"] = bid
+    if isinstance(out.get("since"), dict):     # said already? (the cached doc may be older than the ack)
+        try:
+            import luke_since
+            out["since"]["acked"] = luke_since.acked(out["since"].get("key"))
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 
@@ -835,13 +911,31 @@ def last_brief_sources(max_age_s=300):
         return list(_LAST_BRIEF.get("sources") or []), list(_LAST_BRIEF.get("items") or [])
 
 
+def _since_said(bid):
+    """1.3.1 item 23: the brief with id `bid` (else the latest, within 300 s) was given: its "since you left" block is
+    never said again."""
+    with _LOCK:
+        hit = _BRIEFS.get(bid) if bid else None
+        if hit:
+            key = (hit[1] or {}).get("since_key") or ""
+        else:
+            key = _LAST_BRIEF.get("since") or "" if time.time() - float(_LAST_BRIEF.get("t") or 0) <= BRIEF_KEEP_S else ""
+    if key:
+        try:
+            import luke_since
+            luke_since.ack(key)
+        except Exception as e:  # noqa: BLE001
+            log(f"since ack: {type(e).__name__}")
+
+
 def page_post(path, d):
     if path == "/brain/today/check":
         with _LOCK:
             hit = _BRIEFS.get(str(d.get("id") or ""))
-        b = hit[1] if hit else brief(build())
+        b = hit[1] if hit else brief(build(), since=True)
         return checked(str(d.get("reply") or "")[:4000], b)
     if path == "/brain/today/briefed":
+        _since_said(str(d.get("id") or ""))
         return {"ok": briefed()}
     return {"ok": False, "error": "not_found"}
 

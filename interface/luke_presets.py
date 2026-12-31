@@ -14,6 +14,8 @@ import threading
 import time
 from pathlib import Path
 
+import luke_persist
+
 HERE = Path(__file__).resolve().parent
 FILE = HERE / "luke_presets.json"
 
@@ -48,9 +50,7 @@ def _load():
 
 
 def _save(rows):
-    tmp = FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"folders": rows}, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, FILE)
+    luke_persist.write_json(FILE, {"folders": rows}, ascii=False)
 
 
 def clean_prompt(text):

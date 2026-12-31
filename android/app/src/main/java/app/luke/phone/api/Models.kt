@@ -81,6 +81,7 @@ data class FeedItem(
     val options: List<FeedOption> = emptyList(),
     val free: Int = 0,
     @SerialName("prompt_kind") val promptKind: String = "",
+    val cut: Boolean = false,           // 1.3.1
     // 1.3: a reminder, a workbench job's or a scheduled run's result, a hand-off from the PC
     @SerialName("task_id") val taskId: String = "",
     @SerialName("due_label") val dueLabel: String = "",
@@ -88,7 +89,11 @@ data class FeedItem(
     @SerialName("job_id") val jobId: String = "",
     @SerialName("run_id") val runId: String = "",
     val to: String = "",
-)
+) {
+    /** The prompt's own words are all in [text]: a notification may offer its options. The PC puts at most 200 characters
+     *  of a command there, so one that fills them may go on: that one is looked at first (1.3.1). */
+    val whole: Boolean get() = !cut && (promptKind == "ask" || text.substringAfter(": ", text).length < 200)
+}
 
 @Serializable
 data class FeedOption(val n: Int, val label: String = "")
@@ -110,6 +115,7 @@ data class InboxItem(
     val text: String = "",
     val window: Boolean = false,
     @SerialName("age_s") val ageS: Long = 0,
+    @SerialName("ask_id") val askId: String = "",       // 1.3.1: a question's
 )
 
 @Serializable
@@ -199,7 +205,14 @@ data class FolderMade(val ok: Boolean = false, val key: String = "", val name: S
 data class Started(val ok: Boolean = false, val name: String = "", @SerialName("session_id") val sessionId: String = "")
 
 @Serializable
-data class AwayState(val on: Boolean = false, val t: Double = 0.0, @SerialName("stay_awake") val stayAwake: Boolean = false, val ok: Boolean = true)
+data class AwayState(val on: Boolean = false, val t: Double = 0.0, @SerialName("stay_awake") val stayAwake: Boolean = false, val ok: Boolean = true,
+                     val guard: Boolean? = null, @SerialName("can_install") val canInstall: Boolean = false, val text: String = "") {   // 1.3.1: is the check really there (null: an older Luke); Luke's sentence
+    /** Under the switch, and the one place it is said: the check is promised only while Luke has not said it is missing. */
+    val line: String get() = if (guard != false) "Risky commands ask you first."
+        else if (on && !canInstall && text.isNotBlank()) text
+        else if (on) "On, but risky commands won't wait for you: its check isn't in place on your PC."
+        else "The check that holds risky commands isn't set up on your PC."
+}
 
 @Serializable
 data class PowerState(val awake: Boolean = false, val why: String = "")
@@ -294,8 +307,11 @@ data class PromptCard(
     val options: List<PromptOption> = emptyList(),
     val sig: String = "",
     val sure: Boolean = false,
+    val cut: Boolean = false,           // 1.3.1: the command goes on past what is here
 ) {
     val freeOption: PromptOption? get() = options.firstOrNull { it.free }
+    /** Not from the phone: it would let a command through that can only be read in part. */
+    fun blocked(o: PromptOption): Boolean = cut && kind == "permission" && !o.label.startsWith("No", true)
 }
 
 @Serializable

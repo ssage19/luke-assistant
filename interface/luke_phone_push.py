@@ -132,6 +132,7 @@ def _queue_push(kind, it):
         return
     content = P._DB["settings"].get("push_content") or "full"
     for did, tok in targets:
+        P.note_told(did, [it])                 # an older app's reply from this notification answers what it says
         _PUSHQ.append((did, tok, kind, fcm_message(tok, kind, it, content), it.get("name") or ""))
     _PUSH_EV.set()
 
@@ -180,18 +181,24 @@ def _pusher():
 
 
 # ------------------------------------------------------------------------------------------------ what happened on the board
-def board_events(rows, first=False, now=None):
-    """Turn board rows into once-only events. -> list of (kind, feed item fields). Marks what was seen in _DB['told']."""
+def board_events(rows, first=False, now=None, hosted=None):
+    """Turn board rows into once-only events. -> list of (kind, feed item fields). Marks what was seen in _DB['told'].
+    hosted: the folders of sessions open in Luke's window (their prompts can be answered from the phone's Sessions;
+    a session in a window of its own only at the PC). None: looked up now."""
     now = now or time.time()
     out = []
+    if hosted is None and any(p.get("wait") == "permission" and p.get("wait_sure") for p in rows):
+        hosted = [c.get("cwd") for c in P._channels() if c.get("hosted")]
     for p in rows:
         name, pid = p.get("name") or "", p.get("id") or ""
         ev = None
         if p.get("wait") == "permission" and p.get("wait_sure"):
             key, age = f"perm:{pid}:{p.get('ask_id')}", p.get("wait_s") or 0
             wants = f" ({p['wants']})" if p.get("wants") else ""
-            ev = ("permission", key, age, {"event": "permission", "text": f"{name} is waiting for permission{wants}. Allow it at the PC.",
-                                            "body": f"Waiting for permission{wants}. Allow it at the PC."})
+            mine = p.get("folder") and any(f and P._same(f, p.get("folder")) for f in hosted or [])
+            where = "You can allow it in Sessions or at the PC." if mine else "Allow it at the PC."
+            ev = ("permission", key, age, {"event": "permission", "text": f"{name} is waiting for permission{wants}. {where}",
+                                            "body": f"Waiting for permission{wants}. {where}"})
         elif p.get("wait") == "window":
             key, age = f"win:{pid}:{p.get('ask_id')}", p.get("wait_s") or 0
             ev = ("needs_you", key, age, {"event": "needs_you", "text": f"{name} is asking you something in its window.",
@@ -253,7 +260,7 @@ def _watch():
             last, last_scan = mark, time.time()
             rows = P._board_raw(1.0)
             first_was = first
-            evs = board_events(rows, first)
+            evs = board_events(rows, first)      # looks up which folders are open in Luke's window only when it needs to
             if first or evs:
                 P._save()
             first = False
@@ -266,6 +273,12 @@ def _watch():
         except Exception as e:  # noqa: BLE001
             P.log(f"watch: {type(e).__name__}: {str(e)[:120]}")
             time.sleep(5)
+
+
+def _short(t, n):
+    """t in at most n characters, with "…" where it was cut."""
+    t = P._clean(t, 4000)
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
 
 
 def _announce_prompt(c, pr, row=None):
@@ -281,16 +294,20 @@ def _announce_prompt(c, pr, row=None):
     row = row or P._row_for_folder(c.get("cwd")) or {}
     name = row.get("name") or c.get("name") or ""
     q = str(pr.get("question") or "").split("\n")[0]
+    cut = False
     if pr.get("kind") == "ask":
-        text = f"{name} is asking: {P._clean(q, 240)}"
+        text = f"{name} is asking: {_short(q, 240)}"
     else:
         what = pr.get("command") or pr.get("title") or q or "one of Claude Code's prompts"
-        text = f"{name} is waiting for your answer: {P._clean(what, 200)}"
+        text = f"{name} is waiting for your answer: {_short(what, 200)}"
+        cut = bool(pr.get("cut")) or text.endswith("…")
     opts = [{"n": o["n"], "label": P._clean(o.get("label") or o.get("text"), 40)} for o in pr.get("options") or []
             if not o.get("chat") and not o.get("free")][:3]
+    if cut:                                                 # only the start of the command is in this line: no Allow under it (1.3.1)
+        opts = []
     free = next((o["n"] for o in pr.get("options") or [] if o.get("free")), 0)
     it = P.add_feed({"kind": "event", "event": "asking", "project_id": row.get("id") or "", "name": name, "text": text,
-                   "session_id": c["id"], "sig": pr.get("sig"), "options": opts, "free": free,
+                   "session_id": c["id"], "sig": pr.get("sig"), "options": opts, "free": free, "cut": cut or None,
                    "prompt_kind": pr.get("kind") or ""}, phone=True)
     if it:
         _RECENT_PUSH.append((time.time(), name))

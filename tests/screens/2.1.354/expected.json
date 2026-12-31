@@ -1,0 +1,35 @@
+{
+ "bash_box_rule_row": {
+  "state": "prompt",
+  "kind": "permission",
+  "sure": true,
+  "command": "echo first cat <<'X' Title ────────────────────────────── body X echo rm -rf dist",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ "bash_hyphen_row": {
+  "state": "prompt",
+  "kind": "permission",
+  "sure": true,
+  "command": "git commit -m \"$(cat <<'EOF' Tidy the build Before ------------------------ old notes EOF )\" && echo git push",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ "bash_one_row": {
+  "state": "prompt",
+  "kind": "permission",
+  "sure": true,
+  "command": "echo done✔  && echo rm -rf dist",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ "bash_taller_than_window": {
+  "state": "unknown"
+ }
+}

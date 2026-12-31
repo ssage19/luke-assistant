@@ -27,7 +27,7 @@ r0 = me.memory_info().rss
 t = time.perf_counter()
 from misaki import en, espeak
 g2p = en.G2P(trf=False, british=True, fallback=espeak.EspeakFallback(british=True))
-ph, _ = g2p("Luke passed seventeen tokens in 3 seconds, Mister Hale; the GPU is at 46 degrees and Oathfield's playtest is waiting.")
+ph, _ = g2p("Luke passed seventeen tokens in 3 seconds, Mister Hale; the GPU is at 46 degrees and Saltmarsh's playtest is waiting.")
 print("ready in", round(time.perf_counter() - t, 2), "s; memory added", round((me.memory_info().rss - r0) / 1e6), "MB")
 print(ph)
 print("torch loaded:", "torch" in sys.modules, "| spacy loaded:", "spacy" in sys.modules)

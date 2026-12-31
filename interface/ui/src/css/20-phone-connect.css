@@ -1,0 +1,29 @@
+/* -----------------------------------------------------------------------------------------------------
+   CONNECT MY PHONE (1.3.1; 52-phone-connect.js). The Tailscale steps in the wizard's Phone step (#wzTs) and in
+   Settings › Phones (#phoneTs): a numbered list, the step in progress with its words and one button, done steps
+   with a tick, later steps quiet. Colours are the page's own text tokens (each pair already checked for contrast).
+   ----------------------------------------------------------------------------------------------------- */
+.tsflow[hidden]{display:none!important}
+.tsflow{margin:var(--s2) 0}
+.tssteps{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--s2)}
+.tsstep{display:grid; grid-template-columns:24px minmax(0,1fr); column-gap:var(--s3); align-items:start; padding:var(--s2) 0}
+.tsmark{display:grid; place-items:center; width:24px; height:24px; border-radius:50%; box-shadow:inset 0 0 0 1px var(--separator);
+  font:600 var(--t-caption)/16px var(--font); color:var(--label-2)}
+.tsstep.now .tsmark{box-shadow:inset 0 0 0 2px var(--accent); color:var(--accent-text)}
+.tsmark.done{box-shadow:inset 0 0 0 1px var(--green); color:var(--green-text)}
+.tsbody{min-width:0; display:flex; flex-direction:column; gap:4px}
+.tstitle{font:500 var(--t-body)/20px var(--font); color:var(--label)}
+.tsstep.later .tstitle{font-weight:400; color:var(--label-2)}
+.tssub{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); overflow-wrap:anywhere}
+.tssub a{color:var(--accent-text)}
+.tsstep.now .tssub{color:var(--label)}
+.tsnote{margin:4px 0 0; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.tswait{color:var(--label)}
+.tsaddr{font:400 12px/18px var(--mono); color:var(--label)}
+.tserr{margin:4px 0 0; color:var(--red-text)}
+.tscmds{display:flex; flex-direction:column; gap:4px; margin-top:4px}
+.tscmds code{display:block; padding:4px 8px; border-radius:8px; background:var(--fill-3); font:400 12px/18px var(--mono); color:var(--label);
+  overflow-wrap:anywhere; user-select:all}
+.tsacts{display:flex; flex-wrap:wrap; gap:var(--s2); margin-top:4px}
+.tsacts .askbtn, .tsacts .prev{min-height:32px}
+@media (max-width:899px){ .tsacts .askbtn, .tsacts .prev{min-height:44px} }

@@ -55,11 +55,25 @@ RM = types.ModuleType("luke_remote")
 RM.interrupt_project = lambda name: (STOPPED.append(name), f"Stopped {name}.")[1]
 RM.away_state = lambda: {"on": False}
 sys.modules["luke_remote"] = RM
+KEYS, SCREENS = [], {}
+TM = types.ModuleType("luke_term")                             # Esc into a session in Luke's window (1.3.1: an interrupt goes by folder)
+TM.keys = lambda hid, data: (KEYS.append((hid, data)), True)[1]
+TM.find_in = lambda folder, conv="": []
+TM.row = lambda hid: None
+TM.host_available = lambda: True
+sys.modules["luke_term"] = TM
 LT = types.ModuleType("luke_timeline")
 LT.add = lambda *a, **k: TL.append(a)
 sys.modules["luke_timeline"] = LT
 LP = types.ModuleType("luke_projects")
 LP.ago = lambda s: f"{int(s)} seconds ago"
+# Changed on purpose (1.3.x cleanup): luke_rules runs git through luke_projects' safe runner (_GIT_SAFE), so the
+# stand-in carries the real one.
+import importlib.util  # noqa: E402
+_spec = importlib.util.spec_from_file_location("luke_projects_real", IFACE / "luke_projects.py")
+_real = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_real)
+LP._git_rc = _real._git_rc
 sys.modules["luke_projects"] = LP
 
 import luke_rules as R      # noqa: E402
@@ -265,12 +279,16 @@ fired = T.tick()
 check(fired == ["Kestrel Forge has finished, and it doesn't look like the tests failed, so I did nothing."] and
       seen == [("the tests failed", "All 40 tests passed.")], f"condition not met: told, nothing done ({fired})")
 HOSTED["host:k1"] = "working"
+CHANS.append({"id": "host:h1", "term": "h1", "hosted": True, "cwd": str(F2), "name": "Heron Yard", "state": "working"})
 T.act("when", ["Kestrel Forge", "finished if the tests failed", "interrupt", "Heron Yard"])
 T.tick()
 HOSTED["host:k1"] = "input"
 T.check = lambda cond, report: "yes"
 fired = T.tick()
-check(STOPPED == ["Heron Yard"] and fired and fired[0].startswith("Kestrel Forge has finished. Stopped Heron Yard"), f"condition met: acted ({fired})")
+# CHANGED ON PURPOSE (1.3.1, G2): Esc goes to the session in the remembered folder, no longer to whatever the name finds
+check(KEYS == [("h1", "\x1b")] and not STOPPED and fired and fired[0].startswith("Kestrel Forge has finished. Stopped. Heron Yard"),
+      f"condition met: acted ({fired}, {KEYS})")
+CHANS[:] = CHANS[:1]
 HOSTED["host:k1"] = "working"
 T.act("when", ["Kestrel Forge", "finished if the build broke", "notify", "x"])
 T.tick()
@@ -320,8 +338,9 @@ ok_, line = B.act("when", ["Kestrel Forge", "finished", "notify", "done"])
 check(not ok_ and line.startswith("When Kestrel Forge") and not T.waiting(), f"brain verb when, not in his words: asked ({line})")
 ok_, line = B.act("when", ["Kestrel Forge", "finished", "notify", "done"], said="when kestrel forge finishes let me know")
 check(ok_ and T.waiting(), f"brain verb when ({line})")
-ok_, line = B.act("unwhen", ["all"])
-check(ok_ and not T.waiting(), "brain verb unwhen")
+# CHANGED ON PURPOSE (1.3.1): dropping instructions needs his own words as well
+ok_, line = B.act("unwhen", ["all"], said="forget all those waiting instructions")
+check(ok_ and not T.waiting(), f"brain verb unwhen ({line})")
 for i in range(3):
     R.note(str(F1), prompt("cargo test"), "Yes", "Kestrel Forge", time.time() + i)
 subprocess.run(["git", "-C", str(F1), "rm", "-q", "--cached", ".claude/settings.local.json"], check=True)
@@ -345,6 +364,195 @@ if fired:
     check(SENT and SENT[-1][1] == "Wren Mill" and SENT[-1][2] == "reply with the word ready", f"... and passed on when due ({SENT[-1:]})")
 T.act("unwhen", ["all"])
 CHANS[:] = []
+
+# ================================================================ 7. 1.3.1: finished means finished (security.6 G1)
+import luke_files  # noqa: E402
+luke_files.ACCESS_FILE = TMP / "luke_access.json"              # the allowed folders of this test only
+
+
+def allow(*folders):
+    luke_files.ACCESS_FILE.write_text(json.dumps({"folders": [{"path": str(f)} for f in folders]}), encoding="utf-8")
+
+
+def fresh_board():
+    CHANS[:] = []
+    HOSTED.clear()
+    T.act("unwhen", ["all"])
+    SENT.clear()
+    KEYS.clear()
+    ROWS[:] = [{"id": "p_k", "name": "Kestrel Forge", "folder": str(F1), "state": "running", "sid": "aaaa1111"},
+               {"id": "p_h", "name": "Heron Yard", "folder": str(F2), "state": "done", "sid": "bbbb2222"}]
+
+
+fresh_board()
+T.act("when", ["Kestrel Forge", "finished", "tell", "Heron Yard", "pull its changes"])
+T.tick()
+ROWS[0].update(state="needs_you", wait="permission")
+check(T.tick() == [] and not SENT and len(T.waiting()) == 1, f"waiting for a permission is not finished ({SENT})")
+check(T.tick() == [], "... however long it waits")
+ROWS[0].update(state="running", wait="")
+T.tick()
+ROWS[0].update(state="done")
+check(len(T.tick()) == 1 and len(SENT) == 1, f"then it really finishes ({SENT})")
+fresh_board()
+T.act("when", ["Kestrel Forge", "finished", "tell", "Heron Yard", "pull its changes"])
+T.tick()
+ROWS[0].update(state="needs_you", wait="permission")
+T.tick()
+ROWS[0].update(state="done", wait="")
+check(len(T.tick()) == 1, "answered with a no at the prompt, and it ended there: finished")
+# a prompt on the screen of a session in Luke's window
+fresh_board()
+CHANS[:] = [{"id": "host:k1", "term": "k1", "hosted": True, "cwd": str(F1), "name": "Kestrel Forge"}]
+HOSTED["host:k1"] = "working"
+T.act("when", ["Kestrel Forge", "finished", "notify", ""])
+ROWS[0].update(state="done")
+T.tick()
+HOSTED["host:k1"] = "prompt"
+check(T.tick() == [], "a prompt on its screen is not finished")
+HOSTED["host:k1"] = "input"
+check(T.tick() == ["Kestrel Forge has finished."], "back at its input box: finished")
+# the board could not be read, or has no row for it: nothing is known, so nothing is claimed
+fresh_board()
+T.act("when", ["Kestrel Forge", "finished", "notify", ""])
+T.tick()
+keep = ROWS[:]
+ROWS[:] = []
+check(T.tick() == [], "no row at all is not finished")
+ROWS[:] = keep
+ROWS[0].update(state="done")
+check(T.tick() == ["Kestrel Forge has finished."], "the row is back and done: finished")
+# a turn that ended with a question has ended (as before)
+fresh_board()
+T.act("when", ["Kestrel Forge", "finished", "notify", ""])
+T.tick()
+ROWS[0].update(state="needs_you", wait="", questions=["Which one?"])
+check(T.tick() == ["Kestrel Forge has finished."], "a turn that ended with a question still counts as finished")
+
+# ================================================================ 8. 1.3.1: the project it was given for, never another (G2, G8)
+A, Z = TMP / "Wren Mill" / "frontend", TMP / "Tern Quay" / "frontend"
+A.mkdir(parents=True)
+Z.mkdir(parents=True)
+allow(A, Z, F1, F2)
+fresh_board()
+ROWS.append({"id": "p_a", "name": "frontend", "folder": str(A), "state": "done", "sid": "cccc3333"})
+GOT = []
+real_act = PC._act
+PC._act = lambda did, p, msg, *a, **k: (GOT.append(dict(p)), real_act(did, p, msg, *a, **k))[1]
+
+
+def due(name="frontend", **k):
+    """Make the timed instruction for `name` due now."""
+    d = T._load()
+    for x in d["waiting"]:
+        if x["target"] and x["target"]["name"] == name:
+            x["at"] = time.time() - 5
+            x.update(k)
+    T._save(d)
+    return T.tick()
+
+
+ok_, line = T.act("when", ["Kestrel Forge", "finished", "tell", "frontend", "delete old exports"])
+tg = T.waiting()[0]["target"] if T.waiting() else {}
+check(ok_ and S._same_folder(tg.get("folder"), str(A)), f"the folder is kept ({tg})")
+check(tg.get("sid") == "cccc3333", f"and the conversation ({tg})")
+ROWS[2] = {"id": "p_z", "name": "frontend", "folder": str(Z), "state": "done", "sid": "dddd4444"}
+ROWS[0]["state"] = "done"
+T.tick()
+check(GOT and S._same_folder(GOT[-1]["folder"], str(A)) and GOT[-1]["sid"] == "cccc3333" and GOT[-1]["id"],
+      f"another project with the same name on the board: still the first one's folder and conversation ({GOT})")
+GOT.clear()
+ROWS[2] = {"id": "p_a", "name": "frontend", "folder": str(A), "state": "done", "sid": "cccc3333"}
+T.act("when", ["frontend", "every monday at 9", "tell", "frontend", "tidy up"])
+ROWS[2] = {"id": "p_z", "name": "frontend", "folder": str(Z), "state": "done", "sid": "dddd4444"}
+fired = due()
+check(GOT and S._same_folder(GOT[-1]["folder"], str(A)), f"a timed tell: the same ({fired}, {GOT})")
+del ROWS[2]
+GOT.clear()
+fired = due()
+check(GOT and S._same_folder(GOT[-1]["folder"], str(A)) and "couldn't find" not in fired[0], f"off the board for days: still done ({fired})")
+check(GOT and not GOT[-1].get("sid"), "a repeating one takes the newest conversation there, not last month's")
+GOT.clear()
+allow(F1, F2)
+fired = due()
+check(not GOT and fired and "allowed" in fired[0], f"its folder taken off the allowed list since: nothing done, and said ({fired})")
+allow(A, Z, F1, F2)
+shutil.rmtree(A)
+fired = due()
+check(not GOT and fired and "couldn't find frontend" in fired[0], f"its folder is gone: nothing done ({fired})")
+A.mkdir()
+T.act("unwhen", ["all"])
+
+# several sessions open in its folder: the conversation it was given for
+CHANS[:] = [{"id": "host:a1", "term": "a1", "hosted": True, "cwd": str(A), "name": "frontend", "state": "input", "session": "cccc3333-1"},
+            {"id": "host:a2", "term": "a2", "hosted": True, "cwd": str(A), "name": "frontend", "state": "input", "session": "eeee5555-1"}]
+ROWS.append({"id": "p_a", "name": "frontend", "folder": str(A), "state": "done", "sid": "cccc3333"})
+ROUTED, TYPED = [], []
+P.route = lambda p, fresh=False, answer=None, live=None: (ROUTED.append(live), {"how": "send", "chan": live[0]})[1]
+P._after_send = lambda did, p, ch, text="": None
+S.session_send = lambda cid, msg: (TYPED.append((cid, msg)), (True, "typed"))[1]
+T.act("when", ["Kestrel Forge", "finished", "tell", "frontend", "delete old exports"])
+ROWS[0]["state"] = "running"
+T.tick()
+ROWS[0]["state"] = "done"
+ROWS[2]["sid"] = "eeee5555"                                     # the other one spoke since
+fired = T.tick()
+check(TYPED == [("host:a1", "delete old exports")] and not GOT, f"typed into the conversation it was given for ({fired}, {TYPED})")
+T.act("when", ["Kestrel Forge", "in 4 minutes", "interrupt", "frontend"])
+CHANS[1]["cwd"] = str(Z)
+due()
+check(KEYS == [("a1", "\x1b")], f"an interrupt goes to the session in its folder ({KEYS})")
+KEYS.clear()
+del CHANS[1]
+P_hosted = P._hosted_now
+P._hosted_now = lambda c: ("prompt", {"kind": "trust"})
+T.act("when", ["Kestrel Forge", "in 4 minutes", "interrupt", "frontend"])
+fired = due()
+check(not KEYS and "start-up question" in fired[0], f"never Esc at a start-up question ({fired})")
+P._hosted_now = P_hosted
+CHANS[:] = []
+T.act("when", ["Kestrel Forge", "in 4 minutes", "interrupt", "frontend"])
+fired = due()
+check(not KEYS and "isn't running in my window" in fired[0], f"nothing open there: said ({fired})")
+
+# an instruction from before 1.3.1 with no folder: its name, exactly, once, and only when one project has it
+GOT.clear()
+ROWS[:] = ROWS[:2] + [{"id": "p_a", "name": "Frontend", "folder": str(A), "state": "done", "sid": "cccc3333"}]
+T.act("when", ["Frontend", "every monday at 9", "tell", "Frontend", "tidy up"])
+fired = due("Frontend", target={"name": "Frontend", "folder": "", "id": None})
+check(GOT and S._same_folder(GOT[-1]["folder"], str(A)) and S._same_folder(T.waiting()[0]["target"]["folder"], str(A)),
+      f"found by its name, and the folder kept from then on ({T.waiting()})")
+GOT.clear()
+fired = due("Frontend", target={"name": "Front end", "folder": "", "id": None})
+check(not GOT and "couldn't find" in fired[0], f"a name that is only like it: nothing ({fired})")
+ROWS.append({"id": "p_z", "name": "Frontend", "folder": str(Z), "state": "done", "sid": "dddd4444"})
+fired = due("Front end", target={"name": "Frontend", "folder": "", "id": None})
+check(not GOT and "couldn't tell which" in fired[0], f"two projects of that name: nothing ({fired})")
+T.act("unwhen", ["all"])
+
+# what is said about it: a project that had to be opened, and a message that was not taken
+fresh_board()
+for back, want in (("Certainly. I'm opening Heron Yard and passing that along.", "so I'm opening Heron Yard and passing “look” along."),
+                   ("Heron Yard is showing a prompt at the PC: answer it there first.", "but “look” wasn't passed on. Heron Yard is showing a prompt")):
+    PC._act = lambda did, p, msg, *a, back=back, **k: (back, None)
+    ROWS[0]["state"] = "running"
+    T.act("when", ["Kestrel Forge", "finished", "tell", "Heron Yard", "look"])
+    T.tick()
+    ROWS[0]["state"] = "done"
+    fired = T.tick()
+    check(fired and fired[0].startswith("Kestrel Forge has finished, " + want), f"said as it was ({fired})")
+PC._act = real_act
+
+# ================================================================ 9. 1.3.1: dropped while its condition is being judged (G7)
+fresh_board()
+for verdict in ("yes", "no", "unknown"):
+    ROWS[0]["state"] = "running"
+    T.act("when", ["Kestrel Forge", "finished if the tests failed", "tell", "Heron Yard", "roll back"])
+    T.tick()
+    ROWS[0]["state"] = "done"
+    T.check = lambda cond, report, v=verdict: (T.act("unwhen", [T.waiting()[0]["id"]]), v)[1]
+    fired = T.tick()
+    check(fired == [] and not SENT and not T.waiting(), f"dropped while the condition was judged ({verdict}): nothing is done or said ({fired}, {SENT})")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"{ok} passed, {bad} failed")

@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import luke_persist
 import luke_phone as P
 
 HERE = Path(__file__).resolve().parent
@@ -28,30 +29,54 @@ def log(line):
 
 # ------------------------------------------------------------------------------------------------ away mode
 def away_state():
+    """{on, t, stay_awake, by (who switched it on: "schedule" = Luke, for a scheduled run), guard, can_install, text}. guard:
+    whether the check that holds risky commands is really in Claude Code's settings and is this copy's; can_install:
+    whether Luke can put it there (not while hooks are off or the settings can't be read); text says what is true."""
     try:
         d = json.loads(AWAY_FILE.read_text(encoding="utf-8"))
-        return {"on": bool(d.get("on")), "t": float(d.get("t") or 0), "stay_awake": bool(d.get("stay_awake"))}
-    except (OSError, ValueError, TypeError):
-        return {"on": False, "t": 0.0, "stay_awake": False}
+        st = {"on": bool(d.get("on")), "t": float(d.get("t") or 0), "stay_awake": bool(d.get("stay_awake")), "by": str(d.get("by") or "")[:20]}
+    except (OSError, ValueError, TypeError, AttributeError):
+        st = {"on": False, "t": 0.0, "stay_awake": False, "by": ""}
+    try:
+        import luke_triggers
+        why = luke_triggers.guard_state()
+        st["can_install"] = why in luke_triggers.GUARD_FIXABLE
+    except Exception:  # noqa: BLE001
+        why, st["can_install"] = "unreadable", False
+    st["guard"] = not why
+    if not st["on"]:
+        st["text"] = "Away mode is off."
+    elif not why:
+        st["text"] = "Away mode is on: risky commands will ask you before they run."
+    elif why == "off":
+        st["text"] = "Away mode is on, but hooks are switched off in Claude Code, so risky commands won't wait for you."
+    elif not st["can_install"]:
+        st["text"] = "Away mode is on, but Claude Code's settings file can't be read, so risky commands won't wait for you."
+    elif why == "missing":
+        st["text"] = ("Away mode is on, but its check isn't installed, so risky commands won't wait for you. "
+                      "Check This PC in Settings can install it.")
+    else:
+        st["text"] = ("Away mode is on, but its check in Claude Code needs repairing, so risky commands may not wait for you. "
+                      "Check This PC in Settings can do that.")
+    return st
 
 
 def set_away(on=None, stay_awake=None, who="phone", record=True):
-    """Away mode: risky commands in every Claude Code session ask first (luke_guard.py reads this file), whatever the
-    session's permission mode. stay_awake: the PC does not sleep while you are away (luke_power)."""
+    """Away mode: risky commands in every Claude Code session ask first (luke_guard.py reads this file, once
+    install_away_guard.py has put it in Claude Code's settings), whatever the session's permission mode. stay_awake: the
+    PC does not sleep while you are away (luke_power). -> away_state() as it is now: `text` is the sentence to show."""
     with _LOCK:
         cur = away_state()
         was = bool(cur.get("on"))
         if on is not None:
-            cur["on"], cur["t"] = bool(on), time.time()
+            cur["on"], cur["t"], cur["by"] = bool(on), time.time(), str(who or "")
         if stay_awake is not None:
             cur["stay_awake"] = bool(stay_awake)
-        tmp = AWAY_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cur), encoding="utf-8")
-        os.replace(tmp, AWAY_FILE)
+        luke_persist.write_json(AWAY_FILE, {k: cur[k] for k in ("on", "t", "stay_awake", "by")}, indent=None)
+        cur = away_state()
     if on is not None:
         log(f"away mode {'on' if on else 'off'} (from the {who})")
-        P.add_feed({"kind": "event", "event": "away", "text": "Away mode is on: risky commands will ask you before they run."
-                    if on else "Away mode is off."}, phone=True)
+        P.add_feed({"kind": "event", "event": "away", "text": cur["text"]}, phone=True)
         if record and bool(on) != was:                   # the record (1.3): Undo puts back what it was
             try:
                 import luke_timeline
@@ -111,24 +136,36 @@ def inbox():
             continue
         base = {"project_id": p.get("id") or "", "name": p.get("name") or ""}
         if p.get("wait") == "permission":
-            items.append(dict(base, kind="permission", text=p.get("wants") or "", age_s=p.get("wait_s") or 0))
+            items.append(dict(base, kind="permission", ask_id=p.get("ask_id") or "", text=p.get("wants") or "", age_s=p.get("wait_s") or 0))
         elif p.get("state") == "needs_you" and (p.get("questions") or p.get("wait") == "window"):
-            items.append(dict(base, kind="question", questions=list(p.get("questions") or [])[:6],
+            items.append(dict(base, kind="question", ask_id=p.get("ask_id") or "", questions=list(p.get("questions") or [])[:6],
                               window=p.get("wait") == "window", age_s=p.get("age_s") or 0))
     items.sort(key=lambda x: -(x.get("age_s") or 0))
     return items
 
 
 def reply(dev, d):
-    """A reply to a project, from a notification or the inbox: carried out like a chat turn's tell (opened if needed)."""
+    """A reply to a project, from a notification or the inbox: carried out like a chat turn's tell (opened if needed).
+    ask_id: the question it answers ("" = none, a word about a run that finished; left out by an older app). When another
+    one stands now, nothing is sent (409 stale). Words that did not go in and are not waiting to go in are a 409 too
+    (not_sent, with why), so the app keeps them; nothing is added to the conversation then. A typed reply never presses a
+    permission prompt, whatever its words are: only an answer to the prompt itself does (its sig)."""
     p = P._row(str(d.get("project_id") or ""))
     text = " ".join(str(d.get("text") or "").split())[:P.TEXT_MAX]
     if not p:
         return 404, {"error": "unknown_project", "message": "That project is not on the board."}
     if not text:
         return 400, {"error": "empty", "message": "There is nothing to send."}
+    ask = d.get("ask_id")
+    if P.stale_reply(dev["device_id"], p, None if ask is None else str(ask)[:80]):
+        return 409, dict(P.STALE)
+    out = {}
+    line, _offer = P._act(dev["device_id"], p, text, False, f"{p.get('name')} {text}", False, out=out)
+    if not out.get("went"):
+        log(f"{dev['device_id']} reply: {p.get('name')} not sent")
+        said = re.search(r"\b(?:did|could|ca)n['’]t\b", line)
+        return 409, {"error": "not_sent", "message": line if said else "Not sent. " + line}
     P.add_feed({"kind": "you", "text": f"To {p.get('name')}: {text}", "via": "phone"}, phone=True)
-    line, _offer = P._act(dev["device_id"], p, text, False, f"{p.get('name')} {text}", False)
     P.add_feed({"kind": "luke", "text": line}, phone=True)
     return 200, {"ok": True, "text": line}
 
@@ -373,9 +410,34 @@ def _upload_kind(name, body):
     return (suffix if suffix in _TEXT_EXT else ".txt"), "text file"
 
 
+def _keep_out_of_git(dest):
+    """A .gitignore of its own, inside the folder: it also holds in a worktree and in a folder inside a repository, where
+    the project has no .git folder to write an exclude line into (2026-12-21). Failing leaves the upload as it is."""
+    try:
+        with open(dest / ".gitignore", "x", encoding="utf-8") as fh:
+            fh.write("*\n")
+    except FileExistsError:
+        pass
+    except OSError as e:
+        log(f"upload: {UPLOAD_DIR}/.gitignore not written ({type(e).__name__})")
+
+
+def _new_file(dest, stem, ext, body):
+    """Write body to a file that was not there: a second one in the same second gets -2, -3 …"""
+    for n in range(1, 100):
+        f = dest / f"{stem}{'' if n == 1 else f'-{n}'}{ext}"
+        try:
+            with open(f, "xb") as fh:
+                fh.write(body)
+            return f
+        except FileExistsError:
+            continue
+    raise FileExistsError(stem)
+
+
 def upload(dev, sid, name, caption, body):
-    """A photo or file from the phone, saved in the project (.luke_phone, kept out of git by .git/info/exclude) and
-    mentioned to the session so it can open it."""
+    """A photo or file from the phone, saved in the project (.luke_phone, which keeps itself out of git) and mentioned to
+    the session so it can open it."""
     c = next((x for x in P._channels() if x["id"] == sid), None)
     if not c:
         return 404, {"error": "not_found", "message": "That session is not open any more."}
@@ -390,14 +452,11 @@ def upload(dev, sid, name, caption, body):
     dest = proj / UPLOAD_DIR
     try:
         dest.mkdir(exist_ok=True)
-        f = dest / f"{time.strftime('%Y%m%d-%H%M%S')}-{stem}{ext}"
-        f.write_bytes(body)
-        excl = proj / ".git" / "info" / "exclude"
-        if excl.parent.is_dir():
-            cur = excl.read_text(encoding="utf-8", errors="replace") if excl.exists() else ""
-            if f"/{UPLOAD_DIR}/" not in cur:
-                with open(excl, "a", encoding="utf-8") as fh:
-                    fh.write(("" if cur.endswith("\n") or not cur else "\n") + f"/{UPLOAD_DIR}/\n")
+        if os.path.normcase(os.path.realpath(dest)) != os.path.normcase(os.path.join(os.path.realpath(proj), UPLOAD_DIR)):
+            return 409, {"error": "linked", "message": f"The {UPLOAD_DIR} folder in {c.get('name')} is a link to another "
+                                                       "folder, so I saved nothing."}
+        _keep_out_of_git(dest)
+        f = _new_file(dest, f"{time.strftime('%Y%m%d-%H%M%S')}-{stem}", ext, body)
     except OSError as e:
         return 500, {"error": "write", "message": f"I couldn't save it ({type(e).__name__})."}
     rel = f"{UPLOAD_DIR}/{f.name}"
@@ -426,8 +485,10 @@ def provider_info():
     try:
         prefs = luke_prefs.load()
     except Exception:  # noqa: BLE001
-        prefs = {}
-    prov = prefs.get("provider") or "claude_code"
+        prefs = {"provider": ""}
+    prov = prefs.get("provider", "claude_code")
+    if not prov:                                          # his settings can't be read, or name a service this version lacks
+        return {"id": "", "label": "Nobody yet", "name": "", "model": "", "via": "", "leaves_pc": False}
     model = ""
     try:
         if prov in ("claude_code", "anthropic_api"):

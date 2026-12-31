@@ -50,7 +50,7 @@ async function gatherContext(text, opts){ const out={extra:'', file:'', fileName
   else if(FS_RE.test(text)) parts.push(await fsCheck(text));
   out.extra=parts.filter(Boolean).join('\n\n'); return out; }
 function askRow(bodyEl){ const row=document.createElement('div'); row.className='askrow'; row.innerHTML='<span class="askbtn yes">Allow Reading</span><span class="askbtn">Not Now</span>';
-  const [y,n]=row.children; bodyEl.appendChild(row);
+  const [y,n]=row.children; addKept(bodyEl,row);
   y.onclick=()=>{ const pa=pendingAccess; if(!pa) return; pendingAccess=null; row.classList.add('done'); grantAndRead(pa,'Yes — you may read it.'); };
   n.onclick=()=>{ const pa=pendingAccess; if(!pa) return; pendingAccess=null; row.classList.add('done'); if(pa.look) declineLook(pa.path); localReply('Not now.','Understood. I’ll leave that folder closed.'); }; }
 async function grantAndRead(pa, yesText){ document.querySelectorAll('.askrow').forEach(r=>r.classList.add('done'));

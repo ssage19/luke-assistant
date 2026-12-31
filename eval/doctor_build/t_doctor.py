@@ -88,8 +88,80 @@ try:
         r = D.Report()
         D.check_log(r)
         check(r.rows[0]["level"] == "warn" and r.rows[0]["detail"].startswith("2 errors"), "a real error since the start: a warning", r.rows)
+        # 1.3.1: the log can name projects and quote sessions, so nobody is told to attach it anywhere
+        check("attach" not in r.rows[0]["fix"] and "don't post it" in r.rows[0]["fix"], "the log is to be read here, not posted", r.rows[0]["fix"])
+        # a settings file Luke cannot read: nobody answers until one is chosen (luke_prefs), never "Claude"
+        P = TMP / "luke_prefs.json"
+        for raw, want in ((None, "claude_code"), ("{}", "claude_code"), ('{"provider": "local"}', "local"), ('{"provider": "local"', ""), ("[]", ""),
+                          ('{"provider": "somebody_new"}', "")):
+            P.unlink(missing_ok=True)
+            if raw is not None:
+                P.write_text(raw, encoding="utf-8")
+            check(D._provider() == want, f"settings {raw!r}: who answers is {want or 'nobody'!r}", D._provider())
+        P.write_text("{", encoding="utf-8")
+        r = D.Report()
+        D.check_provider(r)
+        check(r.rows[0]["level"] == "FAIL" and "nobody answers" in r.rows[0]["detail"] and "Settings" in r.rows[0]["fix"], "…and the check says so", r.rows)
+        # the port is held from Luke's first moment on, before he can answer
+        keep = D.luke_answers, D._listening
+        D.luke_answers, D._listening = (lambda: False), (lambda port: port == 8750)
+        try:
+            r = D.Report()
+            D.check_running(r)
+            check("may still be starting" in r.rows[0]["detail"], "a held port that does not answer may be Luke starting", r.rows)
+        finally:
+            D.luke_answers, D._listening = keep
     finally:
         D.HERE = real_here
+
+    # 1.3.1 round 2 (B5, C5): --fix never offers to stop a Luke that is only starting. Stand-ins; nothing is stopped.
+    import luke_fix as F
+    STOPS, ASKED = [], []
+    F._listeners = lambda port: [4242] if port == 8750 else []
+    F._describe = lambda pid: ("python.exe", ["python.exe", str(IFACE / "luke_server.py")])
+    F._hooks_problem = F._guard_problem = F._gh_problem = lambda: ""
+    F._prefs = lambda: {"provider": "claude_code"}
+    F._stop_port = lambda port: STOPS.append(port) or 1
+    F._answers = lambda: ASKED.append(1) and False
+    F.START_WAIT_S = 0.4
+    for age, offered in ((5, False), (100, False), (125, True), (86400, True)):
+        F._age = lambda pid, a=age: a
+        got = [o["id"] for o in F.find()]
+        check((got == ["stale_server"]) is offered, f"8750 held without an answer, by a Luke started {age} s ago: " + ("offered" if offered else "left to start"), got)
+        r = F.apply("stale_server")
+        check(bool(STOPS) is offered, f"…and a yes {'stops it' if offered else 'stops nothing'}", (r, STOPS))
+        STOPS.clear()
+    F._age = lambda pid: None
+    ASKED.clear()
+    check([o["id"] for o in F.find()] == ["stale_server"] and len(ASKED) > 1, "its age can't be told: asked again for a while, then offered", len(ASKED))
+    F._answers = lambda: len(ASKED) > 2 or bool(ASKED.append(1))
+    ASKED.clear()
+    check(F.find() == [], "…and not offered when it answers in that time")
+    import luke_fix
+    import subprocess
+    import time
+    from importlib import reload
+    F = reload(luke_fix)
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"], creationflags=0x08000000 if os.name == "nt" else 0)
+    try:
+        time.sleep(0.3)
+        a = F._age(p.pid)
+        check(a is None or 0 <= a < 15, "a process's real age is read (or not known)", a)
+    finally:
+        p.kill()
+        p.wait()
+    # every kind of row takes what the checks give it: a row with a fix crashed the whole doctor on Linux without notify-send
+    import ast
+    import inspect
+    calls = [n for n in ast.walk(ast.parse((IFACE / "doctor.py").read_text(encoding="utf-8"))) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "r" and n.func.attr in ("ok", "warn", "fail", "info")]
+    wrong = []
+    for n in calls:
+        try:
+            inspect.signature(getattr(D.Report, n.func.attr)).bind(None, *n.args, **{k.arg: 0 for k in n.keywords})
+        except TypeError as e:
+            wrong.append(f"line {n.lineno}: {e}")
+    check(len(calls) > 30 and not wrong, "every row the doctor writes is one it can write", (len(calls), wrong))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 print(f"{ok} passed, {bad} failed")

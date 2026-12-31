@@ -63,8 +63,8 @@ def make_channel_key(path=None):
 
 
 def channel_key_ok(given):
-    import hmac
-    return bool(_CHAN_KEY["v"]) and hmac.compare_digest(str(given or ""), _CHAN_KEY["v"])
+    import luke_events
+    return luke_events.same_key(given, _CHAN_KEY["v"])
 
 
 def channel_poll(cid, cwd, pid, acks=(), alive=lambda: True, tag=""):

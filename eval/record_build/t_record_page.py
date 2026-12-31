@@ -92,6 +92,12 @@ def record_route(rt):
     ST["gets"].append({k: v[0] for k, v in q.items()})
     tab = (q.get("tab") or ["actions"])[0]
     items = [dict(a) for a in (ACTS if tab == "actions" else SENT)]
+    if ST.get("many"):                                    # a full day, with lines as long as real ones
+        items = [dict(items[n % len(items)], id="m%010d" % n, can_undo=n % 3 == 0) for n in range(30)]
+        if tab == "actions":
+            for a in items:
+                a.update(line="I passed in: “Use the Write tool to create a file named two.txt containing the word two. Do nothing else…”",
+                         said="tell kestrel forge to write the word two in a new file, whatever it is asking for")
     for a in items:
         if a["id"] in [u for u, okk in ST.get("done", [])]:
             a.update(undone=True, can_undo=False)
@@ -214,7 +220,8 @@ with sync_playwright() as pw:
     check(page.text_content("#recSum") == "14 requests left this PC today, the first at 08:12.", f"header sentence ({page.text_content('#recSum')})")
     check(page.evaluate("localStorage.getItem('luke.deskView')") == "record", "the choice is remembered")
     r = rows(page)
-    check(hm(NOW - 60) in r[0] and "Always allowed now: npm test" in r[0] and "your words: “always allow npm test in heron yard”" in r[0],
+    # (changed on purpose 1.3.1 polish: "Your words:" in sentence case, as the web app writes it)
+    check(hm(NOW - 60) in r[0] and "Always allowed now: npm test" in r[0] and "Your words: “always allow npm test in heron yard”" in r[0],
           f"time · line · your words ({r[0]})")
     check("From the phone" in r[1] and "Waited for your yes" in r[2] and "Undone" in r[3], "who, result and undone are said")
     sc = page.evaluate("getComputedStyle(document.querySelector('#recList .recsaid')).color")
@@ -287,6 +294,31 @@ with sync_playwright() as pw:
     ctx.close()
 
     # ================================================================ narrow (390 px): a view of its own, with Back
+    # ---------------------------------------------------------------- a full day: more rows than the panel holds
+    # The user's own day (2026-12-21): .reclist is a height-limited flex column, and each row's min-height let it shrink
+    # to 44 px, so the longer rows were drawn over the ones below. Four short rows never filled the panel.
+    for shape in ({"width": 1400, "height": 900}, {"width": 390, "height": 844}):
+        ST["many"] = True
+        ctx = br.new_context(viewport=shape)
+        page = PG["page"] = ctx.new_page()
+        setup(ctx)
+        page.goto(BASE + "/", wait_until="load")
+        until(lambda: page.evaluate("typeof recordOpen==='function'"))
+        page.wait_for_timeout(1500)
+        page.evaluate("recordOpen('actions')")
+        for tab, sel in (("actions", ".recrow"), ("sent", ".recrow.sent")):
+            page.evaluate("t => recTab(t)", tab)
+            check(until(lambda: page.evaluate("s => document.querySelectorAll('#recList '+s).length", sel) == 30, 6),
+                  f"{shape['width']} px, {tab}: thirty rows are drawn")
+            bad = page.evaluate("""() => { const rows=[...document.querySelectorAll('#recList .recrow')], out=[];
+              rows.forEach((r,i) => { const b=r.getBoundingClientRect(), n=rows[i+1];
+                [...r.children].forEach(c => { if (c.getBoundingClientRect().bottom > b.bottom + 8) out.push([i, 'spills', c.className]); });
+                if (n && n.getBoundingClientRect().top < b.bottom - 1) out.push([i, 'overlaps the next']); });
+              return out; }""")
+            check(not bad, f"  ... no row runs over the next ({len(bad)}: {bad[:3]})")
+        ctx.close()
+    ST["many"] = False
+
     ctx = br.new_context(viewport={"width": 390, "height": 844})
     setup(ctx)
     page = ctx.new_page()

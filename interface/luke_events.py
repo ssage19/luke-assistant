@@ -363,9 +363,16 @@ def make_key(path):
     return bool(_KEY["v"])
 
 
-def key_ok(given):
+def same_key(given, want):
+    """True when `given` is the key `want`, compared in constant time; never while no key is in force. Compared as
+    bytes: hmac.compare_digest raises TypeError on a str with a non-ASCII character (a header can carry one).
+    The one check for the events key and the channel's key (luke_channels.channel_key_ok)."""
     import hmac
-    return bool(_KEY["v"]) and hmac.compare_digest(str(given or ""), _KEY["v"])
+    return bool(want) and hmac.compare_digest(str(given or "").encode("utf-8"), str(want).encode("utf-8"))
+
+
+def key_ok(given):
+    return same_key(given, _KEY["v"])
 
 
 def _snapshot():

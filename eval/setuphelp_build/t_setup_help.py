@@ -96,7 +96,7 @@ class Stand:
             return j({"channels": []})
         if any(x in u for x in ("/chat/completions", "/speak", "/term/open", "/term/answer", "/term/send", "/term/close", "/transcribe",
                                 "/session_start", "/session_send", "/term/notify", "/brain/act", "/brain/warm", "/wake_listen", "/model",
-                                "/memory", "/vocab", "/access", "/update")) and m == "POST":
+                                "/memory", "/vocab", "/access", "/update", "/brain/care/claim")) and m == "POST":
             return j({})
         return rt.fallback()
 
@@ -370,6 +370,8 @@ with sync_playwright() as pw:
           f"a match inside Advanced opens it ({r['rows']})")
     r = search("diagnostics")
     check(any(x.startswith("Copy Diagnostics") for x in r["rows"]), f"buttons are found too ({r['rows']})")
+    r = search("fix")                                   # added 1.3.1: Check This PC is in the search index
+    check(any(x.startswith("Check This PC") for x in r["rows"]), f"Check This PC is found by what it does ('fix' -> {r['rows']})")
     r = search("phones")
     check(r["nav"] == ["Phones"] and any(x.startswith("Phones") for x in r["rows"]), f"a section's name shows that section ({r})")
     r = search("zzqx")

@@ -6,6 +6,7 @@ Luke's. Recurring events are expanded with dateutil (already in requirements.txt
 """
 import base64
 import datetime as dt
+import ipaddress
 import re
 import ssl
 import urllib.parse
@@ -214,6 +215,10 @@ def _https_or_loopback(url):
     return u.scheme == "http" and (u.hostname or "") in ("127.0.0.1", "localhost", "::1")
 
 
+def _loopback(url):
+    return (urllib.parse.urlsplit(url).hostname or "") in ("127.0.0.1", "localhost", "::1")
+
+
 def normal_url(url):
     url = (url or "").strip()
     if url.lower().startswith("webcal://"):
@@ -230,9 +235,95 @@ def url_problem(url):
     return ""
 
 
+# ---------- recognising a pasted link (1.3.1, roadmap item 32) ----------
+# Where each provider keeps the private link (eval/setup_research/facts.json: the menu paths are from each provider's
+# own help pages; the link shapes are only partly confirmed there, so anything else is read as a plain calendar link).
+CAL_PROVIDERS = {
+    "google": {"name": "Google Calendar", "where": "Settings › your calendar › Integrate calendar › Secret address in iCal format.",
+               "help_url": "https://support.google.com/calendar/answer/37648", "page": "https://calendar.google.com/calendar/r/settings"},
+    "outlook": {"name": "Outlook", "where": "Settings › Calendar › Shared calendars › Publish a calendar, then copy the ICS link.",
+                "help_url": "https://support.microsoft.com/en-us/office/share-your-calendar-in-outlook-com-7ecef8ae-139c-40d9-bae2-a23977ee58d5",
+                "page": "https://outlook.live.com/calendar/0/options/calendar/SharedCalendars"},
+    "icloud": {"name": "iCloud Calendar", "where": "The calendar’s info › Public Calendar › Share Link (or Copy on iCloud.com).",
+               "help_url": "https://support.apple.com/guide/icloud/share-a-calendar-mm6b1a9479/icloud", "page": "https://www.icloud.com/calendar/"},
+    "fastmail": {"name": "Fastmail", "where": "Settings › Calendars › edit the calendar › Publish, with full event details.",
+                 "help_url": "https://www.fastmail.com/help/articles/360060590793/calendar-sharing-via-public-url/", "page": ""},
+    "proton": {"name": "Proton Calendar", "where": "Settings › Calendars › the calendar › Share with anyone › Create link › Full view.",
+               "help_url": "https://proton.me/support/share-calendar-via-link", "page": ""},
+    "ics": {"name": "Calendar link", "where": "", "help_url": "", "page": ""},
+}
+
+
+def recognise(url):
+    """A pasted calendar link -> {ok, url (https), provider, name, secret, note, error?, where, help_url}. Nothing is
+    fetched here. A link that cannot work (an http address, Outlook's web-view link, Google's page link) has ok False
+    and says which link to copy instead."""
+    raw = (url or "").strip()
+    u = normal_url(raw)
+    why = url_problem(raw)
+    parts = urllib.parse.urlsplit(u) if not why else None
+    host = ((parts.hostname if parts else "") or "").lower()
+    path = (parts.path if parts else "") or ""
+    key, note, err, secret = "ics", "", "", False
+    if host == "calendar.google.com":
+        key = "google"
+        if "/calendar/ical/" not in path:
+            err = "That's the link to the calendar's page. Copy the “Secret address in iCal format” instead."
+        elif "/public/" in path:
+            note = "This is the public address: it shows events only if the calendar is public. The secret address always works."
+        else:
+            secret = "/private-" in path
+    elif host in ("outlook.office365.com", "outlook.live.com", "outlook.office.com") and "/owa/calendar/" in path:
+        key = "outlook"
+        if path.lower().endswith((".html", ".htm")):
+            err = "That's the link for viewing in a browser. Copy the ICS link from the same place instead."
+        else:
+            note = "Publish it with “Can view all details”, or Luke sees only when you're busy."
+    elif re.fullmatch(r"p\d+-caldav\.icloud\.com", host) and path.startswith("/published/"):
+        key, note = "icloud", "Anyone with this link can see the whole calendar, so keep it to yourself."
+    elif host == "user.fm" and path.startswith("/calendar/v1-"):
+        key = "fastmail"
+    elif host == "calendar.proton.me" and "/api/calendar/v1/url/" in path:
+        key, note = "proton", "Proton may take up to eight hours to show changes through a link."
+    p = CAL_PROVIDERS[key]
+    out = {"ok": not (why or err), "url": u if not why else "", "provider": key, "name": p["name"], "secret": secret,
+           "note": note, "where": p["where"], "help_url": p["help_url"]}
+    if why or err:
+        out["error"] = why or err
+    return out
+
+
+def free_busy_only(evs):
+    """True when every event read has no title or is only "Busy"/"Free": a link published without details."""
+    return bool(evs) and all(re.fullmatch(r"(?i)\s*(busy|free|tentative|out of office|\(no title\)|)\s*", e.get("title") or "") for e in evs)
+
+
+def _inside(url):
+    """Does this address name this PC or a machine on a home network? (names are not looked up)"""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not ip.is_global
+
+
+class _CheckedHops(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed (calendars move between hosts), but each new address passes the pasted one's check:
+    https, or plain http only when both ends are this PC. A public link never leads to an address inside this network."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.get_method() == "GET":
+            if not _https_or_loopback(newurl) or (newurl.lower().startswith("http:") and not _loopback(req.full_url)):
+                raise ValueError("the link leads on to an address that isn't secure; it must be https")
+            if _inside(newurl) and not _inside(req.full_url):
+                raise ValueError("the link leads on to an address inside your own network, so I stopped there")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _open(req, timeout=25):
-    ctx = ssl.create_default_context()
-    return urllib.request.urlopen(req, timeout=timeout, context=ctx) if req.full_url.startswith("https") else urllib.request.urlopen(req, timeout=timeout)
+    return urllib.request.build_opener(_CheckedHops, urllib.request.HTTPSHandler(context=ssl.create_default_context())).open(req, timeout=timeout)
 
 
 def _read(resp):
@@ -270,6 +361,9 @@ def _caldav(url, user, secret, start, end):
 
 def events(cfg, secret, start, end):
     how = (cfg or {}).get("how") or "ics"
+    if how in ("microsoft", "google"):    # a signed-in account (1.3.1): titles, times and places only
+        import luke_connect_cloud
+        return luke_connect_cloud.events(cfg, start, end)
     url = (cfg or {}).get("url") or ""
     if url_problem(url):
         raise ValueError(url_problem(url))
@@ -277,15 +371,50 @@ def events(cfg, secret, start, end):
     return expand(parse(text), start, end)
 
 
+def _err(e):
+    if isinstance(e, urllib.error.HTTPError):
+        return {401: "The calendar refused the user name or password.", 403: "The calendar refused access.",
+                404: "Nothing was found at that address."}.get(e.code, f"The calendar answered {e.code}.")
+    return f"Couldn't read the calendar ({str(e)[:120] or type(e).__name__})."
+
+
+def _connected(n):
+    return f"Connected. {n} event{'s' if n != 1 else ''} in the next seven days."
+
+
 def test(cfg, secret):
     """-> (ok, sentence)."""
+    if (cfg or {}).get("how") in ("microsoft", "google"):
+        import luke_connect_cloud
+        return luke_connect_cloud.cal_test(cfg)
     now = dt.datetime.now().astimezone()
     try:
         evs = events(cfg, secret, now, now + dt.timedelta(days=7))
-    except urllib.error.HTTPError as e:
-        return False, {401: "The calendar refused the user name or password.", 403: "The calendar refused access.",
-                       404: "Nothing was found at that address."}.get(e.code, f"The calendar answered {e.code}.")
+    except (OSError, ValueError, ET.ParseError) as e:          # HTTPError is an OSError
+        return False, _err(e)
+    return True, _connected(len(evs))
+
+
+BUSY_FIX = {"outlook": "Publish it again with “Can view all details”.", "fastmail": "Switch its link to full event details.",
+            "proton": "Make a Full view link instead."}
+
+
+def check_link(url):
+    """POST /connect/callink: recognise a pasted link and read it once now (nothing is saved). -> recognise()'s answer
+    plus `test` (the sentence a saved connection's test gives) or `error`; a link that shows only busy times says so."""
+    r = recognise(url)
+    if not r["ok"]:
+        return r
+    now = dt.datetime.now().astimezone()
+    try:
+        evs = events({"how": "ics", "url": r["url"]}, "", now, now + dt.timedelta(days=30))
     except (OSError, ValueError, ET.ParseError) as e:
-        return False, f"Couldn't read the calendar ({str(e)[:120] or type(e).__name__})."
-    n = len(evs)
-    return True, f"Connected. {n} event{'s' if n != 1 else ''} in the next seven days."
+        r.update(ok=False, error=_err(e))
+        if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404) and r["provider"] != "ics":
+            r["error"] += " The link may have been reset; copy it again."
+        return r
+    week = now + dt.timedelta(days=7)
+    r["test"] = _connected(sum(1 for e in evs if e["start"] < week))
+    if free_busy_only(evs):
+        r["note"] = ("This link shows only when you're busy, not what the events are. " + BUSY_FIX.get(r["provider"], "")).strip()
+    return r

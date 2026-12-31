@@ -163,7 +163,7 @@ object Notifier {
                 .setAuthenticationRequired(true).build()
         }
         if (item.event == "asking" && item.sessionId.isNotEmpty() && item.sig.isNotEmpty()) {
-            val room = if (item.free > 0) 2 else 3
+            val room = if (!item.whole) 0 else if (item.free > 0) 2 else 3       // 1.3.1: a command shown in part is opened, not answered here
             item.options.take(room).forEachIndexed { i, o ->
                 val pi = PendingIntent.getBroadcast(ctx, nid + 10 + i,
                     base(ActionReceiver.ACTION_ANSWER, 10 + i).putExtra(ActionReceiver.EXTRA_N, o.n).putExtra(ActionReceiver.EXTRA_LABEL, o.label),
@@ -183,7 +183,10 @@ object Notifier {
                     b.addAction(NotificationCompat.Action.Builder(0, label, pi).setAuthenticationRequired(true).build())
                 }
             }
-            b.addAction(typedAction("Reply", base(ActionReceiver.ACTION_REPLY, 30), 30))
+            // 1.3.1: with the question it shows, so a reply typed later never answers another one; an answer brought back
+            // or a finished run asks nothing, and a reply to it still goes
+            b.addAction(typedAction("Reply", base(ActionReceiver.ACTION_REPLY, 30)
+                .putExtra(ActionReceiver.EXTRA_ASK, if (item.event == "needs_you") item.askId else ""), 30))
         }
         runCatching { NotificationManagerCompat.from(ctx).notify(nid, b.build()) }
     }
@@ -249,6 +252,13 @@ object Notifier {
             }
         runCatching { NotificationManagerCompat.from(ctx).notify(nid, b.build()) }
     }
+
+    /** Opens Luke at a session or project: under the line that says why an answer did not go (1.3.1). */
+    fun openPending(ctx: Context, nid: Int, sessionId: String, projectId: String): PendingIntent =
+        PendingIntent.getActivity(ctx, nid, Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (sessionId.isNotBlank()) putExtra(EXTRA_SESSION, sessionId) else putExtra(EXTRA_PROJECT, projectId)
+        }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun openIntent(ctx: Context, projectId: String, answer: Boolean, askId: String) =
         Intent(ctx, MainActivity::class.java).apply {

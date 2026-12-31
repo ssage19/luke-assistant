@@ -12,7 +12,7 @@
 // the "More providers" ids, POST /setup/key {provider, key?, base_url?} -> {ok, error?, models?}, POST
 // /setup/key/forget {provider}, POST /setup/cli/install|login {provider}, POST /setup/claude/logout, /setup/state
 // .local.local_model / .local.folders. Each is optional: a missing route is said in words, never a failure.
-const WIZ={avail:null, st:null, open:false, sheet:'', step:'hello', choice:'', prov:'', localPick:null, svcOk:{}, svcModels:{},
+const WIZ={avail:null, st:null, open:false, sheet:'', step:'hello', choice:'', prov:'', localPick:null, svcOk:{}, svcModels:{}, url:'',
   name:'', applied:null, micOk:false, mic:false, rec:null, peak:0, heardOnce:false, phone:'', phoneTimer:null, polls:{}, lineRaf:0, busy:false};
 const WZ_STEPS=['hello','model','mic','phone','done'], WZ_NAMES={hello:'Hello', model:'Model', mic:'Microphone', phone:'Phone', done:'Done'};
 
@@ -29,6 +29,7 @@ async function setupApi(path, body){
     return d||{ok:false, error:'an empty answer'}; }
   return {ok:false, error:'my server refused the page’s key'}; }
 const setupOk=d=>!!(d&&d.ok!==false&&!d._missing&&!d._down);
+const whyOf=d=>String((d&&d.error)||'no answer').trim().replace(/\.$/,'');      // some of the server's reasons are whole sentences: the page adds the one full stop
 async function setupState(){ const st=await setupApi('/setup/state'); if(st && typeof st.done==='boolean'){ WIZ.st=st; return st; } return null; }
 
 // ---- the providers: what each is called, what it costs, how it connects
@@ -74,29 +75,53 @@ function choiceOffered(c){ const ps=c.provs.filter(offered); if(!ps.length) retu
 function choiceCost(c){ const ps=c.provs.filter(offered);
   if(c.id==='claude_code') return PROV.claude_code.cost;
   if(c.id==='openrouter') return 'Billed per use by OpenRouter.';
-  if(c.id==='localserver') return 'Free; runs on this PC.';
+  if(c.id==='localserver') return 'Free when it runs on this PC.';
   if(c.id==='local'){ const g=((WIZ.st||{}).hardware||{}).gpu; return g?`Free; uses this PC’s ${g.vram_gb} GB of graphics memory.`:'Free, but slow without a graphics card.'; }
   if(ps.length>1) return c.id==='openai'?'Your ChatGPT plan’s limits, or billed per use with a key.':'Your Google account’s allowance, or billed per use with a key.';
   return PROV[ps[0]].cost; }
 function provChoice(p){ if(p==='openai_api'||p==='openai_codex') return 'openai'; if(p==='gemini_api'||p==='gemini_cli') return 'gemini';
   if(p==='anthropic_api') return 'anthropic';
-  if(p==='openai_compatible'){ const u=String(provInfo(p).base_url||''); return /openrouter/i.test(u)?'openrouter':'localserver'; }
+  if(p==='openai_compatible'){ return isRouterUrl(provInfo(p).base_url)?'openrouter':'localserver'; }
   return p; }
+// An address decides which server answers: OpenRouter, one on this PC, or one somewhere else (luke_providers.leaves_pc).
+const isRouterUrl=u=>/(?:^|[/.])openrouter\.ai(?:[:/]|$)/i.test(String(u||''));
+function onThisPC(u){ try{ const h=new URL(String(u||'')).hostname.replace(/^\[|\]$/g,'').toLowerCase(); return h==='localhost'||h==='::1'||/^127(?:\.\d{1,3}){3}$/.test(h); }catch(e){ return false; } }
+const urlHost=u=>{ try{ return new URL(String(u||'')).host; }catch(e){ return String(u||''); } };
+const sameUrl=(a,b)=>String(a||'').trim().replace(/\/+$/,'').toLowerCase()===String(b||'').trim().replace(/\/+$/,'').toLowerCase();
+function provLeaves(p){ return p==='local'?false:p==='openai_compatible'?!onThisPC(provInfo(p).base_url):true; }
+// The company or server the words go to, by name.
+function provWhere(p){ if(p==='claude_code'||p==='anthropic_api') return 'Anthropic'; if(p==='openai_api'||p==='openai_codex') return 'OpenAI';
+  if(p==='gemini_api'||p==='gemini_cli') return 'Google'; if(p==='local') return 'this PC';
+  const u=provInfo(p).base_url; return isRouterUrl(u)?'OpenRouter':onThisPC(u)?'this PC':urlHost(u)||'that server'; }
 const planName=p=>p?String(p).charAt(0).toUpperCase()+String(p).slice(1):'';
 // Is this provider ready to answer (signed in, key saved, a model downloaded and the server there)?
 function provReady(p){ const x=provInfo(p);
   if(p==='claude_code') return !!(x.installed&&x.signed_in);
   if(p==='local'){ const l=(WIZ.st||{}).local||{}; return !!((l.models||[]).some(m=>m.ready) && l.server && l.server.installed); }
   if(PROV[p] && PROV[p].how==='signin') return !!(x.installed!==false && x.signed_in);
+  if(p==='openai_compatible') return compatReady(x.base_url);
   return !!(x.key_set || x.connected || WIZ.svcOk[p]); }
+// OpenRouter is ready with its key, any other server once it has answered at this very address: what is saved for one
+// address says nothing about another (choosing Ollama used to pass on OpenRouter's key, and the other way round).
+function compatReady(u){ const x=provInfo('openai_compatible'), mine=!!u && sameUrl(x.base_url,u);
+  if(WIZ.svcOk.compat && sameUrl(WIZ.svcOk.compat,u)) return true;
+  if(isRouterUrl(u)) return !!(presets().openrouter||{}).key_set || (mine && !!x.key_set);      // the server's own word on that very key, whichever server answers now
+  return mine && !!x.connected; }
+// The same for the card chosen in the wizard, whose address may not be the saved one.
+function wizReady(p){ return p==='openai_compatible' ? compatReady(wizSvcUrl()) : provReady(p); }
 const fmtGB=b=>(b/1073741824).toFixed(b>=10*1073741824?0:1);
 
 // ---- boot: shown only when the server has the routes and says setup is not done
 async function wizBoot(){
   const st=await Promise.race([setupState(), new Promise(r=>setTimeout(()=>r(null),4000))]);
   WIZ.avail=!!st; setupRows();
-  if(st && !st.done) wizOpen();
+  if(st && !st.done){ const why=provWhyNobody(true); wizOpen(why?{step:'model'}:{}); if(why) wzNote('wzModelNote', why, 'bad'); }
   return !!(st && !st.done); }
+
+// Nobody is chosen to answer because the settings could not be read (provider "" and the server's sentence about it), else
+// ''. here: for the wizard's own Model step, where "Choose in Settings, Model" is not where he is.
+function provWhyNobody(here){ const st=WIZ.st||{}, t=WIZ.avail&&st.provider===''?String(st.provider_error||'').trim():'';
+  return here&&t ? t.replace(/\s*Choose[^.]*\bin Settings, Model\.$/,'')+' Choose here.' : t; }
 
 // ---- opening and closing
 function wizOpen(opt){ opt=opt||{}; const w=$('wizard'); if(!w) return;
@@ -130,9 +155,11 @@ function wizShow(step, dir){ const w=$('wizard'), prev=WIZ.step; WIZ.step=step;
   $('wzBack').hidden=!!WIZ.sheet || i===0; $('wzSkip').hidden=!!WIZ.sheet || step==='hello' || step==='done';
   $('wzNext').textContent=WIZ.sheet ? wizSheetLabel() : step==='done' ? 'Start Using Luke' : 'Continue';
   if(dir && !quiet()){ w.classList.add('moving'); w.classList.toggle('back', dir<0); clearTimeout(WIZ.moveT); WIZ.moveT=setTimeout(()=>w.classList.remove('moving','back'),350); }
+  if(step!=='model') wzNote('wzModelNote','');
   if(step==='hello') wizHelloFill(); if(step==='model') wizModelFill(); if(step==='mic') wizMicFill(); if(step==='phone') wizPhoneFill(); if(step==='done') wizDoneFill();
   (step==='hello'||step==='done') ? lineStart(step==='hello'?'wzLine':'wzLine2') : lineStop();
-  setTimeout(()=>{ const h=w.querySelector('.wzstep.on .wzh'); if(h && !WIZ.sheet) h.focus({preventScroll:true}); else if(WIZ.sheet){ const c=[...w.querySelectorAll('.wzpanel:not([hidden]) input:not([type=radio]), .wzpanel:not([hidden]) button, .wzpanel:not([hidden]) summary')].find(x=>x.getClientRects().length); (c||$('wzClose')).focus({preventScroll:true}); } },40); }
+  setTimeout(()=>{ const a=document.activeElement; if(a && a.closest('#wizard .wzpanel')) return;      // Continue was pressed at once and has put the focus on what is missing
+    const h=w.querySelector('.wzstep.on .wzh'); if(h && !WIZ.sheet) h.focus({preventScroll:true}); else if(WIZ.sheet){ const c=[...w.querySelectorAll('.wzpanel:not([hidden]) input:not([type=radio]), .wzpanel:not([hidden]) button, .wzpanel:not([hidden]) summary')].find(x=>x.getClientRects().length); (c||$('wzClose')).focus({preventScroll:true}); } },40); }
 function wizSheetLabel(){ const p=WIZ.prov||WIZ.sheet; return p==='local'?'Use This Model':p==='claude_code'?'Use My Claude Account':PROV[p]&&PROV[p].how==='signin'?'Use This Account':p==='openai_compatible'&&WIZ.choice==='localserver'?'Use This Server':'Use This Key'; }
 $('wzBack').onclick=()=>{ const i=WZ_STEPS.indexOf(WIZ.step); if(i>0) wizShow(WZ_STEPS[i-1],-1); };
 $('wzSkip').onclick=()=>{ const i=WZ_STEPS.indexOf(WIZ.step); if(i<WZ_STEPS.length-1) wizShow(WZ_STEPS[i+1],1); };
@@ -199,16 +226,24 @@ function wizChoose(choice, prov, quietly){ const c=WZ_CHOICES.find(x=>x.id===cho
   if(panel==='claude_code') wizClaudeFill(); else if(panel==='local') wizLocalFill(); else wizSvcFill();
   if(WIZ.sheet) $('wzNext').textContent=wizSheetLabel();
   wzNote('wzModelNote',''); }
+// Continue stays on the Model step: why is said beside the button, and the panel that puts it right comes into view with
+// the focus on its first control.
+function wizStay(why){ wzNote('wzModelNote', why, 'bad');
+  const p=document.querySelector('#wizard .wzpanel:not([hidden])'); if(!p) return false;
+  try{ p.scrollIntoView({block:p.offsetHeight>$('wzBody').clientHeight?'start':'center', behavior:quiet()?'auto':'smooth'}); }catch(e){}
+  const c=[...p.querySelectorAll('input:not([type=radio]), select, button:not(.howbtn), summary')].find(x=>x.getClientRects().length && !x.disabled);
+  if(c) c.focus({preventScroll:true});
+  return false; }
 // Continue on the Model step: the chosen provider, if it is ready, becomes the one Luke uses.
 async function wizModelApply(){ const p=WIZ.prov;
-  if(!p){ wzNote('wzModelNote','Pick one, or skip this for now.','bad'); return false; }
+  if(!p) return wizStay('Pick one, or skip this for now.');
   if(p==='local') return await wizLocalApply();
-  if(!provReady(p)){ wzNote('wzModelNote', PROV[p].how==='signin'?'Sign in first, or skip this for now.':(WIZ.choice==='localserver'?'Connect to the server first, or skip this for now.':'Check and save a key first, or skip this for now.'),'bad'); return false; }
+  if(!wizReady(p)) return wizStay((PROV[p].how==='signin'?(provInfo(p).installed===false?`Install ${p==='claude_code'?'Claude Code':PROV[p].tool||'it'} first`:'Sign in first'):WIZ.choice==='localserver'?'Connect to the server first':'Check and save a key first')+(WIZ.sheet?'.':', or skip this for now.'));
   const body={provider:p}; const m=$('wz-svcmodel'); if(PROV[p].how!=='signin'&&p!=='anthropic_api'&&!$('wzSvcModelF').hidden&&m.value) body.model=m.value;
   if(p==='openai_compatible') body.base_url=wizSvcUrl();
   return await wizApply(body); }
 async function wizApply(body){ const d=await setupApi('/setup/provider', body);
-  if(!setupOk(d)){ wzNote('wzModelNote','That didn’t take: '+(d.error||'no answer')+'.','bad'); return false; }
+  if(!setupOk(d)) return wizStay('That didn’t take: '+whyOf(d)+'.');
   WIZ.applied=Object.assign({}, body); await refreshProvider(); return true; }
 
 // Claude account: install Claude Code if missing, then sign in (the browser opens); the page watches /setup/state.
@@ -219,21 +254,23 @@ function wizClaudeFill(){ const c=provInfo('claude_code'), s=$('wzClaudeState');
   else s.innerHTML=`<span class="ok">Signed in</span>${c.plan?', '+esc(planName(c.plan))+' plan':''}.`; }
 $('wzClaudeInstall').onclick=async()=>{ const b=$('wzClaudeInstall'); b.disabled=true; wzNote('wzClaudeNote','');
   const d=await setupApi('/setup/claude/install',{});
-  if(!setupOk(d)){ wzNote('wzClaudeNote','It didn’t install: '+(d.error||'no answer')+'.','bad'); b.disabled=false; return; }
+  if(!setupOk(d)){ wzNote('wzClaudeNote','It didn’t install: '+whyOf(d)+'.','bad'); b.disabled=false; return; }
   const r=await wizJob(d.job, $('wzClaudeProg'), 'Installing Claude Code');
-  b.disabled=false; if(!r.ok){ wzNote('wzClaudeNote','It didn’t install: '+r.error+'. Try again, or install Claude Code yourself and press Sign In.','bad'); return; }
+  b.disabled=false; if(!r.ok){ wzNote('wzClaudeNote','It didn’t install: '+whyOf(r)+'. Try again, or install Claude Code yourself and press Sign In.','bad'); return; }
   await setupState(); wizClaudeFill(); pulse($('wzClaudeState')); };
 $('wzClaudeLogin').onclick=()=>wizLogin('claude_code', '/setup/claude/login', {}, $('wzClaudeState'), 'wzClaudeNote', wizClaudeFill);
 async function wizLogin(p, route, body, stateEl, noteId, fill){ wzNote(noteId,'');
   const d=await setupApi(route, body);
-  if(!setupOk(d)){ wzNote(noteId,'Sign-in didn’t start: '+(d.error||'no answer')+'.','bad'); return; }
+  if(!setupOk(d)){ wzNote(noteId,'Sign-in didn’t start: '+whyOf(d)+'.','bad'); return; }
   stateEl.textContent='Finish signing in in your browser. I’ll notice when you’re done.';
   clearInterval(WIZ.polls[p]); const t0=Date.now();
   WIZ.polls[p]=setInterval(async()=>{ if(Date.now()-t0>300000){ clearInterval(WIZ.polls[p]); wzNote(noteId,'I didn’t see a sign-in within five minutes. Press Sign In to try again.','bad'); fill(); return; }
     await setupState(); if(provInfo(p).signed_in){ clearInterval(WIZ.polls[p]); fill(); pulse(stateEl); setupRows(); } }, 2000); }
 
 // One panel for every key or sign-in service.
-function wizSvcUrl(){ return $('wz-url').value.trim(); }
+// OpenRouter's address is fixed; the field is only for a server of his own, and keeps what he typed.
+function wizSvcUrl(){ return WIZ.choice==='openrouter' ? (presets().openrouter||PRESET_DEF.openrouter).base_url : $('wz-url').value.trim(); }
+const localSrvWhere=u=>onThisPC(u)?'Free; nothing leaves this PC.':`What you say goes to ${urlHost(u)||'that server'}.`;
 function wizSvcFill(){ const c=WZ_CHOICES.find(x=>x.id===WIZ.choice), p=WIZ.prov, P=PROV[p]||{}, x=provInfo(p);
   const ps=c.provs.filter(offered), ways=$('wzSvcWays');
   ways.hidden=ps.length<2 || !!WIZ.sheet;
@@ -243,8 +280,7 @@ function wizSvcFill(){ const c=WZ_CHOICES.find(x=>x.id===WIZ.choice), p=WIZ.prov
   const pre=presets(), local=pre.ollama&&pre.ollama.running?pre.ollama:pre.lmstudio&&pre.lmstudio.running?pre.lmstudio:(pre.ollama||PRESET_DEF.ollama);
   $('wzSvcSign').hidden=!signin; $('wzSvcKey').hidden=signin||isLocalSrv; $('wzSvcUrlF').hidden=!isLocalSrv; $('wzSvcSave').hidden=signin;
   $('wzSvcSave').textContent=isLocalSrv?'Connect':'Check & Save';
-  if(isLocalSrv && !$('wz-url').value) $('wz-url').value=(p==='openai_compatible'&&x.base_url&&!/openrouter/i.test(x.base_url))?x.base_url:local.base_url;
-  if(isRouter) $('wz-url').value=pre.openrouter.base_url;
+  if(isLocalSrv && (!$('wz-url').value.trim() || isRouterUrl($('wz-url').value))) $('wz-url').value=(x.base_url&&!isRouterUrl(x.base_url))?x.base_url:local.base_url;
   const url=isRouter?pre.openrouter.key_url:(P.url||'');
   $('wzKeyWhere').textContent=isRouter?'Make a key on OpenRouter.':(P.where||'Make a key.'); $('wzKeyOpen').dataset.url=url; $('wzKeyOpen').hidden=!url;
   $('wz-key').placeholder=isRouter?'sk-or-…':(P.hint||'Your key'); $('wz-key').value=''; $('wz-key').classList.remove('bad');
@@ -252,11 +288,16 @@ function wizSvcFill(){ const c=WZ_CHOICES.find(x=>x.id===WIZ.choice), p=WIZ.prov
   const s=$('wzSvcState');
   if(signin){ $('wzSvcInstall').hidden=x.installed!==false; $('wzSvcInstall').textContent='Install '+(P.tool||'it'); $('wzSvcLogin').hidden=x.installed===false||!!x.signed_in;
     s.innerHTML=x.signed_in?`<span class="ok">Signed in</span>${x.plan?', '+esc(planName(x.plan))+' plan':''}. ${esc(P.cost)}`:esc(`Signs in through ${P.tool||'the maker’s own program'}; your browser opens for it. ${P.cost}`); }
-  else if(isLocalSrv) s.textContent=(local.running?`${local.id==='lmstudio'?'LM Studio':'Ollama'} is running on this PC. `:'Start Ollama or LM Studio, then connect. ')+'Free; nothing leaves this PC.';
-  else s.innerHTML=(provReady(p)?'<span class="ok">A key is saved.</span> Paste a new one to replace it. ':'')+esc(isRouter?'Billed per use by OpenRouter.':P.cost);
+  else if(isLocalSrv) wizLocalSrvState();
+  else s.innerHTML=(wizReady(p)?'<span class="ok">A key is saved.</span> Paste a new one to replace it. ':'')+esc(isRouter?'Billed per use by OpenRouter.':P.cost);
   wizSvcModels(p); }
-function wizSvcModels(p){ const f=$('wzSvcModelF'), sel=$('wz-svcmodel'), x=provInfo(p);
-  const list=WIZ.svcModels[p]||(Array.isArray(x.models)?x.models:[]);
+function wizLocalSrvState(){ const pre=presets(), u=wizSvcUrl(), run=[['ollama','Ollama'],['lmstudio','LM Studio']].find(([id])=>pre[id]&&pre[id].running&&onThisPC(u));
+  $('wzSvcState').textContent=(run?run[1]+' is running on this PC. ':onThisPC(u)?'Start Ollama or LM Studio, then connect. ':'')+localSrvWhere(u); }
+$('wz-url').addEventListener('input',()=>{ if(WIZ.choice==='localserver'){ wizLocalSrvState(); wizSvcModels(WIZ.prov); } });
+// The models a key or a server gave. For an OpenAI-compatible server, only those of the address on the card.
+function wizSvcModels(p){ const f=$('wzSvcModelF'), sel=$('wz-svcmodel'), x=provInfo(p), compat=p==='openai_compatible', u=compat?wizSvcUrl():'';
+  const list=compat ? (WIZ.svcModels.compat&&sameUrl(WIZ.svcOk.compat,u)?WIZ.svcModels.compat:sameUrl(x.base_url,u)&&Array.isArray(x.models)?x.models:[])
+    : WIZ.svcModels[p]||(Array.isArray(x.models)?x.models:[]);
   if(p==='anthropic_api'||!list.length){ f.hidden=true; return; }
   f.hidden=false; sel.innerHTML=''; list.forEach(m=>{ const id=typeof m==='string'?m:m.id; sel.add(new Option(typeof m==='string'?m:(m.name||m.id), id)); });
   if(x.model && list.some(m=>(m.id||m)===x.model)) sel.value=x.model;
@@ -267,19 +308,21 @@ const keyCheck=(p,v)=>{ if(!v) return 'Paste the key first.'; if(/\s/.test(v)) r
 $('wz-key').addEventListener('blur',()=>{ const v=$('wz-key').value.trim(); if(!v) return; const m=keyCheck(WIZ.prov,v); $('wz-key').classList.toggle('bad',!!m); wzNote('wz-keyNote', m||'Looks right. Check & Save tests it with the service.', m?'bad':''); });
 const urlCheck=v=>!v?'Write the server’s address.':/^https?:\/\/[^\s/]+/i.test(v)?'':'Write it as http://host:port/v1.';
 $('wz-url').addEventListener('blur',()=>{ const m=urlCheck(wizSvcUrl()); $('wz-url').classList.toggle('bad',!!m); wzNote('wz-urlNote',m,m?'bad':''); });
-$('wzSvcSave').onclick=async()=>{ const p=WIZ.prov, b=$('wzSvcSave'), key=$('wz-key').value.trim(), local=WIZ.choice==='localserver';
+$('wzSvcSave').onclick=async()=>{ const p=WIZ.prov, b=$('wzSvcSave'), url=wizSvcUrl(), key=$('wz-key').value.trim(), local=WIZ.choice==='localserver';
   if(local){ const m=urlCheck(wizSvcUrl()); if(m){ $('wz-url').classList.add('bad'); wzNote('wz-urlNote',m,'bad'); return; } }
-  else { const m=keyCheck(p,key); if(m){ $('wz-key').classList.add('bad'); wzNote('wz-keyNote',m,'bad'); $('wz-key').focus(); return; } }
+  else { if(!key && wizReady(p)){ wzNote('wz-keyNote', `A key is already saved. Press ${$('wzNext').textContent}, or paste a new one to replace it.`,'ok'); return; }
+    const m=keyCheck(p,key); if(m){ $('wz-key').classList.add('bad'); wzNote('wz-keyNote',m,'bad'); $('wz-key').focus(); return; } }
   b.disabled=true; wzNote('wzSvcNote', local?'Connecting…':'Checking the key…');
-  const body=p==='anthropic_api'?{key}:Object.assign({provider:p}, local?{}:{key}, p==='openai_compatible'?{base_url:WIZ.choice==='openrouter'?presets().openrouter.base_url:wizSvcUrl()}:{});
+  const body=p==='anthropic_api'?{key}:Object.assign({provider:p}, local?{}:{key}, p==='openai_compatible'?{base_url:url}:{});
   const d=await setupApi(p==='anthropic_api'?'/setup/anthropic/key':'/setup/key', body); b.disabled=false;
-  if(!setupOk(d)){ wzNote('wzSvcNote',(local?'I couldn’t reach it: ':'The key was refused: ')+(d.error||'no answer')+'.','bad'); return; }
-  $('wz-key').value=''; WIZ.svcOk[p]=true; if(Array.isArray(d.models)) WIZ.svcModels[p]=d.models;
+  if(!setupOk(d)){ wzNote('wzSvcNote',(local?'I couldn’t reach it: ':'The key was refused: ')+whyOf(d)+'.','bad'); return; }
+  $('wz-key').value=''; wzNote('wzModelNote',''); if(p==='openai_compatible'){ WIZ.svcOk.compat=url; WIZ.svcModels.compat=Array.isArray(d.models)?d.models:null; }
+  else { WIZ.svcOk[p]=true; if(Array.isArray(d.models)) WIZ.svcModels[p]=d.models; }
   await setupState(); wizSvcFill(); wzNote('wzSvcNote', local?'Connected.':'Key checked and saved.','ok'); pulse($('wzSvcState')); };
 $('wzSvcInstall').onclick=async()=>{ const p=WIZ.prov, b=$('wzSvcInstall'); b.disabled=true;
-  const d=await setupApi('/setup/cli/install',{provider:p}); if(!setupOk(d)){ b.disabled=false; wzNote('wzSvcNote','It didn’t install: '+(d.error||'no answer')+'.','bad'); return; }
+  const d=await setupApi('/setup/cli/install',{provider:p}); if(!setupOk(d)){ b.disabled=false; wzNote('wzSvcNote','It didn’t install: '+whyOf(d)+'.','bad'); return; }
   const r=await wizJob(d.job, $('wzSvcProg'), 'Installing'); b.disabled=false;
-  if(!r.ok){ wzNote('wzSvcNote','It didn’t install: '+r.error+'.','bad'); return; } await setupState(); wizSvcFill(); };
+  if(!r.ok){ wzNote('wzSvcNote','It didn’t install: '+whyOf(r)+'.','bad'); return; } await setupState(); wizSvcFill(); };
 $('wzSvcLogin').onclick=()=>wizLogin(WIZ.prov, '/setup/cli/login', {provider:WIZ.prov}, $('wzSvcState'), 'wzSvcNote', wizSvcFill);
 
 // A model on this PC: hardware, recommended downloads (marked when too big), any Hugging Face file, a folder of models.
@@ -324,13 +367,13 @@ const fileCheck=v=>!v?'':/\.gguf$/i.test(v)?'':'Luke runs GGUF files: the name e
 $('wzHfSave').onclick=async()=>{ const v=$('wz-hf').value.trim();
   if(!v||v.length<10||/\s/.test(v)){ $('wz-hf').classList.add('bad'); wzNote('wz-hfNote','Paste the whole token (it starts with hf_).','bad'); return; }
   $('wzHfSave').disabled=true; const d=await setupApi('/setup/hf/token',{token:v}); $('wzHfSave').disabled=false;
-  if(!setupOk(d)){ wzNote('wz-hfNote','The token was refused: '+(d.error||'no answer')+'.','bad'); return; }
+  if(!setupOk(d)){ wzNote('wz-hfNote','The token was refused: '+whyOf(d)+'.','bad'); return; }
   $('wz-hf').value=''; $('wz-hf').classList.remove('bad'); wzNote('wz-hfNote','Signed in to Hugging Face'+(d.user?' as '+d.user:'')+'.','ok'); await setupState(); };
 const pathCheck=v=>!v?'Write a folder, or pick one below.':/^(?:[a-z]:[\\/]|\\\\|\/|~)/i.test(v)?'':'Write the whole folder path, starting with its drive, such as D:\\Models.';
 $('wzScan').onclick=async()=>{ const v=$('wz-path').value.trim(), m=pathCheck(v);
   if(m){ $('wz-path').classList.add('bad'); wzNote('wz-pathNote',m,'bad'); return; } $('wz-path').classList.remove('bad');
   $('wzScan').disabled=true; wzNote('wz-pathNote','Looking for models…'); const d=await setupApi('/setup/local/scan',{path:v}); $('wzScan').disabled=false;
-  if(!setupOk(d)){ wzNote('wz-pathNote','I couldn’t look there: '+(d.error||'no answer')+'.','bad'); return; }
+  if(!setupOk(d)){ wzNote('wz-pathNote','I couldn’t look there: '+whyOf(d)+'.','bad'); return; }
   const ms=Array.isArray(d.models)?d.models:[]; WIZ.found=ms;
   wzNote('wz-pathNote', ms.length?`${ms.length} model${ms.length>1?'s':''} found. Used where they are; nothing is copied.`:'No GGUF models in that folder.', ms.length?'ok':'bad');
   $('wzFound').innerHTML=ms.map(x=>{ const meta=[x.size_gb!=null?x.size_gb+' GB':'', x.quant||'', x.params||'', x.format&&x.format!=='gguf'?x.format:''].filter(Boolean).join(' · ');
@@ -339,8 +382,8 @@ $('wzScan').onclick=async()=>{ const v=$('wz-path').value.trim(), m=pathCheck(v)
 $('wz-path').addEventListener('blur',()=>{ const v=$('wz-path').value.trim(); if(!v) return; const m=pathCheck(v); $('wz-path').classList.toggle('bad',!!m); wzNote('wz-pathNote',m||'Used where it is; nothing is copied.',m?'bad':''); });
 // Download: the model server first when it is missing, then the model; each with its own bar.
 async function wizEnsureServer(){ const l=((WIZ.st||{}).local)||{}; if(l.server&&l.server.installed) return true;
-  const d=await setupApi('/setup/local/server',{}); if(!setupOk(d)){ wzNote('wzDlNote','The model server didn’t download: '+(d.error||'no answer')+'.','bad'); return false; }
-  const r=await wizJob(d.job, $('wzSrvProg'), 'Model server'); if(!r.ok){ wzNote('wzDlNote','The model server didn’t download: '+r.error+'. Try again.','bad'); return false; }
+  const d=await setupApi('/setup/local/server',{}); if(!setupOk(d)){ wzNote('wzDlNote','The model server didn’t download: '+whyOf(d)+'.','bad'); return false; }
+  const r=await wizJob(d.job, $('wzSrvProg'), 'Model server'); if(!r.ok){ wzNote('wzDlNote','The model server didn’t download: '+whyOf(r)+'. Try again.','bad'); return false; }
   await setupState(); return true; }
 $('wzDownload').onclick=async()=>{ const b=$('wzDownload'); let pick=WIZ.localPick; const repo=$('wz-repo').value.trim(), file=$('wz-file').value.trim();
   if(repo||file){ const m=repoCheck(repo)||fileCheck(file)||(!repo?'Write the repository too.':!file?'Write the file’s name too.':'');
@@ -349,16 +392,16 @@ $('wzDownload').onclick=async()=>{ const b=$('wzDownload'); let pick=WIZ.localPi
   b.disabled=true; wzNote('wzDlNote','');
   try{ if(!(await wizEnsureServer())) return;
     const d=await setupApi('/setup/local/download',{repo:pick.repo, file:pick.file});
-    if(!setupOk(d)){ wzNote('wzDlNote','The download didn’t start: '+(d.error||'no answer')+'.','bad'); return; }
+    if(!setupOk(d)){ wzNote('wzDlNote','The download didn’t start: '+whyOf(d)+'.','bad'); return; }
     const r=await wizJob(d.job, $('wzDlProg'), pick.id);
-    if(!r.ok){ wzNote('wzDlNote','The download stopped: '+r.error+'. Press Download to try again.','bad'); return; }
+    if(!r.ok){ wzNote('wzDlNote','The download stopped: '+whyOf(r)+'. Press Download to try again.','bad'); return; }
     await setupState(); const have=(((WIZ.st||{}).local||{}).models||[]).find(m=>(m.repo===pick.repo&&m.file===pick.file)||m.id===pick.id);
     WIZ.localPick=have?Object.assign({},have,{ready:true}):Object.assign({},pick,{ready:true}); $('wz-repo').value=''; $('wz-file').value='';
     wizLocalFill(); wzNote('wzDlNote', WIZ.sheet?'Downloaded. Press Use This Model to switch to it.':'Downloaded. Luke will use it when you continue.','ok'); }
   finally{ b.disabled=false; } };
 async function wizLocalApply(){ const p=WIZ.localPick;
-  if(!p || !p.ready){ wzNote('wzModelNote', p?'Download it first, or skip this for now.':'Pick a model, or skip this for now.','bad'); return false; }
-  if(!(await wizEnsureServer())){ wzNote('wzModelNote','The model server is needed first.','bad'); return false; }
+  if(!p || !p.ready) return wizStay((p?'Download it first':'Pick a model')+(WIZ.sheet?'.':', or skip this for now.'));
+  if(!(await wizEnsureServer())) return wizStay('The model server is needed first.');
   return await wizApply(p.path?{provider:'local', local_path:p.path}:{provider:'local', local_model:p.id}); }
 // Polls /setup/job and drives a progress bar. Resolves {ok, error}.
 function wizJob(id, el, label){ return new Promise(res=>{ const bar=el.querySelector('.bar'), fill=bar.querySelector('i'), foot=el.querySelector('.foot');
@@ -407,7 +450,7 @@ function wizMicStop(){ if(!WIZ.mic && !WIZ.rec) return; WIZ.mic=false; WIZ.rec=n
 // ---- step 4: the phone
 async function wizPhoneFill(){ const st=await phoneApi('/phonelink/state'), s=$('wzPhoneState');
   if(!st||!Array.isArray(st.devices)){ $('wzPair').hidden=true; s.textContent='Phone pairing isn’t available on this server. Skip this step.'; return; }
-  if(!st.up){ $('wzPair').hidden=true; s.textContent='Phone access is off here'+(st.error?': '+st.error:'')+'. Skip this step; Settings › Phones has it later.'; return; }
+  if(!st.up){ $('wzPair').hidden=true; s.textContent='Phone access is off here'+(st.error?': '+whyOf(st):'')+'. Skip this step; Settings › Phones has it later.'; return; }
   $('wzPair').hidden=false;
   if(st.devices.length){ WIZ.phone=WIZ.phone||st.devices[0].name; s.innerHTML=`<span class="ok">Paired:</span> ${esc(st.devices.map(d=>d.name).join(', '))}.`; } }
 $('wzPair').onclick=async()=>{ const r=await phoneApi('/phonelink/code',{}); if(!r||!r.code){ $('wzPhoneState').textContent='I couldn’t make a code. Try again.'; return; }
@@ -462,7 +505,9 @@ function setupRows(){ const st=WIZ.st, on=!!(WIZ.avail&&st);
   const p=st.provider||'', sel=$('s-provider');
   const want=PROV_ORDER.filter(offered); if([...sel.options].map(o=>o.value).join()!==want.join()){ sel.innerHTML=''; want.forEach(k=>sel.add(new Option(PROV[k].label,k))); }
   if(p) sel.value=p; else sel.selectedIndex=-1;
-  $('providerFoot').textContent=p?PROV[p].cost:'Not chosen yet. Pick one, or press Run Setup Again.';
+  const srv=p==='openai_compatible'&&provInfo(p).base_url||'', other=p&&p!=='claude_code'&&p!=='anthropic_api'&&provLeaves(p);
+  $('providerFoot').textContent=!p?'Not chosen yet. Pick one, or press Run Setup Again.'
+    :(srv?(isRouterUrl(srv)?'Billed per use by OpenRouter.':localSrvWhere(srv)):PROV[p].cost)+(other?' Your profile stays on this PC.':'');
   provStatus(p);
   const claudeish=p==='claude_code'||p==='anthropic_api';
   $('claudeSet').style.display=(claudeish&&CFG&&CFG.claude)?'':'none';
@@ -488,7 +533,7 @@ function provStatus(p){ const x=provInfo(p), dot=$('provDot'), txt=$('provText')
     if(!x.installed){ set('bad','Claude Code isn’t installed.'); mk('Install…',()=>wizSheet(p)); }
     else if(!x.signed_in){ set('warn','Not signed in.'); mk('Sign In',()=>wizSheet(p)); }
     else { set('ok','Signed in'+(x.plan?' · '+planName(x.plan)+' plan':'')+'.'); mk('Sign Out', async()=>{ const d=await setupApi('/setup/claude/logout',{});
-      if(d._missing) wzNote('provNote','Sign out with “claude auth logout” in a terminal; Luke notices on his next look.'); else if(!setupOk(d)) wzNote('provNote','That didn’t work: '+(d.error||'no answer')+'.','bad'); else setupRefresh(); }); }
+      if(d._missing) wzNote('provNote','Sign out with “claude auth logout” in a terminal; Luke notices on his next look.'); else if(!setupOk(d)) wzNote('provNote','That didn’t work: '+whyOf(d)+'.','bad'); else setupRefresh(); }); }
     return; }
   if(p==='local'){ const l=(WIZ.st||{}).local||{}; const n=(l.models||[]).filter(m=>m.ready).length;
     if(!n && !l.local_path){ set('warn','No model on this PC yet.'); mk('Download a Model',()=>wizSheet('local')); } else set(l.server&&l.server.installed?'ok':'warn', l.server&&l.server.installed?'Ready on this PC.':'The model server is missing.'); return; }
@@ -496,11 +541,12 @@ function provStatus(p){ const x=provInfo(p), dot=$('provDot'), txt=$('provText')
     else if(!x.signed_in){ set('warn','Not signed in.'); mk('Sign In',()=>wizSheet(p)); }
     else set('ok','Signed in'+(x.plan?' · '+planName(x.plan)+' plan':'')+'.'); return; }
   const url=p==='openai_compatible'&&x.base_url?' · '+x.base_url:'';
-  if(provReady(p)){ set('ok',(x.key_set?'A key is saved.':'Connected.')+url);
-    mk(x.key_set?'Replace Key':'Change Server',()=>wizSheet(p));
+  const keyed=p!=='openai_compatible'||isRouterUrl(x.base_url);           // a server of his own is connected, whatever key is saved for another
+  if(provReady(p)){ set('ok',(keyed?'A key is saved.':'Connected.')+url);
+    mk(keyed?'Replace Key':'Change Server',()=>wizSheet(p));
     if(x.key_set) mk('Forget Key', async b=>{ if(!b.dataset.sure){ b.dataset.sure='1'; b.textContent='Forget the Key? Press Again'; setTimeout(()=>{ if(b.isConnected){ delete b.dataset.sure; b.textContent='Forget Key'; } },5000); return; }
       const d=await setupApi(p==='anthropic_api'?'/setup/anthropic/forget':'/setup/key/forget', p==='anthropic_api'?{}:{provider:p});
-      if(!setupOk(d)){ wzNote('provNote','It wasn’t forgotten: '+(d.error||'no answer')+'.','bad'); return; } delete WIZ.svcOk[p]; await setupRefresh(); showToast('Key forgotten.','good'); }, 'danger'); }
+      if(!setupOk(d)){ wzNote('provNote','It wasn’t forgotten: '+whyOf(d)+'.','bad'); return; } delete WIZ.svcOk[p]; if(p==='openai_compatible') delete WIZ.svcOk.compat; await setupRefresh(); showToast('Key forgotten.','good'); }, 'danger'); }
   else { set('warn', p==='openai_compatible'?'Not connected.':'No key saved.'); mk(p==='openai_compatible'?'Connect…':'Add Key',()=>wizSheet(p)); } }
 // Choosing a provider (the picker, or "switch to the local model" by voice). Not set up yet: its setup opens instead.
 async function providerSet(v, fromUi){ if(!WIZ.avail) return {ok:false, say:'This server can’t switch models yet.'};
@@ -509,22 +555,22 @@ async function providerSet(v, fromUi){ if(!WIZ.avail) return {ok:false, say:'Thi
   const body={provider:v};
   if(v==='local'){ const l=WIZ.st.local||{}; if(l.local_path && !l.local_model) body.local_path=l.local_path; else body.local_model=l.local_model||(((l.models||[]).find(m=>m.ready))||{}).id; }
   const d=await setupApi('/setup/provider', body);
-  if(!setupOk(d)){ setupRows(); return {ok:false, say:'That didn’t take: '+(d.error||'no answer')+'.'}; }
+  if(!setupOk(d)){ setupRows(); return {ok:false, say:'That didn’t take: '+whyOf(d)+'.'}; }
   await refreshProvider(); pulse($('s-provider')); return {ok:true, say:PROV[v].said}; }
 $('s-provider').onchange=async e=>{ const res=await providerSet(e.target.value, true);
   if(res.ok) showToast(res.say,'good'); else if(!res.sheet) wzNote('provNote', res.say, 'bad'); };
 $('s-svcmodel').onchange=async e=>{ const p=provNow(); const d=await setupApi('/setup/provider',{provider:p, model:e.target.value});
-  if(!setupOk(d)){ wzNote('provNote','That model didn’t take: '+(d.error||'no answer')+'.','bad'); setupRows(); } else { await setupRefresh(); showToast('Model: '+e.target.selectedOptions[0].textContent+'.','good'); } };
+  if(!setupOk(d)){ wzNote('provNote','That model didn’t take: '+whyOf(d)+'.','bad'); setupRows(); } else { await setupRefresh(); showToast('Model: '+e.target.selectedOptions[0].textContent+'.','good'); } };
 $('s-localmodel').onchange=async e=>{ const v=e.target.value; const body=v.startsWith('path:')?{provider:'local', local_path:v.slice(5)}:{provider:'local', local_model:v};
   const d=await setupApi('/setup/provider', body);
-  if(!setupOk(d)){ wzNote('provNote','That model didn’t take: '+(d.error||'no answer')+'.','bad'); setupRows(); } else { await refreshProvider(); showToast('Loading '+e.target.selectedOptions[0].textContent+'…','good'); } };
+  if(!setupOk(d)){ wzNote('provNote','That model didn’t take: '+whyOf(d)+'.','bad'); setupRows(); } else { await refreshProvider(); showToast('Loading '+e.target.selectedOptions[0].textContent+'…','good'); } };
 $('localMore').onclick=()=>wizSheet('local');
 $('localServerBtn').onclick=async()=>{ const b=$('localServerBtn'); b.disabled=true; $('localServerText').textContent='Downloading…';
-  const d=await setupApi('/setup/local/server',{}); if(!setupOk(d)){ b.disabled=false; $('localServerText').textContent='It didn’t download: '+(d.error||'no answer')+'.'; return; }
+  const d=await setupApi('/setup/local/server',{}); if(!setupOk(d)){ b.disabled=false; $('localServerText').textContent='It didn’t download: '+whyOf(d)+'.'; return; }
   const box=document.createElement('div'); box.className='wzprog'; box.innerHTML='<div class="bar" role="progressbar" aria-label="Downloading the model server"><i></i></div><small class="foot"></small>'; $('localServerRow').append(box);
   const r=await wizJob(d.job, box, 'Model server'); b.disabled=false; if(r.ok) box.remove(); setupRefresh(); };
 $('setupAgain').onclick=async()=>{ const d=await setupApi('/setup/reset',{});
-  if(!setupOk(d)){ showToast('Setup can’t be run again: '+(d.error||'no answer')+'.','warn'); return; }
+  if(!setupOk(d)){ showToast('Setup can’t be run again: '+whyOf(d)+'.','warn'); return; }
   if(WIZ.st) WIZ.st.done=false; openDrawer(false); WIZ.choice=''; WIZ.prov=''; wizOpen(); };
 // The settings sheet reads the state again each time it opens.
 { const base=openDrawer; openDrawer=function(o){ base(o); if(o && WIZ.avail && !WIZ.open) setupRefresh(); }; }

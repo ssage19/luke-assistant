@@ -2,7 +2,7 @@
    and keeps a copy of the app's own files so the app opens (and says it is offline) when the PC cannot be reached.
    It never touches the /phone/ API and holds no token: an option button on a notification opens the app, which answers. */
 'use strict';
-const CACHE = 'luke-web-13';
+const CACHE = 'luke-web-14';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'theme.js', 'rec-worklet.js', 'manifest.webmanifest', 'icons/mark.png', 'icons/icon-192.png',
   'icons/badge-72.png'];
 const BASE = new URL('./', self.registration.scope).pathname;          // /phone/app/
@@ -38,7 +38,9 @@ self.addEventListener('push', (e) => {
   if (d.kind === 'brief' || d.kind === 'result') url = '#today';                     // 1.3: the brief and results open Today
   else if (!ping && d.session_id) url = '#session=' + encodeURIComponent(d.session_id);
   else if (!ping && d.project_id) url = '#board=' + encodeURIComponent(d.project_id);
-  let actions = !ping && d.session_id && d.sig && Array.isArray(d.options)
+  // (1.3.1) the PC sends at most 200 characters: a command that fills them may go on, so it is looked at first (a tap opens it)
+  const whole = !d.cut && String(d.body || '').length < 200;
+  let actions = !ping && whole && d.session_id && d.sig && Array.isArray(d.options)
     ? d.options.slice(0, 2).map((o) => ({ action: 'opt-' + (o.n | 0), title: ((o.n | 0) + '. ' + String(o.label || '')).slice(0, 40) })) : [];
   // a project's yes-or-no question (2026-12-18): Yes and No open the app, which answers while the question still stands
   if (!ping && !d.session_id && d.kind === 'needs_you' && d.project_id && d.ask_id && isYesNo(d.body)) actions = [{ action: 'yes', title: 'Yes' }, { action: 'no', title: 'No' }];

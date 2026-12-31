@@ -32,6 +32,7 @@ CODE_TTL = 300
 CONFIRM_TTL = 120
 
 NOW = time.time()
+STALE = {"error": "stale", "message": "That question has changed. Look at it again before you answer."}
 PROJECTS = [
     {"id": "a1b2c3d4", "name": "Yarrow Panel", "folder": "Yarrow Panel", "state": "needs_you", "wait": "", "wait_sure": False,
      "wants": "", "age_s": 1920, "wait_s": 0,
@@ -328,7 +329,7 @@ class H(BaseHTTPRequestHandler):
             if not ok:
                 return self._out(409, {"error": "not_linked", "message": why})
             if d.get("ask_id") and p["ask_id"] and d["ask_id"] != p["ask_id"]:
-                return self._out(409, {"error": "stale", "message": "That question has changed."})
+                return self._out(409, STALE)
             cid = "c_" + secrets.token_hex(8)
             STATE["confirms"][cid] = {"device": did, "project_id": p["id"], "text": text, "t": time.time(), "used": False}
             return self._out(200, {"confirm_id": cid, "expires_in": CONFIRM_TTL,
@@ -357,6 +358,25 @@ class H(BaseHTTPRequestHandler):
             if p["state"] == "needs_you":
                 p["state"], p["questions"], p["ask_id"], p["standing"] = "running", [], "", "Working on your answer."
             return self._out(200, {"ok": True, "name": p["name"]})
+        if u.path == "/phone/reply":                       # an answer to a project's question, with the question it was given to (1.3.1)
+            p = next((p for p in PROJECTS if p["id"] == d.get("project_id")), None)
+            text = " ".join(str(d.get("text") or "").split())[:2000]
+            if not p:
+                return self._out(404, {"error": "unknown_project", "message": "That project is not on the board."})
+            if not text:
+                return self._out(400, {"error": "empty", "message": "There is nothing to send."})
+            if d.get("ask_id") and d["ask_id"] != p["ask_id"]:
+                return self._out(409, STALE)
+            if p["wait"] == "permission":                  # a typed reply never answers a prompt: it goes nowhere, and says so
+                return self._out(409, {"error": "not_sent", "message": f"{p['name']} is showing a prompt: answer that first. Nothing was sent."})
+            add_feed({"kind": "you", "text": f"To {p['name']}: {text}", "via": "phone"})
+            if p["state"] == "needs_you":
+                p["state"], p["questions"], p["ask_id"], p["standing"] = "running", [], "", "Working on your answer."
+            return self._out(200, {"ok": True, "text": f"Done. I've passed that to {p['name']}."})
+        if u.path == "/phone/away":                        # guard: is the check that holds risky commands there (1.3.1)
+            on = bool(d.get("on"))
+            return self._out(200, {"on": on, "t": time.time(), "stay_awake": bool(d.get("stay_awake")), "ok": True, "guard": False,
+                                   "text": "Away mode is on, but the check that holds risky commands isn't set up on this PC." if on else "Away mode is off."})
         if u.path == "/phone/fcm_token":
             self._dev["fcm"] = str(d.get("token") or "")[:4096]
             log(did, f"fcm token ...{self._dev['fcm'][-6:]}")

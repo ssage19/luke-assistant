@@ -11,6 +11,7 @@ import app.luke.phone.api.LukeApi
 import app.luke.phone.api.SessionRow
 import app.luke.phone.api.TaskItem
 import app.luke.phone.api.TodayEvent
+import app.luke.phone.api.TodayResult
 import app.luke.phone.api.WorkbenchJob
 import app.luke.phone.cards.Cards
 import app.luke.phone.cards.Day
@@ -102,11 +103,27 @@ class PhoneOneThreeTest {
         assertEquals("A reply", Day.purposeWord("reply")); assertEquals("Something new", Day.purposeWord("something_new"))
     }
 
+    @Test fun aJobThatWasCutOffSaysWhy() {
+        val lost = WorkbenchJob("w1", "Accounts", state = "failed", summary = "1 changed", line = "my session window closed while it was working",
+            result = JobResult(changed = listOf("out/a.csv")))
+        assertEquals("My session window closed while it was working", Day.jobLine(lost)); assertEquals("Copy back at the PC.", Day.jobNote(lost))
+        assertEquals("", Day.jobNote(lost.copy(result = null))); assertEquals("", Day.jobNote(lost.copy(state = "copied_back")))
+        assertEquals("2 new files", Day.jobLine(WorkbenchJob("w2", "Budget", state = "done", summary = "2 new files", line = "2 new files; waiting for you to copy back")))
+        val feed = listOf(FeedItem(seq = 1, t = nowS - 60, kind = "event", event = "result", jobId = "w1", name = "Accounts", text = "Accounts stopped."))
+        val c = Cards.model(emptyList(), emptyList(), feed, now, emptySet(), emptyList(), listOf(lost)).single()
+        assertEquals("Accounts didn't finish", c.title); assertEquals("My session window closed while it was working", c.text); assertEquals("Copy back at the PC.", c.note)
+        // Today's own row, while the job list can't be read
+        val r = TodayResult("workbench", "w1", "Accounts", state = "stopped", line = "Stopped: my session window closed while it was working; 1 changed so far",
+            actions = listOf("copy_back", "open"))
+        assertEquals("My session window closed while it was working; 1 changed so far", Day.jobLine(r)); assertEquals("Copy back at the PC.", Day.jobNote(r))
+    }
+
     @Test fun connectionsInWords() {
         assertEquals("Email · read 5 min ago" to false, Day.connLine(Connection("c1", "Work mail", "mail", true, ConnLast(true, nowS - 300)), nowS))
         assertEquals("Calendar · couldn't read" to true, Day.connLine(Connection("c2", "Family", "calendar", true, ConnLast(false, nowS)), nowS))
         assertEquals("Notes" to false, Day.connLine(Connection("c3", "Vault", "notes"), nowS))
         assertEquals("Working" to 1, Day.jobWord("working")); assertEquals("Copied back" to 0, Day.jobWord("copied_back"))
+        assertEquals("Stopped" to -1, Day.jobWord("stopped"))
         assertEquals(-1, Day.runTone("missed")); assertEquals(2, Day.runTone("needs_you"))
     }
 

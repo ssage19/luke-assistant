@@ -24,7 +24,7 @@ async function boot(){
     modelUp=true; setState('ONLINE','on'); welcome();
   }catch(e){ const st=await fetch('/stats').then(r=>r.json()).catch(()=>null), loading=!!(st&&st.model&&st.model.status==='loading');
     setState(loading?'LOADING MODEL':'MODEL OFFLINE', loading?'on':'off');
-    bootNote=addMsg('assistant', loading?'One moment — I’m waking up. I’ll be with you as soon as the model is loaded.':'The model isn’t running. Choose FAST or DEEP at the top and I’ll start it.').parentElement; }
+    bootNote=addMsg('assistant', loading?'One moment — I’m waking up. I’ll be with you as soon as the model is loaded.':provWhyNobody()||'The model isn’t running. Settings › Model shows what it needs.').parentElement; }
   initModeSwitch();
   pollStats(); pollSessions(); pollBoard(); loadProjects(); tick();
   if(S.micOn) micStart();   // the saved MIC preference must actually start the recognizer
@@ -44,7 +44,7 @@ function timeOfDay(){ const h=new Date().getHours(); return ((h<5?'You’re up l
 function greet(){
   const tod=timeOfDay(), hi=pick([
     `${tod} ${CFG.name} here, and everything is steady. What do you need?`,
-    `${tod} I'm here and listening — tell me where you'd like to begin.`,
+    S.micOn ? `${tod} I'm here and listening — tell me where you'd like to begin.` : `${tod} I'm here. Tell me where you'd like to begin.`,
     `${tod} The machine is calm and your work is in view. How can I help?`,
     `${tod} Ready when you are. What are we doing today?`,
   ]);

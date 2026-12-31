@@ -4,8 +4,10 @@ function mdLite(s){ s=esc(s);
   s=s.replace(/`([^`]+)`/g,'<code>$1</code>');
   s=s.replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
   s=s.replace(/(^|\n)#{1,4}\s+(.+)/g,'$1<b>$2</b>');
-  s=s.replace(/(?:^|\n)((?:\s*[-*]\s+.+(?:\n|$))+)/g,m=>'\n<ul>'+m.trim().split('\n').map(l=>'<li>'+l.replace(/^\s*[-*]\s+/,'')+'</li>').join('')+'</ul>');
-  return s; }
+  s=s.replace(/(?:^|\n)((?:\s*[-*•]\s+.+(?:\n|$))+)/g,m=>'\n<ul>'+m.trim().split('\n').filter(l=>l.trim()).map(l=>'<li>'+l.replace(/^\s*[-*•]\s+/,'')+'</li>').join('')+'</ul>');
+  // 1.3.1: a numbered list of two or more (a lone "42." stays the answer it is)
+  s=s.replace(/(?:^|\n)((?:[ \t]*\d{1,2}[.)][ \t]+.+(?:\n|$)){2,})/g,m=>'\n<ol>'+m.trim().split('\n').filter(l=>l.trim()).map(l=>'<li>'+l.replace(/^[ \t]*\d{1,2}[.)][ \t]+/,'')+'</li>').join('')+'</ol>');
+  return s.replace(/<\/(ul|ol)>\n/g,'</$1>'); }
 const lukeName=()=>{ const n=String((CFG&&CFG.name)||'LUKE'); return n.charAt(0)+n.slice(1).toLowerCase(); };     // "LUKE" in the wordmark, "Luke" everywhere else
 function addMsg(role,text,opts={}){ const nm=lukeName();
   if(role==='assistant' && typeof text==='string' && !sir()) text=text.replace(/,\s+(?=[.!?])/g,'');   // no name yet

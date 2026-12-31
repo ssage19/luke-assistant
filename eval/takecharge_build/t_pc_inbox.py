@@ -13,7 +13,7 @@ sys.path.insert(0, str(HERE.parents[1] / "tests"))
 from page_file import use_page_file  # noqa: E402
 
 INBOX = {"away": {"on": True}, "items": [
-    {"kind": "question", "project_id": "p1", "name": "Yarrow Panel", "questions": ["Order the boards now?"], "age_s": 900},
+    {"kind": "question", "project_id": "p1", "name": "Yarrow Panel", "questions": ["Order the boards now?"], "ask_id": "q77", "age_s": 900},
     {"kind": "prompt", "session_id": "host:aaaa00000000", "project_id": "p2", "name": "The Anchored", "age_s": 0,
      "prompt": {"kind": "ask", "title": "☐ Style block", "question": "How should we resolve it?", "sure": True, "sig": "abc123",
                 "options": [{"n": 1, "label": "Reword our set lines", "desc": "Keep the block", "selected": True},
@@ -66,15 +66,18 @@ with sync_playwright() as pw:
     items = page.eval_on_selector_all("#inboxBar .ibitem", "els => els.map(e => e.innerText.replace(/\\s+/g,' '))")
     check(len(items) == 2 and "Order the boards now?" in items[0] and "Style block" in items[1] and "2. Change the style block" in items[1],
           f"items shown: {[i[:70] for i in items]}")
+    check("Keep the block" in items[1], "what the screen says under an option is shown with it")
     check("Type something" not in items[1], "the free option is a box, not a button")
     page.screenshot(path=str(HERE / "pc_inbox.png"))
     page.click('#inboxBar .ibopt[data-n="2"]')
     page.wait_for_timeout(400)
-    page.fill('#inboxBar input[data-i="0"]', "Yes, order them.")
-    page.press('#inboxBar input[data-i="0"]', "Enter")
+    # changed on purpose (1.3.1 audit, I1): an item is found by what it is, not by its place; its buttons no longer carry one
+    yarrow, anchored = ("#inboxBar .ibitem:has(.ibname:has-text('%s')) " % n for n in ("Yarrow Panel", "The Anchored"))
+    page.fill(yarrow + "input", "Yes, order them.")
+    page.press(yarrow + "input", "Enter")
     page.wait_for_timeout(400)
-    page.fill('#inboxBar input[data-free="3"]', "Keep both, shorter")
-    page.click('#inboxBar [data-go="1"]')
+    page.fill(anchored + "input", "Keep both, shorter")
+    page.click(anchored + ".ibbtn")
     page.wait_for_timeout(400)
     check(page.evaluate("() => document.getElementById('alertDrop').classList.contains('open')"), "the popover stays open while you answer")
     page.keyboard.press("Escape")
@@ -82,7 +85,7 @@ with sync_playwright() as pw:
     page.wait_for_timeout(600)
     print("posted:", posted)
     check(("answer", {"id": "host:aaaa00000000", "sig": "abc123", "n": 2}) in posted, "option 2 answered with the prompt's sig")
-    check(("reply", {"project_id": "p1", "text": "Yes, order them."}) in posted, "a reply to Yarrow Panel's question (Enter)")
+    check(("reply", {"project_id": "p1", "text": "Yes, order them.", "ask_id": "q77"}) in posted, "a reply to Yarrow Panel's question (Enter), naming that question")   # changed on purpose (F1): ask_id
     check(("answer", {"id": "host:aaaa00000000", "sig": "abc123", "n": 3, "text": "Keep both, shorter"}) in posted, "own answer through Type something")
     check(("away", {"on": False}) in posted, "the header's Away control switches it off")
     b.close()

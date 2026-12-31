@@ -120,7 +120,8 @@ class Stand:
         if path == "/channels":
             return j({"channels": []})
         if any(x in u for x in ("/chat/completions", "/speak", "/term/open", "/term/answer", "/term/send", "/term/close",
-                                "/session_start", "/session_send", "/term/notify", "/brain/act", "/brain/warm", "/wake_listen", "/model")):
+                                "/session_start", "/session_send", "/term/notify", "/brain/act", "/brain/warm", "/wake_listen", "/model",
+                                "/brain/care/claim")):          # 1.3.1: never claim the real install's care card
             return j({})
         return rt.fallback()
 
@@ -298,7 +299,8 @@ with sync_playwright() as pw:
     check(vis(page, "#wzClaudeInstall") and not vis(page, "#wzClaudeLogin"), "Claude Code missing: Install, no Sign In yet")
     shot(page, "2-model-claude")
     page.click("#wzNext")
-    check(step(page) == "model" and "Sign in first" in txt(page, "#wzModelNote"), "Continue before signing in: stays and says why")
+    # changed on purpose (1.3.1, C13): with Claude Code missing the note said "Sign in first" beside an Install button
+    check(step(page) == "model" and "Install Claude Code first" in txt(page, "#wzModelNote"), "Continue before installing: stays and says why")
     page.click("#wzClaudeInstall")
     page.wait_for_function("() => !document.getElementById('wzClaudeProg').hidden")
     check(page.evaluate("() => document.getElementById('wzClaudeProg').classList.contains('unknown')"), "install progress shows (size unknown: a moving bar)")

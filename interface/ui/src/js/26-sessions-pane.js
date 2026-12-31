@@ -79,7 +79,10 @@ function termTabs(){ const host=$('termTabs'), rail=$('termRail'); const k=TERM.
     b.append(i,n,x); b.onclick=()=>termActivate(r.id,{focus:true}); b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); termActivate(r.id,{focus:true}); } };
     host.appendChild(b);
     const d=document.createElement('div'); d.className='rtab '+m+(r.id===TERM.active&&!DIFF.show?' on':''); d.title=b.title; d.textContent=r.name.slice(0,2).toUpperCase();
-    d.onclick=()=>{ termFold(false); termActivate(r.id,{focus:true}); }; rail.appendChild(d); } diffTab(host); }
+    d.onclick=()=>{ termFold(false); termActivate(r.id,{focus:true}); }; rail.appendChild(d); } diffTab(host); termTabSeen(); }
+// The tab of what is on screen is in view in its bar: after every build, and when the bar gets another width.
+function termTabSeen(){ const on=$('termTabs').querySelector('.on'); if(on) on.scrollIntoView({block:'nearest', inline:'nearest'}); }
+new ResizeObserver(termTabSeen).observe($('termTabs'));
 function termActivate(id, opt){ opt=opt||{}; const tab=TERM.tabs.get(id); if(!tab) return;
   if(DIFF.show&&(opt.focus||opt.voice)) diffShow(false,true);
   const prev=TERM.active; if(prev && prev!==id){ TERM.look[prev]=Date.now(); termSaveLook(); const pt=TERM.tabs.get(prev); if(pt) termDisconnect(pt); }

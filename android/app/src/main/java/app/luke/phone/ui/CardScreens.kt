@@ -32,7 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.luke.phone.LukeViewModel
+import app.luke.phone.cards.Answers
 import app.luke.phone.cards.Fold
 import app.luke.phone.cards.Kind
 import androidx.compose.ui.draw.clip
@@ -83,10 +86,9 @@ fun CardsStrip(vm: LukeViewModel) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiveCardView(vm: LukeViewModel, c: LiveCard) {
-    val done = vm.pressed[c.key]
+    val done = vm.done(c)
     val reveal = remember(c.key) { Seen.fresh("card", c.key) }
-    var replying by rememberSaveable(c.key) { mutableStateOf(false) }
-    var reply by rememberSaveable(c.key) { mutableStateOf("") }
+    val box = vm.replies[c.key]                    // 1.3.1: kept by the view model, tied to the question it was opened on
     val edge = when { done != null -> C.purple; c.kind == Kind.USAGE -> C.red; c.kind == Kind.DONE || c.kind == Kind.REMINDER -> C.accent
         c.kind == Kind.RESULT -> C.green; else -> C.orange }
     val doneWord = when (done) { null -> ""; "done" -> "Done"; "snoozed" -> "Snoozed"; else -> "Answered" }
@@ -99,44 +101,46 @@ private fun LiveCardView(vm: LukeViewModel, c: LiveCard) {
             if (c.dismiss) LIconButton(Lucide.x, "Dismiss", tint = C.label2, size = 48.dp) { vm.dismissCard(c) }
         }
         if (c.cmds.isNotEmpty()) {
-            // the first command; the others behind "+n more" (2026-12-19)
+            // the first command and the last (the one that matters is often at the end); those between behind "+n more"
             var all by rememberSaveable(c.key) { mutableStateOf(false) }
-            if (all || c.cmds.size == 1) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (all || c.cmds.size <= 2) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 c.cmds.forEachIndexed { i, cm -> LongLine(if (c.cmds.size > 1) "${i + 1}. $cm" else cm, T.monoSmall, C.label) }
-                if (c.cmds.size > 1) Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { all = false }, contentAlignment = Alignment.CenterStart) {
+                if (c.cmds.size > 2) Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { all = false }, contentAlignment = Alignment.CenterStart) {
                     Text("Less", style = T.footnote, color = C.accentText)
                 }
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.cmds[0], style = T.monoSmall, color = C.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            } else Column {
+                Text("1. ${c.cmds[0]}", style = T.monoSmall, color = C.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Show all ${c.cmds.size} commands") { all = true }
-                    .padding(start = 8.dp), contentAlignment = Alignment.Center) {
-                    Text("+${c.cmds.size - 1} more", style = T.footnote, color = C.accentText)
+                    .padding(end = 8.dp), contentAlignment = Alignment.CenterStart) {
+                    Text("+${c.cmds.size - 2} more", style = T.footnote, color = C.accentText)
                 }
+                LongLine("${c.cmds.size}. ${c.cmds.last()}", T.monoSmall, C.label)
             }
         }
         if (c.text.isNotBlank()) LongLine(c.text, T.body, C.label, maxChars = 140)
         c.qs.forEachIndexed { i, q -> LongLine(if (c.qs.size > 1) "${i + 1}. $q" else q, T.body, C.label, maxChars = 140) }
         if (c.note.isNotBlank()) Note(c.note)
         val off = done != null
+        val writing = box != null && !box.sending            // Send is the one filled button then, and nothing offers to open the box again
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (c.kind) {
+            if (!c.over) when (c.kind) {
                 Kind.PERM -> if (c.sessionId.isNotBlank()) {
                     c.yes?.let { o -> LButton("Allow", style = Btn.FILLED, enabled = !off, description = "Allow: press ${o.n} in ${c.name}") { vm.pressCard(c, o, "allowed") } }
                     c.no?.let { o -> LButton("Deny", style = Btn.DESTRUCTIVE, enabled = !off, description = "Deny: press ${o.n} in ${c.name}") { vm.pressCard(c, o, "denied") } }
                 }
                 Kind.ASK, Kind.PROMPT -> if (c.sessionId.isNotBlank()) {
                     c.opts.forEachIndexed { i, o ->
-                        LButton(o.label.ifBlank { "${o.n}" }, style = if (i == 0 && c.kind == Kind.ASK) Btn.FILLED else Btn.TINTED, enabled = !off,
+                        LButton(o.label.ifBlank { "${o.n}" }, style = if (i == 0 && c.kind == Kind.ASK && !writing) Btn.FILLED else Btn.TINTED, enabled = !off,
                             description = "Answer ${c.name}: ${o.label}") { vm.pressCard(c, o, "answered “${o.label}”") }
                     }
-                    if (c.free != null) LButton("Reply…", style = Btn.TINTED, enabled = !off) { replying = true }
+                    if (c.free != null && !writing) LButton("Reply…", style = Btn.TINTED, enabled = !off) { vm.openReply(c) }
                 }
                 Kind.QUESTION -> {
                     if (c.yesNo) {
-                        LButton("Yes", style = Btn.FILLED, enabled = !off, description = "Yes to ${c.name}") { vm.answerCard(c, "Yes.") }
+                        LButton("Yes", style = if (writing) Btn.TINTED else Btn.FILLED, enabled = !off, description = "Yes to ${c.name}") { vm.answerCard(c, "Yes.") }
                         LButton("No", style = Btn.TINTED, enabled = !off, description = "No to ${c.name}") { vm.answerCard(c, "No.") }
                     }
-                    LButton("Reply…", style = if (c.yesNo) Btn.TINTED else Btn.FILLED, enabled = !off) { replying = true }
+                    if (!writing) LButton("Reply…", style = if (c.yesNo) Btn.TINTED else Btn.FILLED, enabled = !off) { vm.openReply(c) }
                 }
                 Kind.REMINDER -> {
                     // 1.3: Done / Snooze 10 min / Later… (in an hour, this evening, tomorrow morning); the PC works out the time
@@ -148,6 +152,7 @@ private fun LiveCardView(vm: LukeViewModel, c: LiveCard) {
             }
             if (c.open && c.sessionId.isNotBlank()) LButton(if (c.kind == Kind.RESULT) "Open Session" else "Open", style = Btn.PLAIN,
                 description = "Open ${c.name}'s session") { vm.openSession(c.sessionId) }
+            if (box != null && box.moved(c) && !off) LButton("Close", style = Btn.PLAIN, description = "Close your answer to ${c.name}") { vm.closeReply(c) }
             if ((c.kind == Kind.WINDOW || (c.kind == Kind.PERM && c.sessionId.isBlank())) && c.projectId.isNotBlank())
                 LButton("Show", style = Btn.PLAIN, description = "Show ${c.name} in Projects") { vm.openProject(c.projectId, false) }
         }
@@ -157,17 +162,15 @@ private fun LiveCardView(vm: LukeViewModel, c: LiveCard) {
                 LButton(label, style = Btn.TINTED) { later = false; vm.pressTask(c, "snooze", whenText = w) }
             }
         }
-        if (replying && !off) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            fun go() {
-                val t = reply.trim(); if (t.isEmpty()) return
-                replying = false; reply = ""
-                if (c.kind == Kind.ASK && c.free != null) vm.pressCard(c, c.free, "answered “${t.take(40)}”", t) else vm.answerCard(c, t)
-            }
-            LField(reply, { reply = it }, "Your answer to ${c.name}", Modifier.weight(1f), singleLine = true, description = "Your answer to ${c.name}",
+        if (box != null && !box.sending && !off) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fun go() = vm.sendReply(c)
+            LField(box.text, { vm.editReply(c, it) }, "Your answer to ${c.name}", Modifier.weight(1f), singleLine = true, description = "Your answer to ${c.name}",
                 label = "Your answer to ${c.name}",                                   // (2026-12-19) a floating label (7)
                 keyboard = KeyboardOptions(imeAction = ImeAction.Send), actions = KeyboardActions(onSend = { go() }))
-            LButton("Send", style = Btn.FILLED, enabled = reply.isNotBlank()) { go() }
+            LButton("Send", style = Btn.FILLED, enabled = box.text.isNotBlank() && Answers.takesWords(c)) { go() }
         }
+        if (box != null && !box.sending && !off && box.noteFor(c).isNotBlank())
+            Note(box.noteFor(c), modifier = Modifier.pulse(box.nudges).semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 

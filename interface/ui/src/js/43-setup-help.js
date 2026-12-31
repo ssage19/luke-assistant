@@ -21,7 +21,7 @@ const WZ_SKIP={model:['secModel','Settings › Model'], mic:['secListen','Settin
 const WZ_MINUTES={hello:0.5, model:1, mic:0.5, phone:0.5, done:0};      // a rough guess per step, for "about n minutes left"
 const WZ_WHERE={claude_code:'Your words go to Anthropic, as in Claude Code.', anthropic:'Your words go to Anthropic.',
   openai:'Your words go to OpenAI.', gemini:'Your words go to Google.', openrouter:'Your words go to OpenRouter and the model’s maker.',
-  local:'Stays on this PC.', localserver:'Stays on this PC.'};
+  local:'Stays on this PC.', localserver:'Stays on this PC when the server is here.'};
 // The numbered steps behind each "How?" (never more than four).
 const HOW={
   claude:['Press Install Claude Code if it shows; it takes about a minute.','Press Sign In. Your browser opens claude.ai.',
@@ -162,9 +162,11 @@ const SET_HELP=[
   ['int:Local Whisper', 'Private voice input on this PC; shows whether it is installed.', 'speech recognition'],
   ['adv:Already connected', 'What Luke can already reach. Read only; a fix shows when one is not set up.', 'github phone push'],
   ['adv:Your connections', 'Email, calendars, notes and MCP servers the model may read. Switch one off any time.', 'email calendar notes mcp'],
+  ['adv:How models use them', 'Whether Luke looks things up for the model, or the model asks with read-only tools.', 'tools fetch mode'],
   ['btn:exportBtn', 'Downloads this conversation as a Markdown file.', 'export save download'],
-  ['btn:diagBtn', 'Copies a report for a bug report, with your name, folders and addresses taken out.', 'diagnostics bug report support'],
-  ['btn:resetBtn', 'Puts the settings on this page back to how they started. Asks once.', 'reset defaults'],
+  ['btn:fixBtn', 'Looks for things Luke can put right on this PC. Each fix waits for your press.', 'doctor fix repair problems hooks health check pc'],
+  ['btn:diagBtn', 'Copies versions, checks and counts for a bug report. No names, folders or addresses.', 'diagnostics bug report support'],
+  ['btn:resetBtn', 'Keeps your keys, connections, folders and phones.', 'reset defaults'],
 ];
 // More words to find a row by (its label and footnote are always searched).
 const SET_KW={'s-appearance':'theme dark light mode colour color', 't-mic':'microphone listening wake word', 't-voice':'speak speech talk aloud tts',
@@ -221,10 +223,13 @@ function appHidden(e){ for(let n=e; n && n.id!=='setBody'; n=n.parentElement) if
 function setSearch(q){ HELP.q=q=String(q||'').trim(); const body=$('setBody'), d=$('drawer'), nav=$('setNav'); if(!body) return 0;
   body.querySelectorAll('.shide').forEach(e=>e.classList.remove('shide'));
   d.classList.toggle('searching', !!q); let total=0, needAdv=false;
+  // A query that is a section's name ("phones") shows that section alone, not rows elsewhere that mention the word.
+  const named=q?[...body.querySelectorAll(':scope > .group')].filter(s=>!appHidden(s) && helpMatch(q, (s.querySelector('.ghead')||{}).textContent||'')):[];
   body.querySelectorAll(':scope > .group').forEach(sec=>{ const navb=nav&&nav.querySelector(`button[data-sec="${sec.id}"]`);
     if(!q){ if(navb) navb.classList.remove('shide'); return; }
     const head=((sec.querySelector('.ghead')||{}).textContent||'')+' '+(sec.dataset.kw||'');
     if(appHidden(sec)){ if(navb) navb.classList.add('shide'); return; }
+    if(named.length && !named.includes(sec)){ sec.classList.add('shide'); if(navb) navb.classList.add('shide'); return; }
     if(helpMatch(q, head)){ const n=setItems(sec).filter(it=>!appHidden(it.els[0])).length; total+=n||1; if(sec.querySelector('.adv:not(.open)')) needAdv=true; if(navb) navb.classList.remove('shide'); return; }
     let hits=0;
     setItems(sec).forEach(it=>{ const vis=!appHidden(it.els[0]); const hit=vis && helpMatch(q, it.text);

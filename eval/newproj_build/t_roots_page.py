@@ -88,7 +88,17 @@ with sync_playwright() as pw:
     check(until(lambda: "D:\\Projects" in page.text_content("#rootList")), "Enter adds the place, and it is listed")
     check(page.input_value("#rootIn") == "" and "Added" in page.text_content("#rootNote"), "the field empties and says it was added")
     x = page.locator("#rootList .listrow b")
-    check(x.get_attribute("role") == "button" and x.get_attribute("aria-label") == "Remove D:\\Projects", "the ✕ is a named button")
+    # read in one step and waited for: the list is drawn again whenever /phonelink/roots answers (the load at start and
+    # the add both call rootsRender), and two separate reads failed now and then (2 of 5 runs, 1.3.1 RC validation)
+    def named():
+        return page.evaluate("""() => [...document.querySelectorAll('#rootList .listrow b')].map(b =>
+            [b.getAttribute('role'), b.getAttribute('aria-label'), b.tabIndex])""")
+    check(until(lambda: named() == [["button", "Remove D:\\Projects", 0]]), f"the ✕ is a named button ({named()})")
+    # The cause (1.3.1 RC validation): the page-wide keyboard pass (a11yPass, 27-palette-panels.js), run 300 ms after any
+    # change, renamed it to its tooltip ("Stop offering this place to your phone"), so the path was lost when it ran
+    # between the add and the read. Run it now, so this does not depend on timing.
+    page.evaluate("a11yPass(document)")
+    check(named() == [["button", "Remove D:\\Projects", 0]], f"…and keeps its name after the page's keyboard pass ({named()})")
     x.focus()
     page.keyboard.press("Enter")
     check(until(lambda: "None yet" in page.text_content("#rootList")) and ROOTS["posts"][-1] == {"remove": "D:\\Projects"},

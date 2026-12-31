@@ -1,0 +1,6 @@
+/* -----------------------------------------------------------------------------------------------------
+   THE CARE CARD (1.3.1): unpushed commits, uncommitted changes, a full disk. A quiet card, at most once a
+   day: a grey stripe and a grey word, never the orange of something waiting on you.
+   ----------------------------------------------------------------------------------------------------- */
+.lcard.k-care{box-shadow:inset 3px 0 0 var(--label-3)}
+.k-care .lcw{color:var(--label-2)} .k-care .lcw::before{background:var(--label-3)}

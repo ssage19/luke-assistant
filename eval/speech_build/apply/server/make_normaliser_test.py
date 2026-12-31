@@ -51,7 +51,7 @@ rep('bad = 0\n', r'''CAREFUL = [
     # small things
     ("Apples, pears, etc. Then we stop.", "Apples, pears, et cetera. Then we stop."),
     ("Ask McDonald about JavaScript.", "Ask McDonald about Java Script."),
-    ("ORRIN and SolWarrior are idle.", "Orrin and Sol Warrior are idle."),
+    ("ORRIN and SunRunner are idle.", "Orrin and Sun Runner are idle."),
     ("LUKE is ready, Mister Hale.", "Luke is ready, Mister Hale."),
 ]
 SAME += [

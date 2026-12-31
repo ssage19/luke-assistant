@@ -243,10 +243,10 @@ private fun Results(vm: LukeViewModel, d: TodayDoc, modifier: Modifier) {
     val jobs = vm.jobs
     if (jobs != null) jobs.filter { it.state == "working" || it.state == "open" || nowS - it.created < 3 * 86400 }.take(6).forEach { j ->
         val (w, tone) = Day.jobWord(j.state)
-        val made = j.result?.let { it.new.isNotEmpty() || it.changed.isNotEmpty() } == true
-        rows += R(j.name.ifBlank { "A job" }, w, tone, j.summary.ifBlank { j.line }, if (j.state == "done" && made) "Copy back at the PC." else "", j.sessionId)
+        rows += R(j.name.ifBlank { "A job" }, w, tone, Day.jobLine(j), Day.jobNote(j), j.sessionId)
     } else d.results.filter { it.kind == "workbench" }.forEach { r ->
-        rows += R(r.name, "Done", 1, r.line, if ("copy_back" in r.actions) "Copy back at the PC." else "", "")
+        val (w, tone) = Day.jobWord(r.state)
+        rows += R(r.name, w, tone, Day.jobLine(r), Day.jobNote(r), "")
     }
     d.results.filter { it.kind == "schedule" }.forEach { r ->
         rows += R(r.name.ifBlank { "A scheduled run" }, r.stateWord.ifBlank { r.state.replaceFirstChar { it.uppercase() } }, Day.runTone(r.state), r.line, "",

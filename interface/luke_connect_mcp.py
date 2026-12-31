@@ -4,6 +4,9 @@ read-only (annotations.readOnlyHint), plus any you have marked yourself in Setti
 server: a server you add is trusted to do what it says.
 
     Client(cmd, args, env).tools() / .call(name, arguments)       pool: get(conn) keeps one client per connection
+
+A connection whose cfg has a `url` instead of a `command` is a hosted server (1.3.1): luke_connect_mcp_remote.Client,
+Streamable HTTP with the MCP sign-in, behind the same pool and the same read-only rule.
 """
 import json
 import os
@@ -44,6 +47,9 @@ def split_command(cmd):
 
 
 def problem(cfg):
+    if (cfg or {}).get("url"):
+        import luke_connect_mcp_remote
+        return luke_connect_mcp_remote.url_problem(cfg["url"])
     argv = split_command((cfg or {}).get("command") or "")
     if not argv:
         return "Enter the command that starts the MCP server."
@@ -130,23 +136,10 @@ class Client:
         return out
 
     def call(self, name, arguments):
-        res = self._rpc("tools/call", {"name": name, "arguments": arguments or {}}, timeout=60)
-        parts = []
-        for c in res.get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "text":
-                parts.append(str(c.get("text") or ""))
-            elif isinstance(c, dict) and c.get("type") == "resource":
-                r = c.get("resource") or {}
-                if r.get("text"):
-                    parts.append(str(r["text"]))
-            elif isinstance(c, dict):
-                parts.append(f"[{c.get('type')} content left out]")
-        if not parts and res.get("structuredContent") is not None:
-            parts.append(json.dumps(res["structuredContent"])[:MAX_OUT])
-        text = "\n".join(parts)[:MAX_OUT]
-        if res.get("isError"):
-            raise McpError(text[:300] or "the tool reported an error")
-        return text
+        return result_text(self._rpc("tools/call", {"name": name, "arguments": arguments or {}}, timeout=60))
+
+    def dead(self):
+        return self.proc.poll() is not None
 
     def close(self):
         try:
@@ -163,17 +156,37 @@ class Client:
                 pass
 
 
+def result_text(res):
+    """A tools/call result -> the text handed to the model (text and embedded text resources; other content named)."""
+    parts = []
+    for c in res.get("content") or []:
+        if isinstance(c, dict) and c.get("type") == "text":
+            parts.append(str(c.get("text") or ""))
+        elif isinstance(c, dict) and c.get("type") == "resource":
+            r = c.get("resource") or {}
+            if r.get("text"):
+                parts.append(str(r["text"]))
+        elif isinstance(c, dict):
+            parts.append(f"[{c.get('type')} content left out]")
+    if not parts and res.get("structuredContent") is not None:
+        parts.append(json.dumps(res["structuredContent"])[:MAX_OUT])
+    text = "\n".join(parts)[:MAX_OUT]
+    if res.get("isError"):
+        raise McpError(text[:300] or "the tool reported an error")
+    return text
+
+
 _POOL = {}
 _PLOCK = threading.Lock()
 
 
 def get(conn):
-    """The running client for this connection (started on first use, restarted when its command changed)."""
+    """The running client for this connection (started on first use, restarted when its command or address changed)."""
     cfg = conn.get("cfg") or {}
-    sig = json.dumps([cfg.get("command")], sort_keys=True)
+    sig = json.dumps([cfg.get("command"), cfg.get("url"), bool(conn.get("auth"))], sort_keys=True)
     with _PLOCK:
         for cid, (c, s) in list(_POOL.items()):
-            if time.time() - c.used > IDLE_S or c.proc.poll() is not None:
+            if time.time() - c.used > IDLE_S or c.dead():
                 c.close()
                 _POOL.pop(cid, None)
         hit = _POOL.get(conn["id"])
@@ -181,6 +194,11 @@ def get(conn):
             return hit[0]
         if hit:
             hit[0].close()
+        if cfg.get("url"):
+            import luke_connect_mcp_remote
+            c = luke_connect_mcp_remote.Client(conn)
+            _POOL[conn["id"]] = (c, sig)
+            return c
         argv = split_command(cfg.get("command") or "")
         if not argv:
             raise McpError("no command")
@@ -208,6 +226,8 @@ def test(conn):
         ts = get(conn).tools()
     except McpError as e:
         drop(conn["id"])
+        if (conn.get("cfg") or {}).get("url"):
+            return False, f"The server didn't answer properly: {e}.", []
         return False, f"The MCP server didn't start properly: {e}.", []
     seen = [{"name": t["name"][:80], "description": str(t.get("description") or "")[:240], "read_only": read_only(t),
              "schema": t.get("inputSchema") if isinstance(t.get("inputSchema"), dict) else {"type": "object", "properties": {}}}

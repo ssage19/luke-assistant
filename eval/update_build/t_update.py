@@ -247,6 +247,33 @@ PIP_OK["v"] = True
 check(not r["ok"] and "libraries" in r["error"] and tree_hash(root) == before and CALLS.count("pip") == 2,
       "requirements changed and pip failed: files put back, pip run again with the old requirements", (r, CALLS))
 
+# one failed update must not stand in the way of the next version (1.3.1 audit, C2)
+LAUNCHED = []
+real_launch, U.launch = U.launch, lambda a="apply": LAUNCHED.append(a)
+later = time.time()
+try:
+    U.ACT["t"] = 0
+    U.tick(now=later + 7 * 3600)
+    check(not LAUNCHED and U.load()["staged"]["version"] == "1.1.0", "the version that failed is not tried again by itself")
+    GH.publish("1.1.1", {**V11, "interface/luke_server.py": b"print('1.1.1')\n"})
+    U.ACT["t"] = 0
+    U.tick(now=later + 14 * 3600)
+    check(U.load()["staged"]["version"] == "1.1.1", "a newer version is fetched although the older one is still waiting, failed", U.load()["staged"])
+    U.ACT["t"] = 0
+    U.tick(now=later + 21 * 3600)
+    check(LAUNCHED[:1] == ["apply"], "  ... and installed by itself", LAUNCHED)
+    r = U.apply_staged()
+    st = U.load()
+    check(r["ok"] and U.current_version() == "1.1.1" and not st["failed"] and not st["staged"], "  ... which clears the failure", (r, st))
+finally:
+    U.launch = real_launch
+root = new_install("waits")
+GH.publish("1.1.0", V11)
+U.check(force=True)
+GH.publish("1.1.1", V11)
+U.check(force=True)
+check(U.load()["staged"]["version"] == "1.1.0", "a version waiting that has not failed is still installed first")
+
 root = new_install("pipok")
 GH.publish("1.1.0", {**V11, "interface/requirements.txt": b"numpy==2.0\n"})
 U.check(force=True)
@@ -362,7 +389,10 @@ ROOT_REPO = IFACE.parent
 if shutil.which("git") and (ROOT_REPO / ".git").exists():
     sys.path.insert(0, str(ROOT_REPO / "scripts"))
     import release  # noqa: E402
-    ver = (ROOT_REPO / "VERSION").read_text().strip()
+    # the package is built from HEAD, so its version is HEAD's (a VERSION bumped in the working tree before the release
+    # commit made the installed package refuse itself)
+    _hv = subprocess.run(["git", "show", "HEAD:VERSION"], cwd=ROOT_REPO, capture_output=True, text=True)
+    ver = _hv.stdout.strip() if _hv.returncode == 0 and _hv.stdout.strip() else (ROOT_REPO / "VERSION").read_text().strip()
     # 2026-12-21 (validation): a git set to core.autocrlf=true (this PC's system config) must not make a CRLF package.
     _env = {k: os.environ.get(k) for k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")}
     os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="true")

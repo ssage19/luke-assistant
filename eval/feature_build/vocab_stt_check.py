@@ -1,5 +1,5 @@
 """Does putting new names on Luke's vocabulary list change how the recogniser hears them?
-Three made-up names (Vantor, Oathfield, Orrin) spoken by four Piper voices, clean and far-field, transcribed by
+Three made-up names (Vantor, Saltmarsh, Orrin) spoken by four Piper voices, clean and far-field, transcribed by
 luke_stt (Parakeet) with the usual favoured list and with the usual list plus luke_vocab.hotwords().
 Also sentences that only SOUND like the names, to see whether favouring them makes him hear a name that was not said.
    D:\\LUKE\\interface\\server-venv\\Scripts\\python.exe vocab_stt_check.py   -> vocab_stt_results.json
@@ -27,9 +27,9 @@ except Exception:  # noqa: BLE001
     from piper_tts import PiperVoice, SynthesisConfig
 
 VOICES = ["en_GB-alan-medium", "en_US-ryan-high", "en_US-joe-medium", "en_US-norman-medium"]
-NAMED = [("Luke, what is Vantor doing", "vantor"), ("Luke, open Oathfield", "oathfield"), ("Luke, tell Orrin to wait", "orrin")]
-CONTROL = [("Luke, what is still leaking", "vantor"), ("Luke, open both fields", "oathfield"), ("Luke, tell him to wait", "orrin"),
-           ("Luke, give me more time", "orrin"), ("Luke, he took an oath in the field", "oathfield")]
+NAMED = [("Luke, what is Vantor doing", "vantor"), ("Luke, open Saltmarsh", "saltmarsh"), ("Luke, tell Orrin to wait", "orrin")]
+CONTROL = [("Luke, what is still leaking", "vantor"), ("Luke, open both fields", "saltmarsh"), ("Luke, tell him to wait", "orrin"),
+           ("Luke, give me more time", "orrin"), ("Luke, he took an oath in the field", "saltmarsh")]
 # What stt_names() in luke_server.py gives without the profile: his name and commands, plus two project names.
 BASE = ["Luke", "wake up", "go to sleep", "brief me", "deep mode", "fast mode", "README", "send it", "Yarrow Panel", "Stone Under Harbor"]
 
@@ -70,7 +70,7 @@ def has(text, name):
 
 def main():
     vocab = luke_vocab.Vocab(Path(tempfile.mkdtemp(prefix="luke_vocab_stt_")) / "vocab.json")     # never the real list
-    for w in ("Vantor", "Oathfield", "Orrin"):
+    for w in ("Vantor", "Saltmarsh", "Orrin"):
         assert vocab.add_word(w)["ok"]
     with_names = BASE + vocab.hotwords()
     luke_stt.text(np.zeros(16000, np.float32), BASE)                                               # load once

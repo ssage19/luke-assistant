@@ -9,8 +9,8 @@
 
 .wiz{position:fixed; inset:0; z-index:140; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); place-items:center; background:var(--bg); overflow:hidden}
 .wiz.sheet{background:var(--scrim)}
-.wzframe{position:relative; display:grid; grid-template-rows:auto minmax(0,1fr) auto; width:min(760px, 100%); height:100%; max-height:100%}
-.wiz.sheet .wzframe{width:min(680px, calc(100vw - 32px)); height:min(720px, calc(100vh - 48px)); background:var(--sheet); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); overflow:hidden}
+.wzframe{position:relative; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto auto; width:min(760px, 100%); height:100%; max-height:100%}
+.wiz.sheet .wzframe{width:min(680px, calc(100vw / var(--zoom,1) - 32px)); height:min(720px, calc(100vh / var(--zoom,1) - 48px)); background:var(--sheet); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); overflow:hidden}
 .wiz.enter .wzframe{animation:entrance .45s var(--ease) both}
 
 .wzhead{display:flex; align-items:center; gap:var(--s3); min-height:64px; padding:var(--s3) var(--s6)}
@@ -140,7 +140,10 @@
 
 .wzsum{margin:0; font:400 var(--t-callout)/24px var(--font); color:var(--label)}
 
-.wzfoot{display:flex; align-items:center; gap:var(--s2); padding:var(--s3) var(--s6) var(--s5); border-top:.5px solid var(--separator-soft)}
+/* why Continue (or the sheet's button) stayed: beside it, never at the end of a step he would have to scroll to */
+#wzModelNote{grid-row:3; margin:0; padding:var(--s2) var(--s6); border-top:.5px solid var(--separator-soft)}
+#wzModelNote:not(:empty) + .wzfoot{border-top-color:transparent; padding-top:0}
+.wzfoot{grid-row:4; display:flex; align-items:center; gap:var(--s2); padding:var(--s3) var(--s6) var(--s5); border-top:.5px solid var(--separator-soft)}
 .wzgap{flex:1}
 .wzbtn{min-height:36px; min-width:44px; padding:0 18px; border-radius:var(--r-sm); font:500 var(--t-body)/20px var(--font); color:var(--accent-text)}
 .wzbtn:hover{background:var(--fill-2)}
@@ -149,7 +152,7 @@
 .wzbtn:disabled{opacity:.45; cursor:default}
 
 @media (max-width: 700px){
-  .wzhead,.wzbody,.wzfoot{padding-left:var(--s4); padding-right:var(--s4)}
+  .wzhead,.wzbody,.wzfoot,#wzModelNote{padding-left:var(--s4); padding-right:var(--s4)}
   .wzcards{grid-template-columns:minmax(0,1fr)}
   .wzh{font-size:24px; line-height:30px}
   .wzbtn{min-height:44px}

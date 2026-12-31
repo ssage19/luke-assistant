@@ -332,7 +332,9 @@ function a11yLabel(el){ const t=(el.getAttribute('title')||'').split('\n')[0]; c
   if(el.id==='closeBtn'||el.id==='tuneX') return 'Close'; if(x==='✕') return t||'Close'; if(x==='⟩'||x==='⟨') return t||x; return x&&x.length>2?'':t||x; }
 function a11yPass(root){ (root||document).querySelectorAll(A11Y_SEL).forEach(el=>{ if(/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)){ if(el.id==='micBtn'){ const on=el.classList.contains('on'); if(el.getAttribute('aria-pressed')!==String(on)) el.setAttribute('aria-pressed',String(on)); } return; }
     if(!el.hasAttribute('role')) el.setAttribute('role','button'); if(!el.hasAttribute('tabindex')) el.tabIndex=0;
-    const lab=a11yLabel(el); if(lab&&el.getAttribute('aria-label')!==lab) el.setAttribute('aria-label',lab);
+    // a name its own code gave it ("Remove D:\Projects") is kept; only a name this pass made follows the title/text
+    const lab=a11yLabel(el), own=el.hasAttribute('aria-label')&&!el._a11yLab;
+    if(lab&&!own&&el.getAttribute('aria-label')!==lab){ el.setAttribute('aria-label',lab); el._a11yLab=1; }
     if(el.parentNode&&el.parentNode.id==='modeSeg'){ const on=el.classList.contains('on'); if(el.getAttribute('aria-pressed')!==String(on)) el.setAttribute('aria-pressed',String(on)); }
     if(el.id==='voiceBtn'||el.id==='micBtn'){ const on=el.classList.contains('active')||el.classList.contains('on')||el.classList.contains('live'); if(el.getAttribute('aria-pressed')!==String(on)) el.setAttribute('aria-pressed',String(on)); } });
   (root||document).querySelectorAll('.toggle').forEach(el=>{ if(!el.hasAttribute('role')){ el.setAttribute('role','switch'); el.tabIndex=0; const s=el.parentNode&&el.parentNode.querySelector('span'); if(s) el.setAttribute('aria-label',s.textContent.trim()); }

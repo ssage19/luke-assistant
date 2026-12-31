@@ -6,11 +6,12 @@
 
 @media (min-width:900px){
   :root{--pcbar-h:26px}
-  .app{height:calc(100vh - var(--pcbar-h)); height:calc(100dvh - var(--pcbar-h))}
+  .app{height:calc(100vh - var(--pcbar-h)); height:calc(100dvh / var(--zoom,1) - var(--pcbar-h))}
 
   /* the fold button in the Work in progress header */
   .deskfoldbtn{display:inline-grid; place-items:center; width:28px; height:28px; margin-left:var(--s1); border-radius:var(--r-sm);
     color:var(--label-2); cursor:pointer}
+  #workCard .mhead > .deskfoldbtn{align-self:center; margin:-3px 0} #sessCount{order:1; flex:1 0 100%}      /* at the end of the title's row, whatever the count under it says */
   .deskfoldbtn:hover{background:var(--fill-2); color:var(--label)}
   .deskfoldbtn svg{width:18px; height:18px}
 
@@ -42,7 +43,7 @@
   /* the full card opens above the bar when it is clicked; otherwise it is not in the panel */
   .desk #machineCard{display:none}
   .app.pcopen .desk #machineCard{display:block; position:fixed; right:var(--s3); bottom:calc(var(--pcbar-h) + var(--s2)); width:340px;
-    max-height:calc(100dvh - var(--pcbar-h) - 120px); overflow:auto; z-index:25; background:var(--bg-elevated);
+    max-height:calc(100dvh / var(--zoom,1) - var(--pcbar-h) - 120px); overflow:auto; z-index:25; background:var(--bg-elevated);
     border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); padding:var(--s4)}
 }
 @media (min-width:900px) and (max-width:1100px){ .pcbar{gap:12px} .pcbar #pb-temp{display:none} }

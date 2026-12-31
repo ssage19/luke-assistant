@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import types
+import urllib.error
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -492,6 +493,69 @@ try:
     check(code == 502, "a refused key: the page gets an error, not a stream", code)
     luke_secrets.put("openai_api_key", K_OAI)
 
+    # ============================================================ 4b. a key never follows a redirect (1.3.1 audit, S2)
+    ELSEWHERE, HOP = [], {"code": 302, "same": False}
+
+    class Other(BaseHTTPRequestHandler):                     # another host, over plain http
+        def log_message(self, *a):
+            pass
+
+        def do(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            ELSEWHERE.append(self.headers.get("Authorization") or self.headers.get("x-api-key") or self.headers.get("x-goog-api-key") or "")
+            body = b'{"data": [{"id": "gpt-5-mini"}], "choices": [{"message": {"content": "x"}}]}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        do_GET = do_POST = do
+
+    class Hop(BaseHTTPRequestHandler):                       # the provider's address, answering with a redirect
+        def log_message(self, *a):
+            pass
+
+        def do(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path.startswith("/moved/"):
+                body = b'{"data": [{"id": "gpt-5-mini"}]}'
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
+            self.send_response(HOP["code"])
+            self.send_header("Location", "/moved" + self.path if HOP["same"] else f"http://localhost:{other.server_address[1]}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        do_GET = do_POST = do
+    other, hop = ThreadingHTTPServer(("127.0.0.1", 0), Other), ThreadingHTTPServer(("127.0.0.1", 0), Hop)
+    for s in (other, hop):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    kept_ends = dict(luke_providers.ENDPOINTS)
+    at = f"http://127.0.0.1:{hop.server_address[1]}"
+    luke_providers.ENDPOINTS.update(anthropic=at, openai=at, gemini=at, openrouter=at)
+    luke_prefs.put(provider="openai_api", openai_model="gpt-5-mini")
+    try:
+        for code in (301, 302, 303, 307, 308):
+            HOP["code"] = code
+            for kind, key in (("openai_api", K_OAI), ("anthropic_api", K_ANT), ("gemini_api", K_GEM), ("openrouter", K_OR)):
+                got_ok, why = luke_providers.check_key(kind, key)
+                check(not got_ok and not ELSEWHERE and "another address" in why, f"{code} to another host, {kind}: the key stays home, and it says so", (why, ELSEWHERE))
+            out = list(luke_providers.reply("openai_api", [{"role": "user", "content": "hello"}]))
+            check(out[-1][0] == "error" and "another address" in out[-1][1] and not ELSEWHERE, f"{code}, a reply: stopped there", (out, ELSEWHERE))
+            try:
+                luke_providers.chat_once("openai_api", [{"role": "user", "content": "hello"}], [])
+                check(False, f"{code}, a look-up round: stopped there", ELSEWHERE)
+            except urllib.error.HTTPError as e:
+                check(e.code == code and not ELSEWHERE, f"{code}, a look-up round: stopped there", ELSEWHERE)
+            ELSEWHERE.clear()
+        HOP.update(code=302, same=True)
+        ms, err = luke_providers.models("openai_api")
+        check([m["id"] for m in ms] == ["gpt-5-mini"] and not err, "a redirect within the same server (a missing path) still works for a list", (ms, err))
+    finally:
+        luke_providers.ENDPOINTS.update(kept_ends)
+        other.shutdown()
+        hop.shutdown()
+
     # ============================================================ 5. local models: the recommended list and downloads
     rec = luke_setup.recommended(HW8)
     check(all(set(r) >= {"id", "repo", "file", "size_gb", "min_vram_gb", "note"} for r in rec) and len(rec) >= 5,
@@ -841,6 +905,22 @@ try:
     check(r["ok"] and len(r["models"]) == 2 and luke_prefs.get("compat_kind") == "openrouter", "/setup/key for OpenRouter: checked, kept, models", r)
     c, r = POST("/setup/key", {"provider": "openai_compatible", "base_url": BASE + "/nothing-here/v1"})
     check(not r["ok"] and r["error"], "a custom address that answers no model list: refused", r)
+    # 1.3.1 round 2 (C1): with Ollama in use, checking another service's key changes nothing about who answers
+    luke_prefs.put(provider="openai_compatible", compat_kind="ollama", compat_base="", compat_model="qwen3:8b")
+    before = luke_providers.compat_target()
+    luke_secrets.forget("openrouter_api_key")
+    c, r = POST("/setup/key", {"provider": "openai_compatible", "base_url": pre["openrouter"]["base_url"], "key": K_OR})
+    check(r["ok"] and len(r["models"]) == 2 and luke_secrets.is_set("openrouter_api_key"), "Ollama in use, an OpenRouter key checked: kept, with its models", r)
+    check(luke_providers.compat_target() == before and luke_providers.leaves_pc("openai_compatible") is False and luke_prefs.get("compat_model") == "qwen3:8b",
+          "…and his words still go to Ollama on this PC", luke_providers.compat_target()[:2])
+    c, st = GET("/setup/state")
+    check(st["providers"]["openai_compatible"]["base_url"] == BASE + "/ollama/v1", "…and Settings still names Ollama", st["providers"]["openai_compatible"]["base_url"])
+    c, r = POST("/setup/provider", {"provider": "openai_compatible", "base_url": pre["openrouter"]["base_url"]})
+    check(r["ok"] and luke_providers.compat_target()[0] == "openrouter" and luke_prefs.get("compat_model") not in ("", "qwen3:8b"),
+          "choosing it is what changes over, with one of its own models", (r, luke_prefs.get("compat_model")))
+    target, model = luke_providers.compat_target()[:2], luke_prefs.get("compat_model")
+    c, r = POST("/setup/key", {"provider": "openai_compatible", "base_url": pre["ollama"]["base_url"]})
+    check(r["ok"] and luke_providers.compat_target()[:2] == target and luke_prefs.get("compat_model") == model, "the other way round: connecting to Ollama changes nothing either", r)
     c, r = POST("/setup/provider", {"provider": "openai_compatible", "base_url": pre["ollama"]["base_url"], "model": "llama3.2:3b"})
     check(r["ok"] and luke_prefs.get("compat_kind") == "ollama" and luke_prefs.get("compat_model") == "llama3.2:3b",
           "/setup/provider {provider, base_url, model}: the preset is recognised from its address", r)

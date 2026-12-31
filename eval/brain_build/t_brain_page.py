@@ -26,7 +26,7 @@ localStorage.setItem('luke.settings', JSON.stringify(s)); localStorage.setItem('
 """
 REPLIES = {  # the stand-in model: the last thing the user said -> what it writes
     "permission": "[[do: answer | The Anchored | 1]]",
-    "nah": "[[do: cancel]]",
+    "stay as it is": "[[do: cancel]]",
     "shipping": "[[do: tell | Yarrow Panel | Check the shipping on the JLC order.]]",
     "game": "[[do: alias | our game | The Anchored]]",
     "deep mode": "I only think with Claude now.",
@@ -92,24 +92,37 @@ with sync_playwright() as pw:
 
     # 1. the sentence from 15:35: the page decides nothing; Claude's answer action presses through /brain/act
     i = len(calls)
+    # CHANGED ON PURPOSE (1.3.1 round 3): as it was misheard it says "cannot", so it is asked about once, as on the phone;
+    # as he meant it ("can now give") it is still carried out at once
     page.evaluate("t => send(t)", "You cannot give the anchor the permission, whatever it's asking for, just tell it to proceed.")
+    page.wait_for_timeout(2500)
+    check(not since(i, "act") and page.evaluate("() => !!pendingDo && pendingDo.verb==='answer'"), "his words hold a no: asked once, nothing pressed")
+    page.evaluate("() => { pendingDo=null; }")
+    i = len(calls)
+    page.evaluate("t => send(t)", "You can now give the anchor the permission, whatever it's asking for, just tell it to proceed.")
     page.wait_for_timeout(2500)
     m = since(i, "model")
     check(len(m) == 1 and "SESSIONS OPEN IN YOUR WINDOW" in m[0][1]["ctx"] and "Choices: 1. Yes" in m[0][1]["ctx"], "Claude got the turn, with the prompt and its choices in view")
     # changed on purpose (2026-12-19, security fixes M2): the request also carries his words and the page's own check
     a = since(i, "act")
     check(len(a) == 1 and a[0][1]["verb"] == "answer" and a[0][1]["args"] == ["The Anchored", "1"] and a[0][1].get("confirmed") is True
-          and a[0][1].get("said", "").startswith("You cannot give"), f"answer action carried out (his words named it): {a}")
+          and a[0][1].get("said", "").startswith("You can now give"), f"answer action carried out (his words named it): {a}")
     check(not [c for c in calls[i:] if c[0].startswith("REAL-ACTION")], "nothing pressed or typed by the page itself")
     last = page.evaluate("() => history.filter(x=>x.role==='assistant').slice(-1)[0].content")
     check("Done. I chose" in last, f"one line back: {last!r}")
     turn = since(i, "turn")
-    check(turn and turn[0][1].get("said", "").startswith("You cannot give") and turn[0][1]["actions"][0]["verb"] == "answer", "the turn was logged")
+    check(turn and turn[0][1].get("said", "").startswith("You can now give") and turn[0][1]["actions"][0]["verb"] == "answer", "the turn was logged")
 
     # 2. his own question, answered in other words: Claude sees it and cancels; nothing is done
+    # changed on purpose (1.3.1 round 2, A3): "nah, leave it open for now" is a plain no now, taken at once
     page.evaluate("() => askDo('end', ['Yarrow Panel'], '')")
     i = len(calls)
     page.evaluate("t => send(t)", "nah, leave it open for now")
+    page.wait_for_timeout(1500)
+    check(not since(i, "model") and not since(i, "act") and not page.evaluate("() => !!pendingDo"), "a no in other words is taken at once, without the model")
+    page.evaluate("() => askDo('end', ['Yarrow Panel'], '')")
+    i = len(calls)
+    page.evaluate("t => send(t)", "it can stay as it is for the moment")
     page.wait_for_timeout(2500)
     m = since(i, "model")
     check(m and "YOUR OPEN QUESTION" in m[0][1]["ctx"] and "Close Yarrow Panel session?" in m[0][1]["ctx"], "Claude saw his open question")

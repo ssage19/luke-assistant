@@ -81,7 +81,9 @@ def route(rt):
     if path == "/channels":
         return j(rt, {"channels": []})
     if path.startswith(("/term/open", "/term/answer", "/term/send", "/term/close", "/term/notify", "/session_start",
-                        "/session_send", "/v1/chat/completions", "/speak", "/brain/act", "/brain/turn", "/phonelink/lines")):
+                        "/session_send", "/v1/chat/completions", "/speak", "/brain/act", "/brain/turn", "/phonelink/lines",
+                        # 1.3.1 RC validation: the page's start-up brief acked the running Luke's "since you left" block
+                        "/phonelink/page", "/brain/today/briefed", "/brain/care/claim", "/brain/triggers/ack")):
         return j(rt, {})
     return rt.continue_()
 
@@ -164,6 +166,23 @@ with sync_playwright() as pw:
     page.wait_for_timeout(300)
     check("nothing was changed" in page.locator("#updState").text_content() and
           page.locator("#updBtns button", has_text="Copy Diagnostics").count() == 1, "a failed update: 'nothing was changed' + Copy Diagnostics")
+
+    # C10 (1.3.1): 1.2.0 failed and is still staged; 1.2.1 is out and its package was refused: nothing of it is here
+    ST.update(latest={"version": "1.2.1", "notes": "y"}, staged={"version": "1.2.0"}, error="Its signature didn't check out, so nothing was kept.")
+    page.evaluate("() => updLoad()")
+    page.wait_for_timeout(300)
+    t = page.locator("#updState").text_content()
+    check("1.2.1 is out" in t and "signature" in t and "downloaded" not in t, f"an older one staged, the newer refused: the reason, and no claim that it was downloaded ({t})")
+    ST.update(error="")
+    page.evaluate("() => updLoad()")
+    page.wait_for_timeout(300)
+    t = page.locator("#updState").text_content()
+    check("1.2.1 is out" in t and "downloaded and checked" not in t and "downloads in the background" in t, f"before the next look: out, not yet downloaded ({t})")
+    ST.update(staged={"version": "1.2.1"})
+    page.evaluate("() => updLoad()")
+    page.wait_for_timeout(300)
+    t = page.locator("#updState").text_content()
+    check("1.2.1 is downloaded and checked" in t, f"once it is here: downloaded and checked ({t})")
 
     # Copy Diagnostics in Advanced
     page.locator("#diagBtn").scroll_into_view_if_needed()

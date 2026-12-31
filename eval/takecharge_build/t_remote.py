@@ -156,6 +156,173 @@ CHANS.append({"id": "chE", "name": "Yarrow Panel", "cwd": str(YARROW), "session"
 code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes, order now."})
 check(code == 200 and SENT == [("chE", "Yes, order now.")] and r["text"].startswith("Done."), f"reply from a notification ({r})")
 check(R.reply(DEV, {"project_id": "nope", "text": "x"})[0] == 404 and R.reply(DEV, {"project_id": "p_yarrow", "text": " "})[0] == 400, "reply refusals")
+# --- the question an answer is for (2026-12-21, F1): one that has changed or gone is never answered by an old yes
+STALE = "That question has changed. Look at it again before you answer."
+Y = ROWS[1]
+Y0 = dict(Y)
+
+
+def yrow(**k):
+    Y.clear(); Y.update(dict(Y0, **k)); P._BOARD["t"] = 0.0
+
+
+check(next(i for i in R.inbox() if i["kind"] == "question")["ask_id"] == "q1", "the inbox carries the question's ask_id")
+SENT.clear(); n0 = P._SEQ["n"]
+yrow(ask_id="q2", questions=["Delete the old orders?"])
+code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes", "ask_id": "q1"})
+check(code == 409 and r == {"error": "stale", "message": STALE} and not SENT and P._SEQ["n"] == n0, f"another question stands now: refused, nothing said or sent ({code} {r})")
+code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes", "ask_id": "q2"})
+check(code == 200 and SENT == [("chE", "Yes")], "the question standing now: sent")
+SENT.clear()
+yrow(ask_id="", questions=[], state="done")
+check(R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes", "ask_id": "q1"})[0] == 409 and not SENT, "the question is gone: refused")
+check(R.reply(DEV, {"project_id": "p_yarrow", "text": "thanks"})[0] == 200 and SENT, "no ask_id and no question (a finished notice): sent")
+# an older app: no ask_id, but what /phone/board last showed this device is known
+P._SHOWN["d1"] = {"p_yarrow": "q1"}
+SENT.clear()
+yrow(ask_id="q2")
+code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes"})
+check(code == 409 and r["message"] == STALE and not SENT, "no ask_id, the question last shown has changed: refused")
+yrow(ask_id="", questions=[], state="running")
+# CHANGED ON PURPOSE (2026-12-21, A4): with no other question standing, an older app's word is taken: it is mostly a reply to
+# "X has finished", and refusing it lost every one of those
+check(R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes"})[0] == 200 and SENT, "no ask_id, the question last shown is gone and none stands: sent")
+SENT.clear()
+yrow()
+check(R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes"})[0] == 200 and SENT, "no ask_id, still the same question: sent")
+SENT.clear()
+yrow(ask_id="q2")
+check(R.reply({"device_id": "pc"}, {"project_id": "p_yarrow", "text": "Yes"})[0] == 200 and SENT, "the PC's page has no such record: taken as before")
+P._DB["devices"].append({"device_id": "d9"}); P._SHOWN["d9"] = {"p_yarrow": "q1"}
+P.remove_device("d9")
+check("d9" not in P._SHOWN, "a removed phone's record goes too")
+P._SHOWN.clear()
+
+# (A4) an answer to "X has finished": "" says it answers no question, and goes whatever the board showed before
+P.note_shown("d1", [{"id": "p_yarrow", "ask_id": "q1"}])
+for now in ({"ask_id": "q2"}, {"ask_id": "", "questions": [], "state": "done"}, {}):
+    yrow(**now); SENT.clear()
+    code, x = R.reply(DEV, {"project_id": "p_yarrow", "text": "Now run the tests.", "ask_id": ""})
+    check(code == 200 and SENT, f"ask_id \"\" with {now}: sent ({code} {x})")
+# an older app, told by a notification since it read the board
+for told, now, want in (({"kind": "event", "event": "finished", "ask_id": ""}, "q2", 200), ({"kind": "event", "event": "needs_you", "ask_id": "q2"}, "q2", 200),
+                        ({"kind": "event", "event": "needs_you", "ask_id": "q2"}, "q3", 409), ({"kind": "event", "event": "reply"}, "q2", 200),
+                        ({"kind": "event", "event": "needs_you", "ask_id": "q2", "t": time.time() - 900}, "q2", 409), (None, "q2", 409)):
+    P.note_shown("d1", [{"id": "p_yarrow", "ask_id": "q1"}])
+    if told:
+        P.note_told("d1", [dict({"project_id": "p_yarrow", "t": time.time()}, **told)])
+    yrow(ask_id=now); SENT.clear()
+    code, _x = R.reply(DEV, {"project_id": "p_yarrow", "text": "Yes"})
+    check(code == want and bool(SENT) == (want == 200), f"an older app, told {told} with {now} standing: {code}")
+P._SHOWN.clear(); P._SHOWN_T.clear()
+
+# a typed reply never presses a permission prompt
+KEYS.clear(); SENT.clear()
+yrow()
+CHANS.clear()
+CHANS.append({"id": "host:tY", "name": "Yarrow Panel", "cwd": str(YARROW), "hosted": True, "term": "tY", "state": "prompt", "session": "2b4341b9"})
+HOSTED["tY"] = {"state": "prompt", "prompt": {"kind": "permission", "sure": True, "sig": "sX", "title": "Bash command", "question": "Do you want to proceed?",
+                "command": "rm -r build", "options": [{"n": 1, "label": "Yes"}, {"n": 2, "label": "No"}]}}
+for text in ("Yes, go ahead", "Go ahead", "Proceed."):
+    code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": text})
+    check(not KEYS and not SENT and "Done" not in str(r.get("text")), f"{text!r} at a permission prompt: no key pressed ({r})")
+    # (A6) and it says it did not go: the app keeps the words
+    check(code == 409 and r["error"] == "not_sent" and r["message"], f"{text!r} went nowhere: 409 not_sent ({code} {r})")
+
+# (A6) what did not go in is never called sent, and leaves no "To X" line in the conversation
+real_send = P.SRV.session_send
+for name, answer in (("the send failed", (False, "that session is not linked any more")), ("not picked up", (False, "it was not picked up"))):
+    CHANS.clear(); HOSTED.clear(); yrow(); n0 = P._SEQ["n"]
+    CHANS.append({"id": "chE", "name": "Yarrow Panel", "cwd": str(YARROW), "session": "2b4341b9"})
+    P.SRV.session_send = lambda *a, answer=answer, **k: answer
+    code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "Run the tests.", "ask_id": "q1"})
+    check(code == 409 and r["error"] == "not_sent" and r["message"] and "Sent" not in r["message"], f"{name}: 409 not_sent ({code} {r})")
+    check(P._SEQ["n"] == n0, f"{name}: nothing added to the conversation")
+P.SRV.session_send = real_send
+code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "/clear", "ask_id": "q1"})
+check(code == 409 and r["error"] == "not_sent", f"a command: 409 not_sent ({code} {r})")
+CHANS.clear()
+CHANS.append({"id": "host:tY", "name": "Yarrow Panel", "cwd": str(YARROW), "hosted": True, "term": "tY", "state": "working", "session": "2b4341b9"})
+HOSTED["tY"] = {"state": "working"}
+yrow(ask_id="", questions=[], state="running")
+real_later, P._deliver_later = P._deliver_later, lambda *a, **k: True            # nothing is left waiting for the checks below
+code, r = R.reply(DEV, {"project_id": "p_yarrow", "text": "Run the tests.", "ask_id": ""})
+P._deliver_later = real_later
+check(code == 200 and r["ok"] and r["text"], f"waiting for a busy session: 200 ({code} {r})")
+
+# (A5) the card carries the whole command, says when even that is not all, and then only a No is pressed from the phone
+long = {"kind": "permission", "sure": True, "sig": "sL", "title": "Bash command", "question": "Do you want to proceed?",
+        "options": [{"n": 1, "label": "Yes"}, {"n": 2, "label": "Yes, and don't ask again"}, {"n": 3, "label": "No"}]}
+card = P._prompt_card(dict(long, command="echo " + "a" * 1500 + " && rm -rf build", cut=False))
+check(card["command"].endswith("rm -rf build") and card["cut"] is False, "1500 characters: whole, not cut")
+card = P._prompt_card(dict(long, command="a" * 2000, cut=True))
+check(len(card["command"]) == 2000 and card["cut"] is True, "more than was read: cut")
+feed = []
+real_feed, P.add_feed = P.add_feed, lambda it, **k: feed.append(it) or it
+import luke_phone_push  # noqa: E402
+for cmd, cut, whole in (("npm test", False, True), ("echo " + "a" * 300 + " && rm -rf build", False, False), ("a" * 2000, True, False)):
+    feed.clear()
+    luke_phone_push._announce_prompt({"id": "host:tY", "name": "Yarrow Panel", "session": "s"}, dict(long, command=cmd, cut=cut, sig=f"sN{len(cmd)}"), dict(Y))
+    it = next((x for x in feed if x.get("event") == "asking"), {})
+    check(it and bool(it.get("options")) == whole and bool(it.get("cut")) != whole and it["text"].endswith("…") != whole,
+          f"a notice of {len(cmd)} characters: {'with its answers' if whole else 'marked cut, no Allow on it'} ({str(it)[:120]})")
+P.add_feed = real_feed
+CHANS.clear(); HOSTED.clear(); KEYS.clear()
+CHANS.append({"id": "host:tY", "name": "Yarrow Panel", "cwd": str(YARROW), "hosted": True, "term": "tY", "state": "prompt", "session": "2b4341b9"})
+HOSTED["tY"] = {"state": "prompt", "prompt": dict(long, command="a" * 2000, cut=True)}
+for n in (1, 2):
+    code, r = P.phone_session_answer(DEV, {"id": "host:tY", "sig": "sL", "n": n})
+    check(code == 409 and r["error"] == "too_long" and "PC" in r["message"] and not KEYS, f"option {n} on a cut command: not pressed ({code} {r})")
+code, r = P.phone_session_answer(DEV, {"id": "host:tY", "sig": "sL", "n": 3})
+check(r.get("error") != "too_long", f"No on a cut command is taken ({code} {r})")
+
+# the review card: the question may change between the review and SEND
+CHANS.clear(); HOSTED.clear()
+CHANS.append({"id": "chE", "name": "Yarrow Panel", "cwd": str(YARROW), "session": "2b4341b9"})
+for ask, moved, want in (("q1", {"ask_id": "q2", "questions": ["Delete the old orders?"]}, 409), ("q1", {}, 200), ("", {"ask_id": "q2"}, 200),
+                         ("q1", {"ask_id": "", "questions": [], "state": "running"}, 409)):
+    yrow(); SENT.clear()
+    code, r = P.prepare(DEV, {"project_id": "p_yarrow", "text": "Yes, order.", "ask_id": ask})
+    yrow(**moved)
+    code, r = P.send(DEV, {"confirm_id": r.get("confirm_id"), "text": "Yes, order."})
+    check(code == want and bool(SENT) == (want == 200) and (want == 200 or r == {"error": "stale", "message": STALE}), f"review then {moved}: {code} {r}")
+CHANS.clear(); OPENED.clear()                       # nothing open: SEND would open it first
+yrow(); starts = []
+real_open, P._do_open = P._do_open, lambda *a, **k: starts.append(1) or (None, ("cannot_open", "x"))
+code, r = P.prepare(DEV, {"project_id": "p_yarrow", "text": "Yes, order.", "ask_id": "q1"})
+if code == 200:
+    yrow(ask_id="q2")
+    code, r = P.send(DEV, {"confirm_id": r["confirm_id"], "text": "Yes, order."})
+    check(code == 409 and r["error"] == "stale" and not starts, "review of an open, the question changed: nothing opened")
+else:
+    check(False, f"prepare for an open failed ({r})")
+P._do_open = real_open
+code, r = P.prepare(DEV, {"project_id": "p_yarrow", "text": "Yes", "ask_id": "zz"})
+check(code == 409 and r["message"] == STALE, "prepare says the same")
+
+# an answer waiting for a busy session: the question is looked at again just before it is typed
+real_after, P._after_send = P._after_send, lambda *a, **k: None
+for now, sent in (({}, True), ({"ask_id": "q2", "questions": ["Delete the old orders?"]}, False), ({"ask_id": "", "questions": [], "turn": "t2"}, False),
+                  ({"ask_id": "", "questions": []}, True)):
+    yrow(turn="t1"); SENT.clear()
+    HOSTED["tY"] = {"state": "working"}
+    p = P._row("p_yarrow")
+    done = P._deliver_later("d1", p, "tY", "Yes, order.")
+    time.sleep(0.2)
+    yrow(**dict({"turn": "t1"}, **now)); HOSTED["tY"] = {"state": "input"}
+    done["ev"].wait(5)
+    last = P._FEED[-1].get("text", "") if P._FEED else ""
+    check(bool(SENT) == sent and (sent or "question has changed" in last), f"queued answer, then {now}: sent={bool(SENT)} ({done['result']}; {last})")
+yrow(state="running", questions=[], ask_id="")
+HOSTED["tY"] = {"state": "working"}; SENT.clear()
+done = P._deliver_later("d1", P._row("p_yarrow"), "tY", "Also add a test.")
+yrow(ask_id="q5"); HOSTED["tY"] = {"state": "input"}
+done["ev"].wait(5)
+check(SENT, "a queued message that answered nothing goes in as before")
+P._after_send = real_after
+yrow()
+HOSTED.clear(); CHANS.clear(); KEYS.clear(); SENT.clear()
+CHANS.append({"id": "chE", "name": "Yarrow Panel", "cwd": str(YARROW), "session": "2b4341b9"})
 CHANS.append({"id": "host:t1", "name": "The Anchored", "cwd": str(ANS), "hosted": True, "term": "t1", "state": "working"})
 HOSTED["t1"] = {"state": "working"}
 code, r = R.interrupt(DEV, {"id": "host:t1"})
@@ -207,7 +374,44 @@ code, r = R.upload(DEV, "host:t1", "IMG_2024.jpg", "the broken connector", b"\xf
 saved = list((ANS / ".luke_phone").glob("*.jpg"))
 check(code == 200 and len(saved) == 1 and saved[0].read_bytes()[:3] == b"\xff\xd8\xff", f"photo saved in the project ({r})")
 check(SENT and SENT[-1][0] == "host:t1" and ".luke_phone/" in SENT[-1][1] and "the broken connector" in SENT[-1][1], "the session is told where it is")
-check("/.luke_phone/" in (ANS / ".git" / "info" / "exclude").read_text(), "kept out of git")
+# changed on purpose (2026-12-21, Q3): the folder keeps itself out of git, which also holds in a worktree and in a
+# folder inside a repository, where the project has no .git folder of its own; Luke no longer edits .git/info/exclude
+check((ANS / ".luke_phone" / ".gitignore").read_text().strip() == "*" and not (ANS / ".git" / "info" / "exclude").exists(), "the folder keeps itself out of git")
+JPG = b"\xff\xd8\xff\xe0"
+real_strf = time.strftime
+time.strftime = lambda *a: "20260101-120000"
+try:
+    names = [R.upload(DEV, "host:t1", "a.jpg", "", JPG + bytes([65 + i]))[1].get("saved") for i in range(3)]
+finally:
+    time.strftime = real_strf
+check(len(set(names)) == 3 and [(ANS / n).read_bytes()[-1:] for n in names] == [b"A", b"B", b"C"], f"three in the same second: three files ({names})")
+import shutil  # noqa: E402
+if shutil.which("git"):
+    def git(at, *a):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=", *a], cwd=at, capture_output=True, text=True)
+    main, tree = ROOT / "Heron Yard", ROOT / "Heron Tree"
+    (main / "pkg").mkdir(parents=True)
+    git(main, "init", "-q")
+    (main / "pkg" / "a.txt").write_text("a")
+    git(main, "add", "-A"); git(main, "commit", "-q", "-m", "one")
+    git(main, "worktree", "add", "-q", "--detach", str(tree))
+    for at in (tree, main / "pkg"):
+        CHANS[:] = [{"id": "host:t1", "name": "x", "cwd": str(at), "hosted": True, "term": "t1", "state": "input"}]
+        code, r = R.upload(DEV, "host:t1", "a.jpg", "", JPG)
+        st = git(at, "status", "--porcelain")
+        check(code == 200 and (at / r["saved"]).exists() and st.returncode == 0 and st.stdout == "", f"git shows nothing in {at.name}: {st.stdout!r} {st.stderr!r}")
+# a .luke_phone that is a link to somewhere else: nothing is written through it
+away_to, linked = ROOT / "Elsewhere", ROOT / "Linked"
+away_to.mkdir(); linked.mkdir()
+if os.name == "nt":
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(linked / ".luke_phone"), str(away_to)], capture_output=True)
+else:
+    os.symlink(away_to, linked / ".luke_phone")
+CHANS[:] = [{"id": "host:t1", "name": "Linked", "cwd": str(linked), "hosted": True, "term": "t1", "state": "input"}]
+SENT.clear()
+code, r = R.upload(DEV, "host:t1", "a.jpg", "", JPG)
+check(code == 409 and not list(away_to.iterdir()) and not SENT and "link" in r["message"], f"a linked .luke_phone is refused ({code} {r})")
+CHANS[:] = [{"id": "host:t1", "name": "The Anchored", "cwd": str(ANS), "hosted": True, "term": "t1", "state": "input"}]
 check(R.upload(DEV, "host:t1", "x.bin", "", b"\x00\x01\x02\xff\xfe")[0] == 415, "an unknown binary refused")
 check(R.upload(DEV, "host:none", "a.jpg", "", b"\xff\xd8\xff")[0] == 404, "unknown session")
 
@@ -220,10 +424,16 @@ HOSTED["t1"] = {"state": "working"}
 check(luke_power._wanted()[0], "a working session keeps the PC awake")
 
 # ================================================================ away mode and the guard, run for real
-before = R.AWAY_FILE.read_bytes() if R.AWAY_FILE.exists() else None
+# A copy of the guard beside an away file of its own: the real one would hold commands in other sessions for a moment,
+# and its lines would go into the real record.
+GD = Path(TMP) / "guard"
+GD.mkdir()
+shutil.copy(IFACE / "luke_guard.py", GD / "luke_guard.py")
+real_away, R.AWAY_FILE = R.AWAY_FILE, GD / "luke_away.json"
+real_was = real_away.read_bytes() if real_away.exists() else None
 # As the hook runs it (isolated, no site packages), with the base Python here and whatever Python runs the tests in CI.
 _BASE = Path(sys.base_prefix) / "python.exe"
-GUARD = [str(_BASE if _BASE.exists() else Path(sys.executable)), "-I", "-S", "-B", str(IFACE / "luke_guard.py")]
+GUARD = [str(_BASE if _BASE.exists() else Path(sys.executable)), "-I", "-S", "-B", str(GD / "luke_guard.py")]
 
 
 def guard(tool, cmd):
@@ -253,10 +463,8 @@ try:
     st = R.set_away(stay_awake=True)
     check(st["on"] and st["stay_awake"] and luke_power._wanted()[0], "stay awake while away")
 finally:
-    if before is None:
-        R.AWAY_FILE.unlink(missing_ok=True)
-    else:
-        R.AWAY_FILE.write_bytes(before)
+    check((real_away.read_bytes() if real_away.exists() else None) == real_was, "the real away file was not touched")
+    R.AWAY_FILE = real_away
 
 print(f"{ok_n} passed, {bad_n} failed")
 sys.exit(1 if bad_n else 0)

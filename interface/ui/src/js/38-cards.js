@@ -40,7 +40,7 @@ function splitCmds(cmd){ cmd=String(cmd||'').trim(); if(!cmd) return [];
     if(two==='&&'||two==='||'){ push(); i+=2; continue; }
     if(c===';'||c==='\n'){ push(); i++; continue; }
     cur+=c; i++; }
-  push(); return out.slice(0,12); }
+  push(); return out; }                                // all of them: one left out would be allowed unseen
 
 // ---------- what the cards say, from the live state ----------
 const cardKey=(folder,name)=>'p:'+(folder?normPath(folder):squash(name));
@@ -52,6 +52,7 @@ function cardsModel(){ const out=new Map(), now=Date.now();
     const base={key:k, name:r.name, folder:r.folder, term:r.id, sig:p.sig||'', resolves:true};
     if(!p.sure){ out.set(k,{...base, kind:'prompt', word:'Needs you', title:`${r.name} has a prompt open`, note:'I can’t read it with certainty: answer it in its tab.', opts:[], open:true}); continue; }
     const opts=(p.options||[]).map(o=>({n:o.n, label:String(o.text||o.label||'').replace(/^\d+\.\s*/,''), free:!!o.free||/^type something/i.test(String(o.text||o.label||'')), chat:!!o.chat||/^chat about this/i.test(String(o.text||o.label||''))}));
+    if(p.cut){ out.set(k,{...base, kind:'prompt', word:'Permission', title:`${r.name} wants to run a long command`, note:'There is more of it than fits here. Read it in its session before you allow it.', opts:[], open:true}); continue; }
     if(p.kind==='permission'){ const cmds=splitCmds(p.command);
       const yes=opts.find(o=>o.n===1&&/^yes\b/i.test(o.label))||opts.find(o=>/^yes\b/i.test(o.label)), no=opts.slice().reverse().find(o=>/^no/i.test(o.label));
       out.set(k,{...base, kind:'perm', word:'Permission', title:cmds.length>1?`${r.name} wants to run ${numWord(cmds.length)} commands`:cmds.length?`${r.name} wants to run a command`:`${r.name} wants your permission`,
@@ -78,6 +79,8 @@ function cardsModel(){ const out=new Map(), now=Date.now();
     if(!out.has(k)) out.set(k,{key:k, kind:'done', word:'Done', name:d.name, folder:d.folder, title:`${d.name} has finished`, dismiss:true}); }
   // 5. reminders that have come due and are not done (48-tasks.js)
   try{ for(const c of tasksCards()) out.set(c.key,c); }catch(e){}
+  // and the care checks, once a day (52-wrapup.js)
+  try{ for(const c of careCards()) out.set(c.key,c); }catch(e){}
   // 6. a workbench job that is done and waits to be copied back (51-workbench.js)
   try{ for(const c of wbCards()) out.set(c.key,c); }catch(e){}
   return out; }
@@ -87,12 +90,13 @@ function usageNow(){ let best=null;
   return best; }
 
 // ---------- drawing them ----------
-const CARD_ORDER={perm:0, ask:1, reminder:2, prompt:3, question:4, window:5, result:6, usage:7, done:8};
+const CARD_ORDER={perm:0, ask:1, reminder:2, prompt:3, question:4, window:5, result:6, usage:7, done:8, care:9};
 function cardsRender(){ const host=$('cards'); if(!host) return; let model;
   try{ model=cardsModel(); }catch(e){ console.warn('LUKE cards:',e); return; }
   // (2026-12-19) where the cards are now, so they can glide when one comes, goes or changes kind (measured only then:
   // this runs every two seconds and a measurement at rest would cost a layout each time)
   const moves=[...CARDS.els.keys()].some(k=>!model.has(k)||(CARDS.els.get(k)._c&&model.get(k).kind!==CARDS.els.get(k)._c.kind))||[...model.keys()].some(k=>!CARDS.els.has(k));
+  marksCheck(model);
   const now=Date.now(), snap=moves&&typeof flipSnap==='function'?flipSnap([...CARDS.els.values()]):null;
   for(const [k,c] of model){ CARDS.gone.delete(k); if(!CARDS.first[k]) CARDS.first[k]=now;
     let el=CARDS.els.get(k); if(!el){ el=document.createElement('div'); el.className='lcard'; el.dataset.key=k; CARDS.els.set(k,el); host.appendChild(el); if(!quiet()){ el.classList.add('new'); el.addEventListener('animationend',()=>el.classList.remove('new'),{once:true}); } }
@@ -100,13 +104,36 @@ function cardsRender(){ const host=$('cards'); if(!host) return; let model;
   for(const [k,el] of [...CARDS.els]){ if(model.has(k)) continue;
     const g=CARDS.gone.get(k); if(!g){ CARDS.gone.set(k,now); clearTimeout(CARDS.tm); CARDS.tm=setTimeout(cardsRender,CARD_GONE_MS+150); continue; }
     if(now-g<CARD_GONE_MS) continue;
-    CARDS.gone.delete(k); CARDS.els.delete(k); delete CARDS.first[k]; const c=el._c, pr=CARDS.pressed.get(k); CARDS.pressed.delete(k); el.remove();
-    if(c && c.resolves && !(pr&&pr.noLine)) addQuiet(`${c.name} — ${pr&&pr.what?pr.what:c.goneWhat||(c.kind==='perm'?'permission answered':'answered')} ${hm(new Date())}`); }
+    const c=el._c, pr=CARDS.pressed.get(k), said=el._held; if(cardHeld(el,c)){ el._held=true; continue; }      // half an answer in it: it stays until he clears that
+    CARDS.gone.delete(k); CARDS.els.delete(k); delete CARDS.first[k]; el.remove();
+    CARDS.pressed.delete(k);
+    if(!said && c && c.resolves && !(pr&&pr.noLine)) addQuiet(`${c.name} — ${pr&&pr.what?pr.what:c.goneWhat||(c.kind==='perm'?'permission answered':'answered')} ${hm(new Date())}`); }
   [...CARDS.els.entries()].sort((a,b)=>(CARD_ORDER[a[1]._c.kind]-CARD_ORDER[b[1]._c.kind])||(CARDS.first[a[0]]-CARDS.first[b[0]])).forEach(([k,el],i)=>{ if(host.children[i]!==el) host.insertBefore(el,host.children[i]||null); });
   host.hidden=!CARDS.els.size; try{ flipPlay(snap); }catch(e){} }
 function cardSig(c){ const pr=CARDS.pressed.get(c.key); return JSON.stringify([c.kind,c.title,c.text,c.note,c.cmds,c.qs,(c.opts||[]).map(o=>o.n+o.label),c.sig,c.yesno,!!c.free,pr?pr.what:'']); }
-function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return;
-  if(el.contains(document.activeElement) && document.activeElement.tagName==='INPUT') return;      // not while you type in it
+const CARD_MOVED='It is asking something else now. Look at it again before you answer.';
+// What a card is asking: its prompt, or its question. A mark ("· Answered") belongs to that one, so the next prompt of the
+// same project is live at once (it looked answered, with dead buttons, for a minute).
+const cardId=c=>String(c.sig||c.ask||(c.row&&c.row.ask_id)||'');
+function marksCheck(model){ let gone=false; for(const [k,p] of [...CARDS.pressed]){ const c=model.get(k); if(!p.id||!c||cardId(c)===p.id) continue;
+    CARDS.pressed.delete(k); gone=true; addQuiet(`${c.name} — ${p.what||'answered'} ${hm(new Date(p.t))}`); }
+  if(gone) try{ renderBoard(); }catch(e){} }
+// Words typed in a card's reply box are his until he sends or clears them. When what the card asks has changed they stay,
+// with one line under them; when it is gone altogether the card stays for them, says so and sends nothing, and goes once
+// they are cleared.
+const cardBox=el=>el.querySelector('.lcin input');
+function cardSay(el, text){ el._say=text||''; let s=el.querySelector('.lcsay'); if(!text){ if(s) s.remove(); return; }
+  if(!s){ s=document.createElement('div'); s.className='lcnote lcsay'; s.setAttribute('role','status'); const f=el.querySelector('.lcin'); if(f) f.after(s); else el.appendChild(s); } setText(s,text); }
+function cardHeld(el,c){ const inp=cardBox(el); if(!inp || !inp.value.trim()) return false;
+  if(!el._held){ el.classList.add('held'); el.querySelectorAll('.cbtn').forEach(b=>{ b.disabled=true; }); cardSay(el,'Your words are still here.');
+    const t=`${c.name} isn’t asking that any more`; el.querySelector('.lctitle').textContent=t; el.setAttribute('aria-label',t); } return true; }
+const cardTakes=c=>c.kind==='question'||(c.kind==='ask'&&!!c.term&&!!c.free);      // can this card be answered in words?
+// Half an answer, in a card or in Alerts: the page must not reload itself under it.
+const halfTyped=()=>[...document.querySelectorAll('#cards .lcin input, #inboxBar .ibitem input')].some(i=>i.value.trim());
+function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig && !el._held) return;
+  const typed=cardBox(el), other=!!typed&&el._id!==cardId(c);
+  if(typed && typed===document.activeElement){ if(other&&typed.value.trim()) cardSay(el,CARD_MOVED); return; }      // not while you type in it
+  const draft=typed&&typed.value.trim()?typed.value:'', say=draft?(!cardTakes(c)?GONE_LINE:other?CARD_MOVED:el._held?'':el._say||''):''; el._id=cardId(c); el._held=false;
   el._sig=sig; el.className='lcard k-'+c.kind+(el.classList.contains('new')?' new':''); el.textContent=''; el.setAttribute('role','group'); el.setAttribute('aria-label',c.title);
   const pr=CARDS.pressed.get(c.key); if(pr) el.classList.add('answered');
   const h=document.createElement('div'); h.className='lch';
@@ -114,7 +141,7 @@ function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return
   const tm=document.createElement('span'); tm.className='lctm'; tm.textContent=hm(new Date(CARDS.first[c.key]||Date.now()));
   h.append(w,tt,tm);
   if(c.dismiss){ const x=document.createElement('button'); x.type='button'; x.className='lcx'; x.setAttribute('aria-label','Dismiss'); x.title='Dismiss'; x.textContent='✕';
-    x.onclick=()=>{ if(c.kind==='usage') CARDS.dismissed.add(c.dk); if(c.kind==='done'){ const d=CARDS.done.get(c.key); CARDS.done.delete(c.key); if(d) addQuiet(`${d.name} — finished ${hm(new Date(d.t))}`, d.t); } CARDS.gone.set(c.key,0); cardsRender(); };
+    x.onclick=()=>{ if(c.dk) CARDS.dismissed.add(c.dk); if(c.kind==='done'){ const d=CARDS.done.get(c.key); CARDS.done.delete(c.key); if(d) addQuiet(`${d.name} — finished ${hm(new Date(d.t))}`, d.t); } CARDS.gone.set(c.key,0); cardsRender(); };
     h.appendChild(x); }
   el.appendChild(h);
   if(c.cmds&&c.cmds.length){ const ol=document.createElement('ol'); ol.className='lccmds'; c.cmds.forEach(cm=>{ const li=document.createElement('li'); setLong(li,cm,{fit:true}); ol.appendChild(li); }); el.appendChild(ol); }
@@ -130,19 +157,21 @@ function cardFill(el,c){ el._c=c; const sig=cardSig(c); if(el._sig===sig) return
   if((c.kind==='ask'||c.kind==='prompt') && c.term) (c.opts||[]).forEach((o,i)=>btn(o.label||String(o.n), i===0&&c.kind==='ask'?'go':'', b=>cardPress(c,b,o,'answered “'+o.label+'”'), `Press ${o.n} in ${c.name}`));
   if(c.kind==='question'){
     if(c.yesno){ btn('Yes','go',b=>cardAnswer(c,b,'Yes.')); btn('No','',b=>cardAnswer(c,b,'No.')); }
-    btn('Reply…', c.yesno?'':'go', ()=>cardReplyBox(c,el,row)); }
-  if(c.kind==='ask' && c.term && c.free) btn('Reply…','',()=>cardReplyBox(c,el,row));
+    btn('Reply…', 'reply'+(c.yesno?'':' go'), ()=>cardReplyBox(c,el,row)); }
+  if(c.kind==='ask' && c.term && c.free) btn('Reply…','reply',()=>cardReplyBox(c,el,row));
   if(c.kind==='reminder') taskCardButtons(c, el, row, btn);                                      // 48-tasks.js
   if(c.kind==='result' && c.job) wbCardButtons(c, el, row, btn);                                 // 51-workbench.js
   if(c.open && c.term) btn('Open','',()=>{ try{ termFold(false); termActivate(c.term,{focus:true}); if(innerWidth<900) showView('sessions'); }catch(e){} }, 'Show its session');
   if((c.kind==='window'||(c.kind==='perm'&&!c.term)||c.kind==='question') && c.row) btn('Show','',()=>cardShowRow(c), 'Show it in Work in progress');
+  if(draft&&!pr) cardReplyBox(c,el,row,draft,say);
   if(!row.firstChild) row.remove(); }
-function cardShowRow(c){ try{ if(innerWidth<900) showView('projects'); const el=boardRows.get(c.row.id); if(el){ if(boardOpen!==c.row.id) toggleRow(c.row.id); el.scrollIntoView({block:'nearest'}); el.focus(); } }catch(e){} }
+function cardShowRow(c){ try{ if(innerWidth<900) showView('projects'); else { if(DESK.fold) deskFold(false); deskView('work'); } const el=boardRows.get(c.row.id); if(el){ if(boardOpen!==c.row.id) toggleRow(c.row.id); el.scrollIntoView({block:'nearest'}); el.focus(); } }catch(e){} }
 // Optimistic: the card says "· Answered" at once, its buttons go, and it corrects itself if the press did not take.
-function cardMark(c,b,what){ CARDS.pressed.set(c.key,{what, t:Date.now()}); const el=CARDS.els.get(c.key); if(el){ el._sig=''; cardFill(el,c); try{ pulse(el); }catch(e){} }
+function cardMark(c,b,what){ CARDS.pressed.set(c.key,{what, t:Date.now(), id:cardId(c)}); const el=CARDS.els.get(c.key); if(el){ el._sig=''; cardFill(el,c); try{ pulse(el); }catch(e){} }
   try{ renderBoard(); }catch(e){}                                   // its board row loses its Yes / No / Answer at the same moment
-  setTimeout(()=>{ const p=CARDS.pressed.get(c.key); if(p && Date.now()-p.t>=CARD_PRESS_MS-50){ cardUnmark(c); } }, CARD_PRESS_MS); }
-function cardUnmark(c){ CARDS.pressed.delete(c.key); const el=CARDS.els.get(c.key); if(el){ el._sig=''; cardsRender(); } try{ renderBoard(); }catch(e){} }
+  setTimeout(()=>{ const p=CARDS.pressed.get(c.key); if(p && Date.now()-p.t>=CARD_PRESS_MS-50){ CARDS.pressed.delete(c.key); cardUnmark(c); } }, CARD_PRESS_MS); }
+function cardUnmark(c){ const p=CARDS.pressed.get(c.key); if(p&&p.id&&p.id!==cardId(c)) return;      // a newer prompt's own mark
+  CARDS.pressed.delete(c.key); const el=CARDS.els.get(c.key); if(el){ el._sig=''; cardsRender(); } try{ renderBoard(); }catch(e){} }
 async function cardPress(c,b,o,what){ cardMark(c,b,what);
   let d=null; try{ d=await termApi('/term/answer',{id:c.term, sig:c.sig, n:o.n}); }catch(e){ d=null; }
   if(d&&d.ok){ logFact(`${c.name}: you answered its prompt with “${(d.option&&d.option.text)||o.label}” (pressed ${o.n}).`); try{ const row=[...boardRows.values()].find(x=>x._p&&((x._p.folder&&c.folder&&sameFolder(x._p.folder,c.folder))||x._p.name===c.name)); if(row) pulse(row); }catch(e){} }
@@ -150,29 +179,48 @@ async function cardPress(c,b,o,what){ cardMark(c,b,what);
   try{ $('termCards')._k=''; termRefresh(); }catch(e){} }
 // An answer to a project's question goes to the conversation that asked, the way an answer always goes (tellCommand
 // with the row's folder and conversation id); a click is your own words, so it is never "said over him".
-async function cardAnswer(c,b,text){ const p=c.row; if(!p) return; cardMark(c,b,'answered “'+text.replace(/[.]$/,'')+'”');
+// c is the card as it was drawn, so its ask_id is the question he was looking at. 'stale': another one stands now.
+// box: typed in the card's own box, which says what came of it. -> '' when it went on, else why nothing went.
+async function cardAnswer(c,b,text,box){ const p=c.row; if(!p) return ''; const no=line=>{ if(!box) showToast(line,'warn'); return line; };
+  cardMark(c,b,'answered “'+text.replace(/[.]$/,'')+'”');
+  const where=p.folder?{folder:p.folder, running:!!p.running, sid:p.sid||p.id||'', id:p.id, ask:String(p.ask_id||'')}:null;
+  if(!(await askStill(where))){ cardUnmark(c); await refreshBoard(); return no(ASK_STALE); }
   const inf={voice:false, fixed:false, barge:false, named:true, t:Date.now()};
-  let ok=false; try{ ok=await tellCommand(`${text} — to ${p.name}`, p.name, text, true, p.folder?{folder:p.folder, running:!!p.running, sid:p.sid||p.id||''}:null, '', inf); }catch(e){ console.warn('LUKE card answer:',e); }
-  if(!ok){ cardUnmark(c); showToast(`I can’t reach ${p.name} from here. Nothing was sent.`,'warn'); }
-  else { try{ if(pendingAnswer&&pendingAnswer.id===p.id) dropAnswer(true); }catch(e){} boardSoon(2500); } }
+  let ok=false; try{ ok=await tellCommand(`${text} — to ${p.name}`, p.name, text, true, where, '', inf); }catch(e){ console.warn('LUKE card answer:',e); }
+  if(!ok){ cardUnmark(c); return no(`I can’t reach ${p.name} from here. Nothing was sent.`); }
+  try{ if(pendingAnswer&&pendingAnswer.id===p.id) dropAnswer(true); }catch(e){} boardSoon(2500); return ''; }
 async function cardPressFree(c,b,text){ cardMark(c,b,'answered “'+quote(text)+'”');
   let r=null; try{ r=await termApi('/phonelink/answer',{id:'host:'+c.term, sig:c.sig, n:c.free.n, text}); }catch(e){}
-  if(!(r&&r.ok)){ cardUnmark(c); showToast((r&&r.message)||`${c.name}: that didn’t go through.`,'warn'); }
-  try{ termRefresh(); }catch(e){} }
-function cardReplyBox(c,el,row){ if(el.querySelector('.lcin')) { el.querySelector('.lcin input').focus(); return; }
+  const ok=!!(r&&r.ok); if(!ok) cardUnmark(c);
+  try{ await termRefresh(); }catch(e){} return ok?'':(r&&r.message)||'That didn’t go through.'; }
+// draft: words he had typed already, put back (never sent by themselves). say: the line under them.
+function cardReplyBox(c,el,row,draft,say){ if(cardBox(el)) { cardBox(el).focus(); return; }
   const f=document.createElement('div'); f.className='lcin'; const inp=document.createElement('input'); inp.type='text'; inp.placeholder=`Your answer to ${c.name}…`; inp.setAttribute('aria-label',`Your answer to ${c.name}`);
-  const go=document.createElement('button'); go.type='button'; go.className='cbtn go'; go.textContent='Send';
-  const send=()=>{ const t=inp.value.trim(); if(!t) return; inp.blur(); f.remove(); if(c.kind==='ask') cardPressFree(c,go,t); else cardAnswer(c,go,t); };
-  go.onclick=send; inp.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter'){ e.preventDefault(); send(); } else if(e.key==='Escape'){ f.remove(); } };
-  f.append(inp,go); el.insertBefore(f,row); inp.focus(); }
+  const go=document.createElement('button'); go.type='button'; go.className='cbtn go'; go.textContent='Send'; go.hidden=!cardTakes(c);
+  const t0=Date.now(), send=()=>{ const t=inp.value.trim(); if(!t || el._held || !cardTakes(c) || (say===CARD_MOVED&&Date.now()-t0<1000)) return;      // it changed under his finger: not that press
+    inp.blur(); f.remove(); cardSay(el,'');
+    (c.kind==='ask'?cardPressFree(c,go,t):cardAnswer(c,go,t,true)).then(why=>{ if(!why) return;      // nothing went: his words come back, under what is asked now, with why
+      cardsRender(); const e2=CARDS.els.get(c.key), r2=e2&&e2.querySelector('.lcacts'); if(r2) cardReplyBox(e2._c,e2,r2,t,why); else showToast(`Nothing was sent. You wrote: “${quote(t)}”`,'warn'); }); };
+  go.onclick=send; inp.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter'){ e.preventDefault(); send(); } else if(e.key==='Escape'){ f.remove(); cardSay(el,''); if(el._held) cardsRender(); } };
+  inp.oninput=()=>{ if(el._say && !el._held && cardTakes(c) && el._id===cardId(c)) cardSay(el,''); }; inp.onblur=()=>{ if(!inp.value.trim() && el._say) setTimeout(()=>{ if(!f.isConnected||inp.value.trim()) return; f.remove(); cardSay(el,''); cardsRender(); },0); };
+  f.append(inp,go); el.insertBefore(f,row); if(draft) inp.value=draft; else inp.focus(); cardSay(el,say||''); }
 
 // ---------- notices: said, kept for the model, never a chat message ----------
-function noticeSay(line, spokenAs){ if(!line) return; if(busy||speaking||ttsBusy) stop(); cutOff=''; try{ dropCarryOn(); }catch(e){}
+function noticeSay(line, spokenAs){ if(!line) return; askStamp(); if(busy||speaking||ttsBusy) stop(); cutOff=''; try{ dropCarryOn(); }catch(e){}
   if(!sir()) line=line.replace(/,\s+(?=[.!?])/g,'');
   history.push({role:'assistant', content:line, t:Date.now(), note:1}); saveHistory(); try{ hideChips(); }catch(e){}
   replied=false; if(S.voiceOn) speak(spokenAs||line); else ttsDone();
   try{ cardsRender(); }catch(e){} }
 function cardDone(ps){ for(const p of ps){ const k=cardKey(p.folder,p.name); CARDS.done.set(k,{name:p.name, folder:p.folder||'', t:Date.now()}); } cardsRender(); }
+
+// ---------- the end of the conversation stays in view ----------
+// Something added under what he says (the buttons of his question), or the conversation made shorter by a card, a reply box
+// or a longer message being typed: when its end was in view it still is afterwards. Scrolled up to read, nothing moves.
+let logAtEnd=true;
+const logEnd=()=>{ const l=$('log'); return l.scrollHeight-l.scrollTop-l.clientHeight<24; };
+function addKept(into, el){ const end=logEnd(); into.appendChild(el); if(end) $('log').scrollTop=1e9; return el; }
+(()=>{ const l=$('log'); l.addEventListener('scroll',()=>{ if(l.clientHeight) logAtEnd=logEnd(); },{passive:true});
+  new ResizeObserver(()=>{ if(logAtEnd) l.scrollTop=1e9; }).observe(l); })();
 
 // ---------- quiet lines in the conversation ----------
 function quietLoad(){ try{ const a=JSON.parse(localStorage.getItem(QUIET_KEY)||'[]'); return Array.isArray(a)?a.filter(x=>x&&typeof x.text==='string'&&+x.t):[]; }catch(e){ return []; } }
@@ -231,15 +279,12 @@ function renderPrior(prior){ const log=$('log'); const day=new Date(); day.setHo
 // ---------- the header's Away control (2026-12-19) ----------
 // The chips are gone: the provider is in Settings > Model, the microphone is the composer's Mic button, the focus is in
 // Work in progress and on the session tab. Away is a small orange control among the header's buttons, shown only while
-// away mode is on; a click turns it off (it is turned on in Settings, by voice or from the phone).
+// away mode is on; a click turns it off (it is turned on in Settings, by voice or from the phone): awayToggle, 57-pc-fixes.js.
 function statusArea(){ try{
   const aw=$('stAway'); if(aw){ const on=!!(typeof IB!=='undefined'&&IB.away&&IB.away.on);
     if(aw.hidden!==!on) aw.hidden=!on; const p=on?'true':'false'; if(aw.getAttribute('aria-pressed')!==p) aw.setAttribute('aria-pressed',p); aw.classList.toggle('on',on); }
   const tg=$('t-away'); if(tg){ const on=!!(typeof IB!=='undefined'&&IB.away&&IB.away.on), c=on?'true':'false'; tg.classList.toggle('on',on); if(tg.hasAttribute('aria-checked')&&tg.getAttribute('aria-checked')!==c) tg.setAttribute('aria-checked',c); }
 }catch(e){} }
-async function awayToggle(){ const on=!!(IB.away&&IB.away.on); const r=await termApi('/phonelink/away',{on:!on}).catch(()=>null);
-  if(r){ IB.away={...(IB.away||{}), on:!!r.on}; statusArea(); try{ pulse($('stAway')); }catch(e){} }
-  showToast(r&&r.on?'Away mode is on: risky commands will ask you first.':r?'Away mode is off.':'That didn’t go through.', r&&r.on?'warn':r?'good':'warn'); try{ inboxPoll(); }catch(e){} }
 
 // ---------- a line above each session's terminal: its state and what it is doing, and compact / expand ----------
 function termSummary(){ const pane=$('termPane'); if(!pane) return; let s=$('termSum');
@@ -248,7 +293,7 @@ function termSummary(){ const pane=$('termPane'); if(!pane) return; let s=$('ter
     const b=document.createElement('button'); b.type='button'; b.className='tsbtn'; b.id='termCompact'; b.onclick=()=>termCompact(!TERM.compact);
     s.append(d,t,b); try{ hoSumButton(s,b); }catch(e){} const since=$('termSince'); since.parentNode.insertBefore(s,since); termCompact(TERM.compact,true); }
   const r=termRow(TERM.active); if(!r||(typeof DIFF!=='undefined'&&DIFF.show)){ s.hidden=true; return; }
-  const p=boardRowFor(r.folder,r.name), others=[...CARDS.els.values()].filter(el=>el._c&&el._c.resolves&&el._c.name!==r.name).length;
+  const p=boardRowFor(r.folder,r.name), others=[...CARDS.els.values()].filter(el=>el._c&&el._c.resolves&&!el._held&&el._c.name!==r.name).length;
   const gist=p&&p.standing?String(p.standing).replace(/\s+/g,' ').trim():'';
   let st='idle', text;
   if(!r.alive){ st='end'; text=r.lost?'Ended when my session host restarted':'Ended'+(r.exit&&r.exit.code?` (exit ${r.exit.code})`:''); }
@@ -265,5 +310,5 @@ function termCompact(on, init){ TERM.compact=!!on; if(!init){ try{ localStorage.
   if(!TERM.compact && !init){ const t=TERM.tabs.get(TERM.active); if(t) setTimeout(()=>{ try{ termFit(t); }catch(e){} },40); } }
 try{ TERM.compact=localStorage.getItem('luke.termCompact')==='1'; }catch(e){ TERM.compact=false; }
 
-function cardsInit(){ const aw=$('stAway'); if(aw) aw.onclick=()=>awayToggle(); const tg=$('t-away'); if(tg) tg.onclick=()=>awayToggle();
+function cardsInit(){ const aw=$('stAway'); if(aw) aw.onclick=()=>awayToggle(); const tg=$('t-away'); if(tg) tg.onclick=()=>awayToggle(true);
   setInterval(()=>{ statusArea(); if(!document.hidden){ try{ cardsRender(); termSummary(); }catch(e){} } }, 2000); statusArea(); }

@@ -52,6 +52,7 @@ _LOCK = threading.Lock()
 _STANDBY = {}
 _STATUS = {"t": 0.0, "v": None}
 _GEN = [0]                             # raised by drop(): a process that was being started before it is not kept
+_WANT = {}                             # 1.3.1: the instructions the page last asked to have waiting (warm), {key, args, t}
 
 
 def program():
@@ -229,6 +230,7 @@ def warm(system, model=DEFAULT_MODEL, effort=""):
     key = (provider(), model, effort, hashlib.sha256(system.encode("utf-8")).hexdigest())   # a provider switch never reuses a process
     with _LOCK:
         sb = dict(_STANDBY)
+        _WANT.update(key=key, args=(model, system, effort), t=time.time())
     proc = sb.get("proc")
     if proc and sb.get("key") == key and proc.poll() is None and time.time() - sb.get("t", 0) < STANDBY_MAX_S - 120:
         return False
@@ -256,6 +258,7 @@ def drop():
         _GEN[0] += 1
         proc = _STANDBY.get("proc")
         _STANDBY.clear()
+        _WANT.clear()
     _kill(proc)
 
 
@@ -365,8 +368,15 @@ def reply(messages, model=DEFAULT_MODEL, max_out=4096, holder=None, effort="", t
             yield "error", f"Lost contact with Claude Code ({type(e).__name__})."
     finally:
         _kill(proc)
-        if good and not (holder or {}).get("stopped"):
-            threading.Thread(target=prepare, args=(key, model, system, effort), daemon=True).start()
+        # The next process starts now, so the next turn does not wait for one. Also after STOP or being spoken over
+        # (1.3.1): that next turn is usually his very next words, and it found nothing waiting (Sonnet's first word 2.0 s
+        # cold against 1.1 s waiting, eval/latency_build). Not after an error, which a new process would likely repeat.
+        if good or (holder or {}).get("stopped"):
+            nxt = (key, model, system, effort)
+            with _LOCK:                    # the page asked for other instructions while this reply ran (a note, a setting)
+                if _WANT.get("key") and _WANT["key"] != key and _WANT.get("t", 0) >= t0:
+                    nxt = (_WANT["key"], *_WANT["args"])
+            threading.Thread(target=prepare, args=nxt, daemon=True).start()
 
 
 def stop(holder):

@@ -71,6 +71,8 @@ import app.luke.phone.Graph
 import app.luke.phone.LukeViewModel
 import app.luke.phone.api.InboxItem
 import app.luke.phone.api.NewProject
+import app.luke.phone.cards.Answers
+import app.luke.phone.cards.Cards
 
 // ============================================================================ REMOTE ACCESS (2026-12-16; restyled 2026-12-18)
 
@@ -112,7 +114,6 @@ fun InboxSection(vm: LukeViewModel) {
 
 @Composable
 private fun InboxCard(vm: LukeViewModel, it: InboxItem) {
-    var reply by rememberSaveable(it.projectId + it.kind + it.sessionId) { mutableStateOf("") }
     var chosen by remember(it.prompt?.sig) { mutableIntStateOf(0) }
     val reveal = remember(it.kind + it.sessionId + it.projectId + (it.prompt?.sig ?: it.questions.joinToString())) {
         Seen.fresh("inbox", it.kind + it.sessionId + it.projectId + (it.prompt?.sig ?: it.questions.joinToString()))
@@ -136,41 +137,28 @@ private fun InboxCard(vm: LukeViewModel, it: InboxItem) {
                         val answered = chosen == o.n
                         Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).pulse(answered)
                             .then(if (answered) Modifier.background(C.wash(C.accent)) else Modifier)
-                            .clickable(enabled = p.sure && vm.working.isEmpty() && chosen == 0, role = Role.Button) { chosen = o.n; vm.answerInbox(it, o.n) }
+                            .clickable(enabled = p.sure && !p.blocked(o) && vm.working.isEmpty() && chosen == 0, role = Role.Button) { chosen = o.n; vm.answerInbox(it, o.n) }
                             .semantics { contentDescription = "Answer ${it.name}: ${o.label}" }
                             .padding(horizontal = 12.dp, vertical = 10.dp)) {
                             Text("${o.n}.", style = T.mono, color = if (o.selected) C.accentText else C.label2, modifier = Modifier.width(28.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(o.label, style = T.body.copy(fontWeight = FontWeight.Medium), color = C.label)
+                                Text(o.label, style = T.body.copy(fontWeight = FontWeight.Medium), color = if (p.blocked(o)) C.label2 else C.label)
                                 if (o.desc.isNotBlank()) Text(o.desc, style = T.footnote, color = C.label2, maxLines = 3)
                             }
                             if (answered) Icon(Lucide.check, "Answered", tint = C.accentText, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
-                p.freeOption?.let { f ->
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        LField(reply, { s -> reply = s }, "Or type your own answer", Modifier.weight(1f), label = "Or type your own answer")
-                        Spacer(Modifier.width(8.dp))
-                        LButton("Answer", style = Btn.TINTED, enabled = reply.isNotBlank() && vm.working.isEmpty()) {
-                            chosen = f.n; vm.answerInbox(it, f.n, reply); reply = ""
-                        }
-                    }
-                }
+                if (p.sure && p.freeOption != null) InboxReply(vm, it, "Or type your own answer", "Answer")
                 if (!p.sure) Note("I can't read this one with certainty: answer it at the PC.", C.orangeText)
+                else if (p.cut) Note(Cards.CUT, C.orangeText)
                 if (it.sessionId.isNotBlank()) LButton("Open Session", style = Btn.PLAIN, icon = Lucide.terminal) { vm.openSession(it.sessionId) }
             }
             "question" -> {
                 it.questions.forEachIndexed { i, q -> Text(if (it.questions.size > 1) "${i + 1}. $q" else q, style = T.body, color = C.label) }
                 if (it.window) Note("It is asking in its own window on the PC: answer it there.")
                 else {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        LField(reply, { s -> reply = s }, "Your answer", Modifier.weight(1f), label = "Your answer")
-                        Spacer(Modifier.width(8.dp))
-                        LButton("Send", style = Btn.TINTED, enabled = reply.isNotBlank() && vm.working.isEmpty()) {
-                            vm.replyProject(it.projectId, reply); reply = ""
-                        }
-                    }
+                    InboxReply(vm, it, "Your answer", "Send")
                     Note("Goes to the conversation that asked; if it is busy, it waits until it is free.")
                 }
             }
@@ -180,6 +168,19 @@ private fun InboxCard(vm: LukeViewModel, it: InboxItem) {
             }
         }
     }
+}
+
+/** Your own words to an inbox item, tied to the question or prompt you began to answer; why they did not go stands under
+ *  the box, and they stay in it (1.3.1). */
+@Composable
+private fun InboxReply(vm: LukeViewModel, it: InboxItem, label: String, send: String) {
+    val c = Answers.card(it); val box = vm.replies[c.key]
+    Row(verticalAlignment = Alignment.Bottom) {
+        LField(box?.text.orEmpty(), { s -> if (s.isBlank()) vm.closeReply(c) else { vm.openReply(c); vm.editReply(c, s) } }, label, Modifier.weight(1f), label = label)
+        Spacer(Modifier.width(8.dp))
+        LButton(send, style = Btn.TINTED, enabled = box != null && !box.sending && vm.working.isEmpty()) { vm.replyInbox(it) }
+    }
+    box?.noteFor(c)?.takeIf { n -> n.isNotBlank() }?.let { n -> Note(n, C.orangeText, Modifier.pulse(box.nudges)) }
 }
 
 /** "While you were away": one line per project since you last looked. */
@@ -569,7 +570,8 @@ fun DiffScreen(vm: LukeViewModel) {
 fun AwaySettings(vm: LukeViewModel) {
     val st = vm.status
     // (2026-12-19) Away mode itself is a switch at the top of Settings; this group (under More) keeps the rest
-    Group(header = "While you're away", footer = "Away mode: risky commands (force pushes, hard resets, recursive deletes, publishing) wait " +
+    Group(header = "While you're away", footer = if (st?.away?.guard == false) ""       // 1.3.1: promised only when the check is there; the switch's own line says when it isn't
+        else "Away mode: risky commands (force pushes, hard resets, recursive deletes, publishing) wait " +
         "for your answer in every session, even in auto mode. Everything else carries on.") {
         SwitchRow("Keep my PC awake", st?.away?.stayAwake == true,
             if (st?.power?.awake == true) "Awake now: ${st.power.why}." else "Luke already keeps it awake while a session is working.",

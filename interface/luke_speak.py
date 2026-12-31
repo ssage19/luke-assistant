@@ -13,6 +13,7 @@ import wave
 
 import luke_memory
 import luke_voice
+import luke_watchdog
 
 SRV = None                                   # the luke_server module (set by it when it imports this one)
 
@@ -135,11 +136,14 @@ def synth_wav(text, voice, rate=None, alive=None, said=None, first=False):
     if not said.strip() or (alive and not alive()):
         return b""
     scale = rate or SRV.CONFIG["speech"]["length_scale"]
-    if luke_voice.known(voice) and luke_voice.available():           # the Kokoro voices and their blends
+    # The Kokoro voices and their blends. After a failure the watchdog (1.3.1) sets Kokoro aside until it has loaded it
+    # again: meanwhile Piper speaks at once, rather than after another failed try on every sentence.
+    if luke_voice.known(voice) and luke_voice.available() and (luke_watchdog.usable("kokoro") or SRV.PiperVoice is None):
         try:
             data = luke_voice.wav(said, voice, scale, alive)
             return _trim_wav(data, clause, lead) if data else b""
         except Exception as e:  # noqa: BLE001
+            luke_watchdog.report("kokoro", e)
             if SRV.PiperVoice is None:
                 raise
             speech_log("kokoro:" + type(e).__name__, f"{voice} failed, {SRV.DEFAULT_VOICE} speaks instead:", type(e).__name__, e)

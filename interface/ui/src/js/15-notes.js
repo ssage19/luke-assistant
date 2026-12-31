@@ -14,67 +14,71 @@ function renderNotes(){ const h=$('memList'); if(!h) return;
 // unasked: he is speaking up on his own (a project's question, a session that linked). That never opens the few
 // seconds of listening without his name that follow a reply to something you said.
 function localReply(userText, reply, unasked, spokenAs){ if(busy||speaking||ttsBusy) stop(); cutOff=''; dropCarryOn();
+  askStamp(true);                                                 // the question that was open keeps the line that asked it (25-ux8.js)
   if(!sir() && typeof reply==='string') reply=reply.replace(/,\s+(?=[.!?])/g,'');   // no name yet: "Here, ." -> "Here."
   if(userText && !synthTurn){ addMsg('user',userText); history.push({role:'user',content:userText,t:Date.now()}); }
-  const bodyEl=addMsg('assistant',reply); history.push({role:'assistant',content:reply,t:Date.now()}); saveHistory(); hideChips();
+  const bodyEl=addMsg('assistant',reply); history.push({role:'assistant',content:reply,t:Date.now()}); saveHistory(); hideChips(); askStamp();
   replied=!unasked; if(S.voiceOn) speak(spokenAs||reply); else ttsDone(); return bodyEl; }
 // Requests the HUD handles itself. Returns true when the text was one of them.
 async function localCommand(text){ const tidy=()=>{ const ta=$('in'); ta.value=''; autoGrow(); $('heard').textContent=''; closeAlerts(); }; let m;
   if(ONB.step){ tidy(); await onboardTake(text); return true; }     // the first-run questions (36-onboarding.js)
   if(compose){ tidy(); await composeTake(text); return true; }      // ux8: he is taking something down
-  if(pendingFor){ const pf=pendingFor; pendingFor=null;          // "Who is that for?"
-    if(CANCEL_RE.test(text)){ tidy(); localReply(text,'Understood. Nothing was sent.'); return true; }
-    const n=namedProject(text); if(n && !n.many){ tidy(); if(await tellCommand(text, n.name, capFirst(pf.text), false, null, '', {voice:true, fixed:true, barge:false, named:true, t:Date.now()})) return true; }
-    showToast('Left unsent: “'+quote(pf.text)+'”','warn'); }
-  const BR=S.brain!==false;
-  if(BR && openQ() && !plainAnswer(text) && !SLEEP_RE.test(text)) return false;   // brain: a reply in other words is read by Claude against his question
-  if(await termVoice(text, tidy)) return true;
-  if(await itemsVoice(text, tidy)) return true;                  // i712: what happened today in X, pop X out, bring X back                   // sessions in his window: go to X, allow/deny X's prompt, and its yes
+  if(pendingFor){ const pf=pendingFor, no=saysNo(text,{kind:'send',o:{name:'',text:pf.text}}); pendingFor=null;          // "Who is that for?"
+    if(no==='no'){ tidy(); localReply(text,'Understood. Nothing was sent.'); return true; }
+    const n=no?null:namedProject(text); if(n && !n.many){ tidy(); if(await tellCommand(text, n.name, capFirst(pf.text), false, null, '', {voice:true, fixed:true, barge:false, named:true, t:Date.now()})) return true; }
+    addQuiet('Left unsent: “'+quote(pf.text)+'”'); }
+  // A question of his that is waiting comes first: what your words are to it (askAnswer, 25-ux8.js). A no before any yes.
+  const BR=S.brain!==false; let x0=askOpen(), ans=x0?askAnswer(text,x0):'', refused=false;
+  if(ans==='yes' && turnInfo.voice && turnInfo.barge && !turnInfo.named && !synthTurn){      // over his voice, without his name: no yes, in whatever words
+    tidy(); if(replied) followUntil=Date.now()+8000; heardNote='● I was still talking — go ahead'; noteUntil=Date.now()+6000; setTimeout(updateMic,6100); updateMic(); $('heard').textContent=heardNote; return true; }
+  // ux8: "read that back", "no, say … instead", "also …" keep the message; only a no lets it go.
+  const mine=!!x0&&x0.kind==='send'&&(!ans||ans==='more'), am=mine?amendOf(text,x0.o):null, back=mine&&READBACK_RE.test(text), atPrompt=!!x0&&(x0.kind==='perm'||x0.kind==='copy');
+  if(ans==='more' && !am && !back){ askRefuse(x0); x0=null; ans=''; refused=true; }      // the no is taken, and the whole sentence goes on as any other
+  else if(BR && x0 && !ans && !SLEEP_RE.test(text)) return false;                  // brain: a reply in other words is read by Claude against his question
+  else if(atPrompt && !ans && says(YES_RE,text)) x0.drop();                        // "ok later" is not a yes to a prompt either: its question lapses, as for any other words
+  const forPrompt=!atPrompt?text:ans==='yes'&&!says(YES_RE,text)?'yes':ans==='no'&&!CANCEL_RE.test(text)?'no':text;
+  if(await termVoice(forPrompt, tidy)) return true;                // sessions in his window: go to X, allow/deny X's prompt, and its yes
+  if(await itemsVoice(text, tidy)) return true;                  // i712: what happened today in X, pop X out, bring X back
   if(SLEEP_RE.test(text)){ tidy(); goToSleep(text); return true; }
-  // A question of his that is waiting for a yes or a no comes first, and a "no" is heard before any "yes".
-  if(pendingAskOff){ const po=pendingAskOff; pendingAskOff=null;      // his offer to stop asking "Send it?"
-    if(Date.now()<po.until){
-      if(CANCEL_RE.test(text)){ tidy(); localReply(text,'Understood. I’ll keep asking.'); return true; }
-      if(says(YES_RE,text)){ tidy(); setAskSend(false,text); return true; } } }
-  if(pendingSend){ const ps=pendingSend; pendingSend=null;
-    // ux8: "read that back", "no, say … instead", "also …" keep the message; only a plain no lets it go.
-    if(READBACK_RE.test(text) && !sendYes(text,ps)){ tidy(); reoffer(text, ps, '', true); return true; }
-    const am=amendOf(text); if(am){ tidy(); ps.text=am; if(ps.opening){ ps.opening.msg=am; saveOpening(); } reoffer(text, ps, 'Changed. '); return true; }
-    const ad=!CANCEL_RE.test(text) && !sendYes(text,ps) && text.match(ADD_RE);
-    if(ad && ad[1].split(/\s+/).length>=2){ tidy(); ps.text=ps.text.replace(/[\s.]+$/,'')+'. '+capFirst(ad[1].trim()); if(ps.opening){ ps.opening.msg=ps.text; saveOpening(); } reoffer(text, ps, 'Added. '); return true; }
-    if(CANCEL_RE.test(text)){ tidy(); closeRows(); if(ps.opening){ ps.opening.msg=''; saveOpening(); } localReply(text,'Understood. Nothing was sent.'); return true; }
-    if(sendYes(text,ps)){ tidy(); await deliver(ps,text); return true; }
-    // The rest of a sentence you paused in, said straight after his question: it joins the message, which is read back again.
-    if(turnInfo.voice && ps.at && Date.now()-ps.at<9000 && !STANDS_ALONE_RE.test(text.replace(/’/g,"'")) && !REPLY_RE.test(text) && !/\?\s*$/.test(text) && text.trim().split(/\s+/).length>=2){
-      tidy(); ps.text=ps.text.replace(/[\s.]+$/,'')+' '+text.trim(); if(ps.opening){ ps.opening.msg=ps.text; saveOpening(); } reoffer(text, ps, ''); return true; }
-    // Anything else: the message is kept (not sent), and offered again once that has been dealt with (parkSend).
-    parkSend(ps); }
-  if(pendingPick){ const pp=pendingPick; pendingPick=null;      // "which one?": say which, or say no
-    if(CANCEL_RE.test(text)){ tidy(); closeRows(); localReply(text,'Understood. Nothing was sent.'); return true; }
-    const i=pickIndex(text,pp.cands);
-    if(i>=0){ tidy(); closeRows(); showUser(text); pp.choose(i); return true; }
-    closeRows(); }
-  if(pendingStart){ const ps=pendingStart; pendingStart=null;
-    if(CANCEL_RE.test(text)){ tidy(); closeRows(); queuedTell=null; localReply(text,ps.nothing||'Understood. Nothing was started.'); return true; }
-    if(says(START_YES,text)){ tidy(); await openSession(ps,text); return true; }
-    closeRows(); }
-  if(pendingAccess){ const pa=pendingAccess; pendingAccess=null;
-    if(CANCEL_RE.test(text)){ tidy(); closeRows(); if(pa.look) declineLook(pa.path); localReply(text,'Understood. I’ll leave that folder closed.'); return true; }
-    if(says(YES_RE,text)){ tidy(); await grantAndRead(pa,text); return true; }
-    closeRows(); }
-  if(pendingDo){ const pd=pendingDo; pendingDo=null;            // ux8: one of his questions about an action
-    if(CANCEL_RE.test(text)){ tidy(); closeRows(); localReply(text,'Understood. I’ve left it.'); return true; }
-    if(says(YES_RE,text)){ tidy(); closeRows(); await doNow(pd,text); return true; }
-    closeRows(); }
+  if(x0 && !atPrompt){ const o=x0.o, k=x0.kind, no=ans==='no', yes=ans==='yes';
+    if(k==='send'){
+      const say=(words,lead)=>{ tidy(); o.text=words; if(o.opening){ o.opening.msg=words; saveOpening(); } reoffer(text, o, lead); return true; }, base=o.text.replace(/[\s.]+$/,'');
+      if(back){ tidy(); reoffer(text, o, '', true); return true; }
+      if(am) return say(am,'Changed. ');
+      const ad=!ans && text.match(ADD_RE); if(ad && ad[1].split(/\s+/).length>=2) return say(base+'. '+capFirst(ad[1].trim()),'Added. ');
+      if(no){ tidy(); pendingSend=null; closeRows(); if(o.opening){ o.opening.msg=''; saveOpening(); } localReply(text,'Understood. Nothing was sent.'); return true; }
+      if(yes){ tidy(); pendingSend=null; await deliver(o,text); return true; }
+      // The rest of a sentence you paused in, said straight after his question: it joins the message, which is read back again.
+      if(turnInfo.voice && o.at && Date.now()-o.at<9000 && !STANDS_ALONE_RE.test(text.replace(/’/g,"'")) && !REPLY_RE.test(text) && !/\?\s*$/.test(text) && text.trim().split(/\s+/).length>=2) return say(base+' '+text.trim(),''); }      // anything else: it stands for this one turn (askSettle)
+    else{ x0.drop();
+      if(k==='askoff'){                                            // his offer to stop asking "Send it?"
+        if(no){ tidy(); localReply(text,'Understood. I’ll keep asking.'); return true; }
+        if(yes){ tidy(); setAskSend(false,text); return true; } }
+      else{ closeRows(); if(no||yes) tidy();
+        if(k==='pick'){                                            // "which one?": say which, or say no
+          if(no){ localReply(text,'Understood. Nothing was sent.'); return true; }
+          if(yes){ showUser(text); o.choose(pickIndex(text,o.cands)); return true; } }
+        if(k==='start'){
+          if(no){ queuedTell=null; localReply(text,o.nothing||'Understood. Nothing was started.'); return true; }
+          if(yes){ await openSession(o,text); return true; } }
+        if(k==='access'){
+          if(no){ if(o.look) declineLook(o.path); localReply(text,'Understood. I’ll leave that folder closed.'); return true; }
+          if(yes){ await grantAndRead(o,text); return true; } }
+        if(k==='do'){                                              // ux8: one of his questions about an action
+          if(no){ localReply(text,'Understood. I’ve left it.'); return true; }
+          if(yes){ await doNow(o,text); return true; } } } } }
   // "No, wait, cancel" after your yes, or with the question switched off: a message that is waiting for its window
-  // to link is called back, and he says what is true. A bare "no" counts only just after he spoke of it.
-  if(CANCEL_RE.test(text) && !pendingAnswer){ const st=opening&&!opening.done?opening:null, waits=!!(st&&((st.msg&&st.confirmed)||st.more.length)), firm=CANCEL_FIRM.test(text);
-    if((waits||queuedTell) && (firm || (st&&Date.now()-(st.saidAt||0)<20000))){ tidy(); const nm=st?st.name:queuedTell.name;
+  // to link is called back, and he says what is true. A bare "no" counts only just after he spoke of it. "Stop Heron
+  // Yard" is not about a message for another project, nor "stop the music" about any; what follows a no goes on as an ordinary turn.
+  if(!refused && !pendingAnswer){ const st=opening&&!opening.done?opening:null, waits=!!(st&&((st.msg&&st.confirmed)||st.more.length)), firm=CANCEL_FIRM.test(text), nm=st?st.name:queuedTell?queuedTell.name:lastSent?lastSent.name:'';
+    const no=nm?saysNo(text,{kind:'send',o:{name:nm,text:''}}):'', p=no==='more'?namedProject(text):null, about=no==='no' || (no==='more' && (p?squash(p.name)===squash(nm):/\b(?:it|that|them|message|send)\b/i.test(text) && !/\?\s*$/.test(text)));
+    if(about && (waits||queuedTell) && (firm || (st&&Date.now()-(st.saidAt||0)<20000))){
       logFact(`The message for ${nm} was NOT sent: the user called it back before it went.`);
       if(st){ st.msg=''; st.more=[]; st.confirmed=false; saveOpening(); } queuedTell=null;
-      localReply(text, st?`Understood. Nothing was sent. ${nm}’s window is still opening.`:'Understood. I’ve let that message go. Nothing was sent.'); return true; }
-    if(st && !waits && firm && Date.now()-st.t<20000){ tidy(); localReply(text,`${st.name}’s window is already opening, and I can’t call it back. Nothing was sent to it.`); return true; }
-    if(lastSent && Date.now()-lastSent.t<10000){ tidy(); const nm=lastSent.name; lastSent=null; localReply(text,`It has already gone to ${nm}.`); return true; } }
+      if(no==='no'){ tidy(); localReply(text, st?`Understood. Nothing was sent. ${nm}’s window is still opening.`:'Understood. I’ve let that message go. Nothing was sent.'); return true; }
+      addQuiet(`Left unsent: the message for ${nm}.`); }
+    else if(no==='no' && st && !waits && firm && Date.now()-st.t<20000){ tidy(); localReply(text,`${st.name}’s window is already opening, and I can’t call it back. Nothing was sent to it.`); return true; }
+    else if(no==='no' && lastSent && Date.now()-lastSent.t<10000){ tidy(); const to=lastSent.name; lastSent=null; localReply(text,`It has already gone to ${to}.`); return true; } }
   if(pendingAnswer){ const pa=pendingAnswer;      // a project is asking
     if(LATER_RE.test(text)){ tidy(); dropAnswer(true); return true; }       // it stays on the board, and he says no more
     const other=BRIEF_RE.test(text)||START_RE.test(text)||RESUME_RE.test(text)||REMEMBER_RE.test(text)||FORGET_RE.test(text)||(/^(?:what|why|how|which|who|where|when)\b/i.test(text)&&/\?\s*$/.test(text));

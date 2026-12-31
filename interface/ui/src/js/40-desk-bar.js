@@ -3,7 +3,10 @@
 // what needs you; remembered per browser (luke.deskFold). The bar shows icons and values only; a click opens the full
 // card (chart and the smaller readings) above it. Wide windows only (10-desk-fold.css).
 const DESK={fold:false};
-function deskFold(on){ DESK.fold=!!on; $('app').classList.toggle('deskfold',DESK.fold);
+// Something in the side panel was asked for. Zoomed in, an open session can have taken its place (zoomFit, 45-zoom.js):
+// the session folds to its own rail then. It stays as it is when both fit.
+function deskRoom(){ if(document.documentElement.classList.contains('zpane')) termFold(true); }
+function deskFold(on){ if(!on) deskRoom(); DESK.fold=!!on; $('app').classList.toggle('deskfold',DESK.fold);
   try{ localStorage.setItem('luke.deskFold',DESK.fold?'1':''); }catch(e){}
   const b=$('deskFold'); if(b) b.setAttribute('aria-expanded',String(!DESK.fold));
   deskNeedSync(); window.dispatchEvent(new Event('resize'));

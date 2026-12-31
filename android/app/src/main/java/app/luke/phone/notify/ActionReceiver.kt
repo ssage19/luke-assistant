@@ -9,6 +9,7 @@ import androidx.core.app.RemoteInput
 import app.luke.phone.Graph
 import app.luke.phone.R
 import app.luke.phone.api.ApiException
+import app.luke.phone.cards.Answers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,11 +26,15 @@ class ActionReceiver : BroadcastReceiver() {
         val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_TEXT)?.toString()?.trim().orEmpty()
         CoroutineScope(Dispatchers.IO).launch {
             val api = Graph.api(ctx)
+            val name = intent.getStringExtra(EXTRA_NAME)?.ifBlank { null } ?: "Luke"
+            var posted = false           // from here on it may have arrived, whatever comes back
+            var bad = false              // it did not go (or may not have): say why, and keep what was typed (1.3.1)
             val line = try {
                 if (api == null) "This phone is not paired."
                 else when (intent.action) {
                     ACTION_ANSWER -> {
                         val n = intent.getIntExtra(EXTRA_N, 0)
+                        posted = true
                         val r = api.sessionAnswer(intent.getStringExtra(EXTRA_SID).orEmpty(), intent.getStringExtra(EXTRA_SIG).orEmpty(), n, typed)
                         "Answered: ${r.chose.ifBlank { intent.getStringExtra(EXTRA_LABEL).orEmpty() }}"
                     }
@@ -38,8 +43,8 @@ class ActionReceiver : BroadcastReceiver() {
                         val pid = intent.getStringExtra(EXTRA_PROJECT).orEmpty()
                         val ask = intent.getStringExtra(EXTRA_ASK).orEmpty()
                         val row = api.board().projects.firstOrNull { it.id == pid }
-                        if (row == null || (ask.isNotEmpty() && row.askId != ask)) "That question has changed. Open Luke to look again."
-                        else api.reply(pid, intent.getStringExtra(EXTRA_TEXT).orEmpty()).text.ifBlank { "Sent." }
+                        if (row == null || (ask.isNotEmpty() && row.askId != ask)) { bad = true; Answers.STALE }
+                        else { posted = true; api.reply(pid, intent.getStringExtra(EXTRA_TEXT).orEmpty(), ask).text.ifBlank { "Sent." } }
                     }
                     ACTION_TASK_DONE, ACTION_TASK_SNOOZE -> {
                         // 1.3: only while that reminder is still open on the PC (it may have been dealt with elsewhere)
@@ -51,23 +56,27 @@ class ActionReceiver : BroadcastReceiver() {
                     }
                     ACTION_REPLY -> {
                         if (typed.isBlank()) "Nothing was typed."
-                        else api.reply(intent.getStringExtra(EXTRA_PROJECT).orEmpty(), typed).text.ifBlank { "Sent." }
+                        else {
+                            posted = true
+                            api.reply(intent.getStringExtra(EXTRA_PROJECT).orEmpty(), typed, intent.getStringExtra(EXTRA_ASK).orEmpty()).text.ifBlank { "Sent." }
+                        }
                     }
                     else -> ""
                 }
-            } catch (e: ApiException) {
-                e.message
             } catch (e: Exception) {
-                "Couldn't reach Luke. Open the app to try again."
-            }
+                bad = true
+                if (posted) Answers.why(e, name) else (e as? ApiException)?.message ?: "Couldn't reach Luke. Open the app to try again."
+            }.let { if (bad) Answers.withWords(it, typed) else it }
             if (line.isNotBlank()) {
                 val b = NotificationCompat.Builder(ctx, Notifier.NEEDS_YOU)
                     .setSmallIcon(R.drawable.ic_stat_luke)
-                    .setContentTitle(intent.getStringExtra(EXTRA_NAME)?.ifBlank { null } ?: "Luke")
+                    .setContentTitle(name)
                     .setContentText(line)
                     .setSilent(true)
                     .setAutoCancel(true)
-                    .setTimeoutAfter(15_000)
+                if (bad) b.setStyle(NotificationCompat.BigTextStyle().bigText(line))         // stays until you have seen it
+                    .setContentIntent(Notifier.openPending(ctx, nid, intent.getStringExtra(EXTRA_SID).orEmpty(), intent.getStringExtra(EXTRA_PROJECT).orEmpty()))
+                else b.setTimeoutAfter(15_000)
                 runCatching { NotificationManagerCompat.from(ctx).notify(nid, b.build()) }
             }
             pending.finish()

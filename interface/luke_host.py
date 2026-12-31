@@ -138,6 +138,37 @@ def pty_class():
     return PosixPty
 
 
+def new_screen(cols, rows):
+    """The text screen a session's output is drawn on. pyte stops drawing at a character that takes no room (a Hindi or
+    Thai vowel sign, an emoji's selector) and drops the rest of that piece of text: here such a mark joins the character
+    before it and any other one is left out, so what follows it in a command is still there to be read."""
+    import unicodedata
+
+    import pyte
+    from wcwidth import wcwidth
+
+    class Screen(pyte.Screen):
+        def draw(self, data):
+            if data.isascii():
+                return super().draw(data)
+            run = ""
+            for ch in data:
+                if wcwidth(ch) > 0 or unicodedata.combining(ch):
+                    run += ch
+                    continue
+                if run:
+                    super().draw(run)
+                    run = ""
+                x, line = self.cursor.x - 1, self.buffer[self.cursor.y]
+                if x > 0 and not line[x].data:            # the second half of a wide character
+                    x -= 1
+                if x >= 0 and wcwidth(ch) == 0 and unicodedata.category(ch).startswith("M"):
+                    line[x] = line[x]._replace(data=line[x].data + ch)
+            if run:
+                super().draw(run)
+    return Screen(cols, rows)
+
+
 class Session:
     def __init__(self, sid, folder, mode, conv, cols, rows):
         import pyte
@@ -151,7 +182,7 @@ class Session:
         self.pid = 0
         self.ring = []                            # output chunks (str), at most RING_BYTES in all
         self.ring_n = 0
-        self.screen = pyte.Screen(cols, rows)
+        self.screen = new_screen(cols, rows)
         self.stream = pyte.Stream(self.screen)
         self.lock = threading.RLock()
         self.clients = []                         # attached connections: Client

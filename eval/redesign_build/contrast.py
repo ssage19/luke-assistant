@@ -180,6 +180,21 @@ PAIRS = [
     ("--label", ["--bg-2", "--fill-2"], "the Add field's words"),
     ("--placeholder", ["--bg-2", "--fill-2"], "the Add field's placeholder"),
     ("--on-accent", ["--accent-fill"], "the Add button"),
+    # easier setup (1.3.1, 24-easier-setup.css)
+    ("--label", ["--sheet-cell"], "what the address or a calendar link found"),
+    ("--label-2", ["--sheet-cell"], "its two lines of help"),
+    ("--green-text", ["--sheet-cell"], "found / read: it works"),
+    ("--red-text", ["--sheet-cell"], "found nothing / a link that cannot work"),
+    ("--orange-text", ["--sheet-cell"], "found, but a password won't work"),
+    ("--label", ["--sheet-cell", "--fill-2"], "Open the App Password Page on its box"),
+    ("--accent-text", ["--bg-2"], "Today: Hide on Getting set up"),
+    ("--green-text", ["--bg-cell"], "Today: Getting set up, a done item's check"),
+    ("--label", ["--bg-cell", "--fill-2"], "Today: a Getting set up button that waits (before its opacity)"),
+    ("--green-text", ["--sheet-cell"], "Check This PC: a fix that worked"),
+    ("--red-text", ["--sheet-cell"], "Check This PC: a fix that didn't"),
+    ("--accent-text", ["--bg-cell", "--fill-2"], "Today: a Getting set up button after the first, plain (polish 1.3.1)"),
+    ("--accent-text", ["--bg-cell", "--fill-2"], "Today: Try Again when Today could not be read (polish 1.3.1)"),
+    ("--label-2", ["--bg-cell"], "Today: the words when Today could not be read (polish 1.3.1)"),
 ]
 
 
@@ -204,6 +219,7 @@ GRAPHICS = [
     ("--accent-text", ["--sheet-cell", "--fill-2"], "a connection's kind icon"),
     ("--label-2", ["--bg-cell"], "a Today task's check button (1.3)"),
     ("--accent", ["--bg-cell"], "the unread dot on a Today mail row (with the word in its row's name)"),
+    ("--green-text", ["--bg-cell"], "a result card's dot, beside its word Result (polish 1.3.1)"),
     # a session tab's status dot (green, amber, grey, red, hollow) is not the only carrier: the state is in its
     # accessible name and tooltip, as on the board rows, whose dots are the same system colours
 ]

@@ -109,6 +109,18 @@ class Store:
             print(f"state: {self.name} {what}")
 
 
+def write_json(path, data, indent=1, ascii=True, private=False):
+    """Write `data` to `path` as JSON in one step: a temporary file beside it, then a rename, so a crash leaves the old
+    file or the new one, never half of one. The one copy of what each small store used to do by hand. private: this
+    user only, set before the rename (a rename carries the file's mode). Raises OSError like the code it replaced."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=indent, ensure_ascii=ascii), encoding="utf-8")
+    if private:
+        restrict(tmp)
+    os.replace(tmp, path)
+
+
 def restrict(path):
     """This user only (as luke_phone.json and the host secret): icacls on Windows, chmod 600 elsewhere."""
     try:

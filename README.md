@@ -35,13 +35,22 @@ your PC; the thinking is done by the model you choose.
 - **Chained instructions and rules.** "When Kestrel Forge finishes, tell Heron Yard to pull its changes" waits for that
   and acts once. After you allow the same narrow command three times in a project he offers once to make it an
   always-allow rule for that project. **Away mode** makes risky commands (force pushes, recursive deletes, publishing)
-  in every session wait for your answer.
+  in every session wait for your answer. Its check is a small Claude Code hook you add once, with Settings › Advanced ›
+  **Check This PC** or `python interface/doctor.py --fix` (Linux and macOS: `python3`); without it, away mode stops
+  nothing. It knows a list of risky commands and is not a sandbox: a script that deletes files, say, still runs.
 - **Today and a spoken brief.** One view of your next event (with a countdown), today's calendar and its clashes, the
   mail that matters (senders and subjects, never bodies), your list, projects that need you and finished results.
   "Brief me", or a morning and evening brief at times you choose; every number and time in it is checked against the
   facts worked out on your PC.
+- **Wrap up the day, and pick up where you left off.** "Luke, wrap up" lists commits you haven't pushed, sessions still
+  working, anything waiting on you, unsaved work and what's left on your list, then asks for your top three for
+  tomorrow; the morning brief opens with them. The day's first brief starts with what happened since you left. At most
+  once a day a quiet **Look after** card points out commits unpushed for days, changes left uncommitted or a nearly
+  full disk.
 - **Tasks and reminders.** "Remind me at five to call the garage", "add milk to my list", "every weekday at 8:30 …".
   Reminders are cards with Done and Snooze, said aloud except in quiet hours or a calendar event, and sent to your phone.
+  One request can hold up to six things ("add milk, eggs and bread", "tell Heron Yard and Kestrel Forge to run the
+  tests"): each is checked on its own, anything that needs your yes is asked as one list, and he says what was done.
 - **Scheduled work and workbench jobs.** "Every night at 2 run the tests in Heron Yard" starts a session at that time,
   asking before every change. "Make a budget from my bank statements" works on copies in a folder of its own; nothing
   goes back until you have seen every file it would write.
@@ -55,7 +64,12 @@ your PC; the thinking is done by the model you choose.
   key, OpenRouter, Ollama, LM Studio, or a GGUF model running on your PC.
 - **Connections, read only.** Your email (IMAP), calendar (iCal link or CalDAV), notes folders and MCP servers, so
   "what's on tomorrow?" or "any emails from Dan?" are answered from your own data. With a model on your PC, nothing
-  Luke reads leaves it. Settings › Connections.
+  Luke reads leaves it. Settings › Connections, or say "add my calendar" or "connect my email": type your address
+  and the mail server fills itself; paste a calendar's private link and it is checked at once and kept in your
+  credential store. Hosted services (Notion, Linear, Sentry and others) connect with one button and their own sign-in
+  page in your browser; Luke offers his model only their read-only tools. Microsoft and Google accounts sign in the
+  same way once a sign-in app is set up (`docs/oauth-setup.md`); Luke then reads only who sent what and your
+  calendar's event titles, never a message itself.
 - **Automatic memory.** With a Claude provider he notes lasting facts from your own words ("Dan reviews the layouts")
   and shows each as a quiet "Noted: …" line with Undo. "Remember that …" and "forget …" work too; Settings › Memory
   lists everything and has the "Learn automatically" switch.
@@ -147,7 +161,8 @@ A setup wizard opens the first time:
 4. **Phone.** Pair a phone with a six-digit code or a QR code. You can skip it.
 5. **Done.** A summary, and Luke greets you.
 
-Settings › Model › Run Setup Again opens it later.
+Settings › Model › Run Setup Again opens it later. Until you have set up a phone, a calendar, email and phone
+notifications, Today shows a **Getting set up** card with one button for each; **Hide** puts it away.
 
 ## Choosing a model
 
@@ -170,6 +185,11 @@ Linux) and never shown or logged. Using a ChatGPT plan through Codex CLI or a Go
 offered, because their makers' terms do not clearly allow another application to use them.
 
 ## Phone
+
+The easy way: say "Luke, connect my phone", or press **Connect My Phone** in Settings › Phones (it is also the setup
+wizard's Phone step). Luke installs Tailscale after your press, opens its sign-in, opens the one page where secure
+addresses are switched on, shares himself on your own Tailscale network after your press, and ends at the pairing
+code. Each step ticks itself off and he tells you the next one. By hand:
 
 1. Install [Tailscale](https://tailscale.com/download) on the PC and the phone and sign in to the same account.
 2. In the Tailscale admin console, under DNS, turn on **MagicDNS** and **HTTPS certificates**.
@@ -204,27 +224,34 @@ removes the program. In a git clone it keeps your source tree.
 ## Troubleshooting
 
 - `python interface/doctor.py` (Linux and macOS: `python3`) checks everything Luke depends on and prints the fix for
-  anything wrong. `--verify` also re-checks the model files.
-- Settings › Advanced › **Copy Diagnostics** (or `python interface/doctor.py --report`) gives a report with your name,
-  folders, project names and addresses taken out. Paste it into a
-  [bug report](https://github.com/ssage19/luke-assistant/issues/new/choose).
+  anything wrong. `--verify` also re-checks the model files. `--fix` (or Settings › Advanced › **Check This PC**) offers
+  the fixes it can make safely, each only after you say yes.
+- Settings › Advanced › **Copy Diagnostics** (or `python interface/doctor.py --report`) gives a report for a
+  [bug report](https://github.com/ssage19/luke-assistant/issues/new/choose). It keeps Luke's own wording, versions and
+  counts. Of his log it gives only which part of him wrote a line and the kind of error; what the line says, and the
+  names, folders and addresses in it, are left out. Read it before you post it, and don't attach the log itself: it can
+  name your projects.
 - Security problems: please report them privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Privacy
 
 Stays on your PC:
-- Your voice. Audio is transcribed locally and not saved, apart from recordings you make yourself in Settings ›
-  Listening › Tune to my voice.
+- Your voice, while Luke's own speech recognition is in use (it is unless you change it). Audio is transcribed locally
+  and not saved, apart from recordings you make yourself in Settings › Listening › Tune to my voice.
 - Your profile, notes, memories, settings, paired phones, logs and the record of turns, all in files that git ignores.
 - Everything, when you choose Ollama, LM Studio or a local GGUF model for Luke (the Claude Code sessions he manages still
   talk to Anthropic, as they always do). That includes what he reads from your connections (email, calendar, notes).
 
 Leaves your PC:
 - What you say to Luke and the context he builds (project names, their status, what session screens show) go to the
-  provider you chose. Your profile is sent to Claude only if you turn on "Share my profile with Claude". With a cloud
+  provider you chose. Your profile goes only to Claude (your Claude account or an Anthropic key), and only if you
+  turn on "Share my profile with Claude"; OpenAI, Gemini and other services on the internet never get it. With a cloud
   provider, the emails, events or notes Luke reads for a request go with that request.
-- With a Claude provider: short project summaries for the board and, when "Learn automatically" is on, your own recent
-  words for finding things to remember (Claude Haiku, on your Claude account or key).
+- Your voice, only if you choose the browser's speech service in Settings › Listening. That service belongs to the
+  browser's maker and gets the sound itself. When Luke's own speech recognition can't start he says so and doesn't listen.
+- With a Claude provider: short project summaries for the board, the session's report when a chained instruction has an
+  "if" to check and, when "Learn automatically" is on, your own recent words for finding things to remember (Claude
+  Haiku, on your Claude account or key).
 - The phone talks to Luke only through your own tailnet. The web app's notifications pass through your phone's push
   service (Apple, Google, Mozilla or Microsoft), encrypted for that phone; the Android app's go through a Firebase
   project of your own, if you set one up. With "Notifications show no text" in Settings › Phones a push carries only

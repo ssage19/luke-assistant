@@ -6,6 +6,7 @@ after six is not a past time; a scheduled session always asks before changes and
 missing; luke_tasks reads the calendar outside its lock. Stand-ins as in t_schedule.py; state under scratch/.
     python t_review13.py
 """
+import json
 import os
 import shutil
 import sys
@@ -105,7 +106,13 @@ import luke_triggers as TR  # noqa: E402
 import luke_brain as B  # noqa: E402
 
 luke_remote.AWAY_FILE = TMP / "luke_away.json"
-(TMP / "settings.json").write_text('{"hooks": {"PreToolUse": [{"command": "python luke_guard.py"}]}}', encoding="utf-8")
+if hasattr(luke_remote.P, "LOG_FILE"):
+    luke_remote.P.LOG_FILE = TMP / "phone.log"        # never the real log
+# CHANGED ON PURPOSE (1.3.1): only a real entry counts as installed (this copy's guard, a Python that is there, both shells);
+# the text "python luke_guard.py" used to be enough
+GUARD_ON = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [
+    {"type": "command", "command": sys.executable, "args": ["-I", "-S", "-B", str(IFACE / "luke_guard.py")]}]}]}})
+(TMP / "settings.json").write_text(GUARD_ON, encoding="utf-8")
 TR.GUARD_SETTINGS = TMP / "settings.json"     # the away guard counts as installed (never the user's own settings)
 check(not luke_prefs._MEM["on"] and not TR._MEM["on"], "prefs and triggers start in memory only")
 TR.enable(TMP / "luke_triggers.json")
@@ -223,7 +230,7 @@ TR.act("unwhen", ["all"])
 okg, lineg = TR.act("when", ["Heron Yard", "every night at 2", "session", "Heron Yard", "run the tests"])
 check(okg and "not installed" in lineg and "with away mode's checks on" not in lineg,
       f"no away guard in Claude Code's settings: said plainly ({lineg})")
-(TMP / "settings.json").write_text('{"hooks": {"PreToolUse": [{"command": "python D:/x/luke_guard.py"}]}}', encoding="utf-8")
+(TMP / "settings.json").write_text(GUARD_ON, encoding="utf-8")
 check("with away mode's checks on" in TR.describe(TR.timed()[-1]), "with the guard installed: checks on")
 PRE.get = lambda folder: {"model": "", "effort": "", "mode": "acceptEdits", "prompt": ""}
 fire_now(TR.timed()[-1]["id"], now)

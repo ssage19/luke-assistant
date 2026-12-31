@@ -59,9 +59,12 @@ The model answers for Luke himself. The sessions he manages are always Claude Co
 - **Not offered:** a ChatGPT plan through Codex CLI and a Google account through Gemini CLI. OpenAI recommends API
   keys for programmatic use of Codex, and Google's terms call using Gemini CLI's sign-in from third-party software a
   violation; neither clearly allows another application to use them.
-- **Your profile** (`My Assistant Profile.md`: how to address you, your work) is read before every reply. It is sent
-  to a provider off this PC only when Settings › Model › "Share my profile with Claude" is on; otherwise only the form
-  of address goes.
+- **Your profile** (`My Assistant Profile.md`: how to address you, your work) is read before every reply. Off
+  this PC it goes only to Claude (your Claude account or an Anthropic key), and only when Settings › Model › "Share my
+  profile with Claude" is on. Otherwise, and always with OpenAI, Gemini or another service, only the form of address
+  goes.
+- **A settings file he can't read** is set aside as a copy beside it, and nobody answers until you choose a model
+  again in Settings › Model: Luke does not guess, because the guess could send your words somewhere you had not chosen.
 
 ## Sessions inside Luke
 
@@ -95,6 +98,10 @@ tab and it goes straight to that session.
   and ask before opening a session or pressing a prompt. Settings › General › **Hands-free** turns those questions off
   ("Luke, take charge" does too). Even then he asks when the words were said over his voice, when it is not clear
   which project you mean, or when the model worded a message that is mostly not yours.
+- **Settings by asking.** "Talk a bit faster", "keep quiet from 10 pm", "leave my work calendar out of the brief", or
+  several at once ("shorter replies, the light theme and quiet from 10"): done at once with one line and one Undo.
+  Anything that makes him less careful (quiet hours off or shorter, hands-free, waking the PC, a new workbench folder,
+  stopping automatic updates…) is read back first, as one list with that part marked, and waits for your yes.
 - **An answer goes only to the conversation that asked**, never to another session in the same folder.
 - A "yes" said over his own voice never confirms anything (a TV, another person, or the end of his own question heard
   back). Say it when he is quiet, or with his name.
@@ -113,6 +120,26 @@ tab and it goes straight to that session.
 - **"Brief me"** gives a short spoken summary of what happened while you were away: what waits on you, what finished,
   what is still running.
 - Session updates in the conversation are kept quiet: three or more in a row fold into "n updates from your sessions".
+
+## Your day
+
+- **Getting set up.** Until each is done, Today shows a card with Phone · Calendar · Email · Phone notifications, each
+  with one button that takes you there. **Hide** puts it away; Settings › General brings it back.
+- **Setting things up by asking.** "Luke, connect my phone" (or "set up Luke on my phone") opens the Connect My Phone
+  steps; "add my calendar" and "connect my email" open Settings › Connections ready to fill in. Luke says the next step
+  in one short line as each one is done: the mail server found from your address, the pasted calendar link read, the
+  connection saved. Nothing is saved until you press **Save & Test**. A pasted calendar link is kept in your system's
+  credential store, like a password, and never shown again; when you edit that calendar, leave the field empty to keep it.
+- **Since you left.** The day's first brief opens with what happened while you were away: which projects finished or
+  stopped partway (and when), the last thing you had asked each of them, and what a chained instruction did for you.
+  Today shows it as its own section. It is said once, and worked out on this PC.
+- **Wrap up.** "Luke, wrap up" (or "I'm done for today") lists commits you haven't pushed, sessions still working,
+  anything waiting on you, unsaved work and what's left on your list, then asks "What are your top three for
+  tomorrow?". Your answer becomes three tasks for tomorrow morning, each with Undo, and the morning brief opens with
+  them. Say something else instead and nothing is kept. "…and go to sleep" puts Luke to sleep afterwards.
+- **Look after.** At most once a day a quiet card names a project with commits unpushed for two days or more, changes
+  left uncommitted since yesterday or earlier, or a disk over 90% full. The same lines are in Today and the phone's
+  Today. Everything is read on this PC, read only; Settings › General switches the card off.
 
 ## Reading files, memory and names
 
@@ -136,11 +163,15 @@ tab and it goes straight to that session.
   tracks. Rules he added are listed in Settings › Memory with ✕ to remove them.
 - **Chained instructions.** "When Kestrel Forge finishes, tell Heron Yard to pull its changes." · "If the tests fail,
   let me know." Luke watches for a session finishing, needing you or stopping, checks an "if" against its report, acts
-  once, and tells you. They survive a restart and are dropped after twelve hours.
+  once, and tells you. They survive a restart and are dropped after twelve hours. Only Claude checks an "if": while
+  another model answers for Luke, the report goes nowhere, he does nothing and tells you to have a look.
 - **Away mode** (Settings › General, the phone, or "turn on away mode"): risky commands in every Claude Code session
   (force pushes, hard resets, recursive deletes, publishing, dropping a database, running a script straight from the
-  internet) stop at a permission prompt that reaches your phone. It works through a Claude Code hook added by
-  `interface/install_away_guard.py` (`--remove` takes it out); with away mode off it does nothing. An orange "Away"
+  internet) stop at a permission prompt that reaches your phone. It is a list of known commands, not a sandbox: a script
+  that deletes, or a delete made some other way, still runs. The check is a Claude Code hook that is not installed for
+  you: Settings › Advanced › Check This PC or `python interface/doctor.py --fix` puts it in, and so does
+  `py interface\install_away_guard.py` (Linux and macOS: `python3 interface/install_away_guard.py`; `--remove` takes it
+  out). Until then away mode stops nothing, and Luke says so. With away mode off the hook does nothing. An orange "Away"
   button in the header turns it off.
 
 ## Sessions started outside Luke
@@ -182,6 +213,13 @@ it on the PC first.
 
 **Set up once**
 
+The easy way: say "Luke, connect my phone", or press **Connect My Phone** in Settings › Phones (it is also the setup
+wizard's Phone step). Luke walks through the steps below and checks each one himself: he installs Tailscale after your
+press (winget on Windows, Homebrew on a Mac; on Linux he shows the commands to type, including the one-time
+`sudo tailscale set --operator=$USER`), opens its sign-in, opens Tailscale's DNS page for HTTPS and notices when it is
+on, and runs the `tailscale serve` command below after your press. He never runs `tailscale funnel`, and never replaces
+something else you already share on port 443. By hand:
+
 1. Install Tailscale on the PC and the phone and sign in to the same account.
 2. In the Tailscale admin console › DNS, turn on **MagicDNS** and **HTTPS certificates**.
 3. On the PC, with Luke running: `tailscale serve --bg --https=443 http://127.0.0.1:8755`.
@@ -198,7 +236,7 @@ text. The phone's log records routes, sizes and outcomes, never tokens, codes, w
 ## Settings
 
 Sections: General (appearance, Hands-free, Ask before sending, away mode), Voice, Listening (microphone, wake by voice,
-talk key, Tune to my voice), Model (provider, model, reasoning, profile sharing, local model), Phones, Memory, Updates,
+talk key, Tune to my voice), Model (provider, model, reasoning, profile sharing, local model), Connections, Phones, Memory, Updates,
 Advanced (allowed folders, the system prompt, Copy Diagnostics, reset). Every row has a one-line note; the search box
 at the top finds a setting by its name, options or note. Many settings can also be changed by voice ("speak faster",
 "use the light appearance"); anything that loosens safety is read back first.
@@ -210,7 +248,10 @@ at the top finds a setting by its name, options or note. Many settings can also 
   recordings, models and the Python environment. Command line: `python interface/luke_update.py status|check`.
 - **Uninstall:** `uninstall.bat` / `./uninstall.sh` in the LUKE folder (`--dry-run`, `--delete-data`, `--yes`).
 - **Health:** `python interface/doctor.py` (`--verify`, `--json`, `--report`). Settings › Advanced › Copy Diagnostics
-  copies the `--report` version with personal details taken out.
+  copies the `--report` version, which keeps only Luke's own wording, versions and counts: names, folders, addresses and
+  what his log lines say are left out. Don't post the log itself; it can name your projects. `--fix` and Settings ›
+  Advanced › Check This PC offer the fixes it can make safely (a stuck model server, missing session hooks, away mode's
+  check, the model on this PC not running; `--fix` also an old copy of Luke holding his port), each after a yes.
 
 ## Files
 

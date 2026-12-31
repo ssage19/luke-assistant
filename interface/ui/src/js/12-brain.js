@@ -1,9 +1,5 @@
 // ---------- brain (2026-12-16) ----------
-// His own question that is still waiting: shown to Claude as YOUR OPEN QUESTION (the words he last said, which held it).
-function openQ(){ if(!(pendingSend||pendingStart||pendingAccess||pendingPick||pendingDo||pendingAskOff||(TERM&&(TERM.perm||TERM.copy)))) return '';
-  const a=[...history].reverse().find(m=>m.role==='assistant'); return a?String(a.content).slice(0,400):'(a yes-or-no question)'; }
-function plainAnswer(t){ t=String(t||'').trim();
-  return CANCEL_RE.test(t) || sendYes(t, pendingSend) || says(YES_RE,t) || says(START_YES,t) || (!!pendingPick && pickIndex(t,pendingPick.cands)>=0); }
+// His own question that is still waiting, and what answers it: openQ, askAnswer (25-ux8.js).
 function dropOpen(){ pendingSend=null; pendingStart=null; pendingAccess=null; pendingPick=null; pendingDo=null; pendingAskOff=null; if(TERM){ TERM.perm=null; TERM.copy=null; } closeRows(); }
 let synthTurn=false;
 async function brainContext(text){
@@ -108,10 +104,11 @@ function splitTargets(rest, names){ const words=rest.trim().split(/\s+/), out=[]
       if(!want.startsWith(got)) break; } }
   return out; }
 function splitTarget(rest, names){ return splitTargets(rest,names)[0]||null; }
-function sendRow(bodyEl){ const row=document.createElement('div'); row.className='askrow'; row.innerHTML='<span class="askbtn yes">Send</span><span class="askbtn">Cancel</span>';
-  const [y,n]=row.children; bodyEl.appendChild(row);
-  y.onclick=()=>{ const ps=pendingSend; if(!ps) return; pendingSend=null; row.classList.add('done'); deliver(ps,'Send it.'); };
-  n.onclick=()=>{ const ps=pendingSend; if(!ps) return; pendingSend=null; if(ps.opening){ ps.opening.msg=''; saveOpening(); } row.classList.add('done'); localReply('Cancel.','Understood. Nothing was sent.'); }; }
+// The buttons act on this row's own message, and only while it still reads as it did here.
+function sendRow(bodyEl){ const row=document.createElement('div'), mine=pendingSend, words=mine&&mine.text; row.className='askrow'; row.innerHTML='<span class="askbtn yes">Send</span><span class="askbtn">Cancel</span>';
+  const [y,n]=row.children, take=()=>{ const on=!row.classList.contains('done')&&!!mine&&pendingSend===mine&&mine.text===words; row.classList.add('done'); if(on) pendingSend=null; return on; }; addKept(bodyEl,row);
+  y.onclick=()=>{ if(take()) deliver(mine,'Send it.'); };
+  n.onclick=()=>{ if(!take()) return; if(mine.opening){ mine.opening.msg=''; saveOpening(); } localReply('Cancel.','Understood. Nothing was sent.'); }; }
 // straight: it went without "Send it?", so he says back what he sent and to whom, and a mishearing is caught at once.
 async function deliver(ps, yesText, straight){ closeRows();
   if(ps.opening && !ps.id){ const st=ps.opening;       // its window is still coming up: your yes is kept, and the message goes when the link is there
@@ -185,7 +182,7 @@ function pickRow(userText, cands, msg, lead){ cands=cands.slice(0,4); const ORD=
   const add=(label,fn,title)=>{ const b=document.createElement('span'); b.className='askbtn'; b.textContent=label; if(title) b.title=title;
     b.onclick=()=>{ if(row.classList.contains('done')) return; row.classList.add('done'); pendingPick=null; fn(); }; row.appendChild(b); };
   cands.forEach((c,i)=>add((c.cwd||c.name)+(dup(c)?' · linked '+ago(c.connected_s):''), ()=>choose(i), 'The session linked '+ago(c.connected_s)+' in '+c.cwd));
-  add('Cancel', ()=>localReply('Cancel.','Understood. Nothing was sent.')); bodyEl.appendChild(row);
+  add('Cancel', ()=>localReply('Cancel.','Understood. Nothing was sent.')); addKept(bodyEl,row);
   pendingPick={cands, choose, row}; }
 // Your words begin with two project names at once: he names both and asks. Answered by voice or by a button, and
 // what follows always waits for "Send it?", whatever the setting.
@@ -193,6 +190,6 @@ function pickName(userText, hits, go){ hits=hits.slice(0,4);
   const bodyEl=localReply(userText, hits.map(h=>h.name).join(', or ')+'?'), row=document.createElement('div'); row.className='askrow';
   const add=(label,fn)=>{ const b=document.createElement('span'); b.className='askbtn'; b.textContent=label;
     b.onclick=()=>{ if(row.classList.contains('done')) return; row.classList.add('done'); pendingPick=null; fn(); }; row.appendChild(b); };
-  hits.forEach(h=>add(h.name, ()=>go(h))); add('Cancel', ()=>localReply('Cancel.','Understood. Nothing was sent.')); bodyEl.appendChild(row);
+  hits.forEach(h=>add(h.name, ()=>go(h))); add('Cancel', ()=>localReply('Cancel.','Understood. Nothing was sent.')); addKept(bodyEl,row);
   pendingPick={cands:hits.map(h=>({name:h.name, cwd:'', byName:true})), choose:i=>go(hits[i]), row}; }
 

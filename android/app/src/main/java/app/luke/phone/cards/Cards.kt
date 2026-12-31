@@ -66,7 +66,7 @@ object Cards {
             cur.append(ch); i++
         }
         push()
-        return out.take(12)
+        return out                                  // all of them (1.3.1): what is left out would be allowed unseen
     }
 
     private val NUM = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -75,6 +75,9 @@ object Cards {
     private val KIND = mapOf("trust" to "Trust this folder?", "plan" to "Approve the plan?", "resume" to "Resume the conversation?")
 
     fun key(projectId: String, name: String) = "p:" + projectId.ifBlank { name.lowercase().filter { it.isLetterOrDigit() } }
+
+    /** 1.3.1: the whole command could not be read, so it is not allowed from the phone, only declined in its session. */
+    const val CUT = "Only the first part of this command fits here. Allow it at the PC."
 
     const val USAGE_MS = 3 * 3600_000L
     const val DONE_MS = 90_000L
@@ -97,11 +100,10 @@ object Cards {
             if (k in dismissed || (j != null && j.state != "done" && j.state != "failed")) continue
             val name = i.name.ifBlank { j?.name ?: "A job" }
             val sid = j?.sessionId?.takeIf { s -> s.isNotBlank() && sessions.any { it.id == s } }.orEmpty()
-            val made = j?.result?.let { it.new.isNotEmpty() || it.changed.isNotEmpty() } == true
             out[k] = LiveCard(key = k, dismissKey = k, kind = Kind.RESULT, word = "Result", name = name, dismiss = true,
                 title = name + if (j?.state == "failed") " didn't finish" else " is done",
-                text = j?.summary?.ifBlank { null } ?: j?.line?.ifBlank { null } ?: i.text,
-                note = if (made) "Copy back at the PC." else "", sessionId = sid, open = sid.isNotBlank())
+                text = j?.let { Day.jobLine(it) }?.ifBlank { null } ?: i.text,
+                note = j?.let { Day.jobNote(it) }.orEmpty(), sessionId = sid, open = sid.isNotBlank())
         }
         return out.values.toList()
     }
@@ -130,7 +132,8 @@ object Cards {
                     val cmds = splitCmds(p.command)
                     val yes = opts.firstOrNull { it.n == 1 && it.label.startsWith("Yes", true) } ?: opts.firstOrNull { it.label.startsWith("Yes", true) }
                     val no = opts.lastOrNull { it.label.startsWith("No", true) }
-                    out[k] = base.copy(kind = Kind.PERM, word = "Permission", title = runTitle(name, cmds.size), cmds = cmds, yes = yes, no = no,
+                    out[k] = base.copy(kind = Kind.PERM, word = "Permission", title = runTitle(name, cmds.size), cmds = cmds,
+                        yes = yes.takeIf { !p.cut }, no = no.takeIf { !p.cut }, note = if (p.cut) CUT else "",
                         text = if (cmds.isEmpty()) p.title.ifBlank { p.question } else "")
                 }
                 "ask", "question" -> out[k] = base.copy(kind = Kind.ASK, word = "Asking", title = "$name is asking", text = p.question.ifBlank { p.title },
@@ -239,6 +242,7 @@ data class LiveCard(
     val dismiss: Boolean = false,
     val dismissKey: String = "",
     val taskId: String = "",            // 1.3: a reminder's task
+    val over: Boolean = false,          // 1.3.1: not asked any more, kept for the words you were writing
 )
 
 /**

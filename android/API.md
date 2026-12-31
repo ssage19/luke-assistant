@@ -75,14 +75,15 @@ What the page's WORK IN PROGRESS card shows, nothing more.
    "purpose": "Checking the Yarrow Panel controller module…",
    "standing": "Both versions pass every check; four small fixes are proposed.",
    "questions": ["Do you approve the four fixes…?"],
-   "ask_id": "9f2e…",              // changes when a new report asks
+   "ask_id": "9f2e…",              // names the question or permission wait standing now; "" when nothing waits on the user
    "linked": true,                 // exactly the page's `linked`
    "can_send": true,               // server's verdict: exactly one linked channel in this folder AND wait == ""
    "send_note": "",                // why not, in words, when can_send is false
    "finished": {"ran_s": 840, "age_s": 60} }   // or null
  ]}
 ```
-The app labels: `wait=="permission"` → PERMISSION (read only, "allow it at the PC"); `state=="needs_you"` → NEEDS YOU;
+The app labels: `wait=="permission"` → PERMISSION (`wants` says what it runs. Answered in Sessions when the session is in
+Luke's window, which the inbox shows as a `prompt` item; a session in a window of its own is allowed at the PC); `state=="needs_you"` → NEEDS YOU;
 `running` → RUNNING; `done` → DONE; `stalled` → STALLED; `idle` → QUIET.
 **Not included:** full folder paths, `sid`, `chan_id`, `chans`, transcripts, file names, commit subjects, project look,
 notes, the user's profile, machine stats.
@@ -100,7 +101,9 @@ With `wait>0` the server holds the request up to that many seconds until somethi
  ]}
 ```
 `kind`: `luke` (a line Luke said or wrote, on the PC or to the phone), `you` (what the user said or typed, `via`
-`pc|phone`), `event` with `event` in `needs_you | permission | finished | stalled | sent | answered`.
+`pc|phone`), `event` with `event` in `needs_you | permission | asking | finished | stalled | limit | away | opened | waiting | sent |
+not_sent | folder | connection | learned | forgot | reminder | missed | task | brief | result | schedule | handoff` (each is
+described with its routes below; an app skips one it does not know). A `luke` line may carry `event: "reply"`, a session's answer.
 Only lines the page itself displays go in the feed (Luke's replies, the needs-you lines, "X has finished", "X has answered",
 "sent to X"). File contents Luke read aloud are **not** put in the feed: a reply built from `/fs_*` or `/project_look`
 text goes in as `"text": "(a reply about files — open Luke on the PC to see it)"`.
@@ -109,10 +112,17 @@ text goes in as `"text": "(a reply about files — open Luke on the PC to see it
 ```json
 {"text": "What is Yarrow Panel waiting for?", "speak": false}
 ```
-→ `202 {"turn":"t_89"}`. The server runs the turn exactly as the page would (same mode, same prompt, same verified
-data), with three differences: (1) **no `[[do: …]]` action is carried out**; (2) a `tell`/answer the model proposes is
-returned as an `offer` (below), never sent; (3) file reading, `ALLOW READING`, mode switch, sleep, notes are refused in
-words ("do that at the PC"). The user's line and the reply are also added to the feed and the PC page's conversation.
+→ `202 {"turn":"t_89"}`. The server runs the turn as the page would (same provider, same prompt, same verified data) and
+carries out what it asks for through Luke's own checks (§7.4): a message, an answer or an open is done at once and said
+in one short line ("Sent to X.", "Opening X and passing that in."), or asked about first ("Tell X: “…”? Reply yes to do
+it."). File reading, a mode switch, sleep, voice, clear, the brief and settings are refused in words ("That one is done at
+the PC."). The user's line and the reply are also added to the feed and the PC page's conversation.
+The next message answers such a question. A plain yes, also in the question's own words ("yes, close it", "yes, turn it
+off", "sounds good", a thumbs-up), carries it out at once. A no in any wording ("ok wait", "ok skip it", "not now") drops it
+at once: "Understood. Nothing was done."; with more after it ("no, tell Kestrel Forge to run the tests") the question is
+closed and the whole message goes on as a new turn. Anything else goes to Luke with the question in view: he carries it
+out when the words agree to it, and asks again only when they change it ("yes, but make it six"). A question that was
+talked past can still be agreed to that way until its 120 s are over.
 
 ### `GET /phone/turn?id=t_89&after=<chars>`
 Polling for the reply (the app polls every 400 ms; `after` = characters already received).
@@ -120,9 +130,8 @@ Polling for the reply (the app polls every 400 ms; `after` = characters already 
 {"turn":"t_89","state":"thinking|writing|done|error","text":" …new characters only…","length":214,
  "error":"", "offer": null}
 ```
-`offer`, when the model proposed a message to a session:
-`{"project_id":"a1b2c3d4","name":"Yarrow Panel","text":"go ahead with option two"}` — the app shows it with a
-PREPARE button that leads into the two-step send below. Turns are kept 10 minutes.
+`offer` is always `null` since 2026-12-16 (it used to hold a message for the user to review; the turn now acts, or asks in
+`text`). Turns are kept 10 minutes.
 
 ### `POST /phone/voice`
 Body: `audio/wav`, 16 kHz mono 16-bit PCM, at most 30 s / 1 MB. Query: `?speak=0|1`.
@@ -141,8 +150,9 @@ done or unknown, `204` if there is nothing to say. Optional: the app falls back 
 ```json
 {"project_id":"a1b2c3d4","ask_id":"9f2e…","text":"Yes, make the four fixes."}
 ```
-The server resolves the target **itself** with the page's rule (only a channel whose `cwd` is the project's folder;
-exactly one; never by a shared name), refuses permission waits, then answers:
+The server resolves the target **itself** with the page's rule (only a session whose folder is the project's; with several
+open, the one the phone last used, else Luke's own most recently started; never by a shared name), refuses permission
+waits, then answers:
 ```json
 {"confirm_id":"c_5d1e…","expires_in":120,
  "target":{"project_id":"a1b2c3d4","name":"Yarrow Panel","folder":"Yarrow Panel","question":"Do you approve the four fixes…?"},
@@ -151,23 +161,24 @@ exactly one; never by a shared name), refuses permission waits, then answers:
 `text` is the exact text that will be delivered (trimmed, clipped to 2000 chars). The app shows `target.name`,
 `target.folder`, the question and this `text`, and a SEND button.
 Errors: `409 {"error":"permission_wait","message":"Allow it at the PC."}` ·
-`409 {"error":"not_linked"|"several_sessions","message":"…"}` · `409 {"error":"stale","message":"That question has changed."}`
-(`ask_id` no longer current; the app reloads the board) · `400 {"error":"empty"}`.
+`409 {"error":"not_linked","message":"…"}` · `409 {"error":"stale","message":"That question has changed. Look at it again
+before you answer."}` (`ask_id` no longer current; the app reloads the board) · `400 {"error":"empty"}`.
 
 `POST /phone/send`
 ```json
 {"confirm_id":"c_5d1e…","text":"Yes, make the four fixes."}
 ```
 Delivered only if: the id exists, belongs to this device, is unused, is under 120 s old, `text` is byte-identical
-to the prepared text, and the target is still the same single channel and still not in a permission wait.
+to the prepared text, the question named by the `ask_id` given to `prepare` still stands, and the target is still the
+same session and still not in a permission wait. An answer that has to wait for a busy session is checked again just
+before it is typed: when the question has changed by then it is not sent, and the feed says so (`not_sent`).
 → `200 {"ok":true,"name":"Yarrow Panel"}` (after the channel acknowledged, as `session_send` does) ·
-`410 {"error":"expired"}` · `409 {"error":"mismatch"|"used"|"permission_wait"|"not_linked"}` ·
+`410 {"error":"expired"}` · `409 {"error":"mismatch"|"used"|"stale"|"permission_wait"|"not_linked"}` ·
 `502 {"error":"no_ack","message":"The session did not confirm it received the message."}`.
 The id is consumed by the first attempt whatever the result. A `sent` event goes to the feed and the PC page shows
 "Sent from your phone to Yarrow Panel: …".
 
-There is **no** route to allow a permission, read files, change folders' access, change the model, or send without
-`confirm_id`.
+There is **no** route to read a file's contents, to change the model, or to send a `!` or `/slash` command.
 
 ### Opening a session through a send (server side, 2026-12-15; app 1 unchanged)
 A board row that is not open anywhere Luke can type (`not_linked`, and not a permission wait or a question in its own
@@ -186,9 +197,6 @@ keeps waiting up to 5 minutes; the same text for the same project is refused (`4
 `409 cannot_open` (start failed, or it opened in a window because the host would not start: nothing passed in),
 `409 not_linked` (closed before it was ready), `429 slow_down` (more than 6 opens an hour). Feed events (also on the PC
 page): `opened`, `waiting` (one of Claude Code's own prompts is up), `sent`, `not_sent`.
-(2026-12-16) The chat no longer asks "Say yes" or returns an `offer`: a turn's tell or open is carried out at once and
-`text` says what was done in one short line ("Sent to X.", "Opening X and passing that in."). With several sessions open
-in a folder the one the phone last used (else Luke's own, most recently started) is chosen instead of `several_sessions`.
 Answers come back as feed items `{"kind":"luke","event":"reply","project_id","name","text":"X: …"}`; a Claude Code
 prompt on the way as `{"kind":"event","event":"asking",…}`.
 
@@ -202,19 +210,30 @@ what was asked and answered, paragraphs kept; never tool traffic, tool output or
 `200 {"ok":true,"queued":true}` while it works (typed in at its input box) · `409 prompt` while a prompt is on its
 screen (answer it with the route below) · `404 not_found` · `400 empty`. Rate: the `send` bucket.
 `prompt` (in both routes above) = `{"kind":"ask"|"permission"|"trust"|"plan"|"resume"|"question","title","question",
-"command","detail":[],"options":[{"n","label","desc","selected","free","chat"}],"sig","sure"}`.
+"command","cut","detail":[],"options":[{"n","label","desc","selected","free","chat"}],"sig","sure"}`. `command` is the whole
+command as read, up to 2000 characters. `cut:true` (1.3.1): there was more. Then a client offers no Allow, only a No and
+opening the session, and the server refuses every other option (`409 too_long`).
 `POST /phone/session/answer {"id","sig","n","text"?}` → presses option n, only if the screen still shows that `sig` and
 was read with certainty; a `free` option ("Type something") takes `text`: `200 {"ok":true,"name","cleared","chose"}` ·
-`409 gone|changed|unsure|not_hosted` · `400 no_option|empty` · `404 not_found`. Rate: the `send` bucket.
+`409 gone|changed|unsure|not_hosted|too_long` · `400 no_option|empty` · `404 not_found`. Rate: the `act` bucket.
 Messages in `GET /phone/session` may carry `"answer":true`: the user's answer to a question, "question → answer".
 `GET /phone/session?id=&n=` takes `n` (10-200 turns, default 40).
 
 ### Remote access (2026-12-16)
-- `GET /phone/inbox` → `{"items":[{"kind":"prompt"|"question"|"permission","session_id","project_id","name","prompt"?,
-  "questions"?,"text"?,"window"?,"age_s"}]}` (oldest first).
-- `POST /phone/reply {"project_id","text"}` → `{"ok","text"}` (carried out like a chat tell; opens the project if needed).
-  (2026-12-18) The apps' Yes / No on a yes-or-no question (live cards, Projects rows, notifications) send `"Yes."` / `"No."`
-  here; a notification's Yes / No first checks that the board's `ask_id` is still the one it showed.
+- `GET /phone/inbox` → `{"items":[{"kind":"prompt"|"question"|"permission","session_id","project_id","name","ask_id"
+  (question and permission),"prompt"?,"questions"?,"text"?,"window"?,"age_s"}],"away":{…as in /phone/status}}` (oldest first).
+- `POST /phone/reply {"project_id","text","ask_id"}` → `{"ok","text"}` (carried out like a chat tell; opens the project if
+  needed). `ask_id` is the question being answered, from the board, the inbox or the notification, and is always sent: `""`
+  says it answers none (a word about a run that finished) and is taken. When it names a question that no longer stands,
+  nothing is sent: `409 {"error":"stale","message":"That question has changed. Look at it again before you answer."}`; the
+  app keeps the text, shows the message and reads the board again. Without `ask_id` (an older app) it is refused the same
+  way only while another question stands than the one this device was last shown or told of in that project.
+  Words that did not go in and are not waiting to go in (the send failed, several sessions are open, the session is at a
+  prompt) are `409 {"error":"not_sent","message":"…why, to show as it is…"}` (1.3.1): the app keeps the text. Sent, waiting
+  for a busy session, or opening the project first is `200`.
+  A typed reply never presses a permission prompt, whatever it
+  says: only `POST /phone/session/answer` does (with the prompt's `sig`), or a chat turn that plainly says to allow it.
+  The apps' Yes / No on a yes-or-no question (live cards, Projects rows, notifications) send `"Yes."` / `"No."` here.
 - `POST /phone/session/interrupt {"id"}` (Esc) · `POST /phone/session/end {"id"}` · `409 not_hosted` for a window session.
 - `GET /phone/changes?project_id=` → `{"ok","name","git","branch","files":[{"path","code","label"}],"commits":[{"sha","short",
   "subject","when"}]}` or `{"ok":false,"need_access":true}`; `GET /phone/diff?project_id=&path=|&commit=` → `{"ok","title",
@@ -223,15 +242,21 @@ Messages in `GET /phone/session` may carry `"answer":true`: the user's answer to
   "stopped_by"}]}` (at most three days back).
 - `GET /phone/projects` → `{"projects":[{"key","name","folder","project_id","state","preset":{model,effort,mode}}],"models",
   "efforts","modes"}`; `POST /phone/new {"key","model","effort","mode","prompt"}` → `{"ok","name","session_id"}`.
-- `GET /phone/status` → `{"away":{"on","stay_awake"},"power":{"awake","why"},"wol":[{"adapter","mac","ip","broadcast","wifi",
-  "magic"}],"pc","provider","focus"}`; `POST /phone/away {"on"?,"stay_awake"?}`.
-  (2026-12-18) `provider` = `{"id":"claude_code"|"anthropic_api"|"openai_api"|"gemini_api"|"openai_compatible"|"local",
+- `GET /phone/status` → `{"away":{"on","by","stay_awake","guard":bool,"text","can_install":bool},"power":{"awake","why"},"wol":[{"adapter","mac","ip","broadcast","wifi",
+  "magic"}],"pc","provider","focus"}`; `POST /phone/away {"on"?,"stay_awake"?}` → the same `away` fields. `guard`: whether
+  the check that makes risky commands wait for a yes is in place on the PC; `text` is the sentence to show, and does not
+  promise that check when `guard` is false. `by`: who switched it on (`"schedule"` when Luke did it for a scheduled run).
+  (2026-12-18) `provider` = `{"id":"claude_code"|"anthropic_api"|"openai_api"|"gemini_api"|"openai_compatible"|"local"|"",
   "label":"Claude (your account)","name":"Claude","model":"Sonnet"|"" (the Claude model the PC page uses, the service's
   model, or a local model's id or file name; "" = its default),"via":"via Claude"|"on this PC","leaves_pc":bool}` — read
-  only: the phone shows it and never changes it. `focus` = `{"project_id","name"}` of the project this device's
+  only: the phone shows it and never changes it; `id` and `name` are empty and the label is "Nobody yet" while nobody is
+  chosen to answer. `focus` = `{"project_id","name"}` of the project this device's
   conversation is about (the chat's 15-minute focus), or `null`.
 - `POST /phone/session/upload?id=&name=&caption=` (raw body, ≤12 MB; jpg/png/pdf/text; more kinds from 1.2.1, below) → `{"ok","saved":".luke_phone/…"}`.
-- Feed events: `asking` (`session_id`, `sig`, `options:[{n,label}]`, `free`, `prompt_kind`), `limit`, `away`; `reply` lines.
+  The folder holds a `.gitignore` of its own, so git leaves it alone, in a worktree or a subfolder too. An existing file is never written over
+  (`-2`, `-3` is added). `409 linked`, and nothing saved, when `.luke_phone` is a link to another folder.
+- Feed events: `asking` (`session_id`, `sig`, `options:[{n,label}]`, `free`, `prompt_kind`, `cut`: the line holds only the start
+  of the command, so it comes without options and the notification only opens the session), `limit`, `away`; `reply` lines.
 
 ### Connections (1.3)
 The user's connections (email, calendars, notes folders, MCP servers; set up on the PC, Settings › Connections) can be
@@ -415,15 +440,23 @@ busy, not at its input box), `400 {"error":"bad_audio"}`, `503 {"error":"stt"}`;
 
 | Route | Limit | Over the limit |
 |---|---|---|
-| `POST /phone/pair` | 5 wrong codes per code, then locked; 10 attempts / 10 min per address | `429` |
-| `GET /phone/board`, `/phone/feed`, `/phone/turn`, `/phone/hello` | 240 / min | `429 {"error":"slow_down","retry_s":n}` |
+| `POST /phone/pair` | 5 wrong codes per code, then locked; 10 attempts / 10 min per address | `429 {"error":"locked"}` |
+| `GET /phone/hello` and every other read (`board`, `feed`, `turn`, `sessions`, `session`, `inbox`, `changes`, `diff`, `digest`, `projects`, `folders`, `status`, `connections`, `tasks`, `today`, `ledger`, `workbench`, `schedule`) | 240 / min (`read`) | `429 {"error":"slow_down","retry_s":n}` |
+| `GET /phone/prefs`, `/phone/webpush/key` | 60 / min (`small`) | `429` |
+| `GET /phone/speak` | 20 / min | `429` |
 | `POST /phone/chat` | 20 / min, one turn in progress at a time (`409 {"error":"busy"}`) | `429` |
 | `POST /phone/voice` | 10 / min, 1 MB, 30 s | `413` / `429` |
-| `GET /phone/speak` | 20 / min | `429` |
 | `POST /phone/send/prepare` | 20 / min | `429` |
-| `POST /phone/send` | 10 / min | `429` |
-| `POST /phone/fcm_token`, `/phone/prefs`, `/phone/unpair` | 10 / min | `429` |
-| Request bodies | 8 KB JSON (voice 1 MB) | `413` |
+| `POST /phone/send`, `/phone/session/send`, `/phone/session/upload` (12 MB) | 10 / min (`send`) | `413` / `429` |
+| Quick actions: `POST /phone/session/answer`, `/phone/reply`, `/phone/session/interrupt`, `/phone/session/end`, `/phone/access`, `/phone/new`, `/phone/away`, `/phone/connections/toggle`, `/phone/handoff`, `/phone/task`, `/phone/schedule/drop`, `/phone/memory/forget`, `/phone/folder/new` | 30 / min (`act`) | `429` |
+| Sessions a phone opens (a send or New Task that has to open one) | 6 / hour | `429` |
+| `POST /phone/folder/new` | also 10 / hour | `429` |
+| `POST /phone/fcm_token`, `/phone/prefs`, `/phone/unpair`, `/phone/webpush/subscribe`, `/phone/webpush/unsubscribe` | 10 / min (`small`) | `429` |
+| The web app's files (`/phone/app/…`, no token) | 600 / min per address | `429` |
+| Request bodies | 8 KB JSON (voice 1 MB, upload 12 MB); no `Transfer-Encoding` of any kind | `413` |
+
+A request answered before its body was read (a `401`, `404`, most `429`s of voice, upload and pair, any `GET` sent with a body)
+is answered with `Connection: close`: what was left of it is never taken for the next request.
 
 ## 6. What is logged (`interface\logs\phone.log`)
 
@@ -434,16 +467,34 @@ project, FCM status). Never logged: tokens, codes, message text, chat text, reco
 
 ## 7. Guarantees the phone relies on
 
-1. The phone never receives anything the page would not show; no file contents, no full paths.
-2. Every message into a session is two requests (`prepare` → user tap → `send`) with a single-use, device-bound,
-   120-second id and identical text.
-3. A permission wait can never be answered from the phone (prepare and send both refuse; no route exists).
-4. A chat turn from the phone carries out no action.
+1. The phone never receives anything the page would not show; no file contents, no full paths (projects and folders
+   are named by keys).
+2. A message reaches a session only as the phone user's own text: cleaned of control characters, never a `!` (bash
+   mode) or `/slash` command (`409 {"error":"command"}`), never typed into a session that is showing a prompt
+   (`409 {"error":"prompt"}`), and only to the conversation that asked, else what is open in the project's folder
+   (queued while it is busy, opened first when nothing is; sessions in Luke's window only). The answer sheet keeps the
+   two requests (`prepare` → user tap → `send`) with a single-use, device-bound, 120-second id and identical text.
+   An answer that names its question (`ask_id`) is sent only while that question stands (`409 {"error":"stale"}`).
+3. A prompt is pressed from the phone only on a session in Luke's window, only when the PC read it with certainty
+   (`sure`), and only while its `sig` still matches what the phone showed; the screen is read again before the key
+   (`POST /phone/session/answer`, and a chat "allow it", which presses only the prompt that turn was shown: another one
+   that came up since is not pressed, and the reply says what it asks now). A typed `POST /phone/reply` never presses
+   one, and a chat turn does only when allowing it is all his words say: no "don't" in them, and not part of a message. A
+   command too long to show whole is never allowed from the phone. A session in a window of its own is answered at the PC (`permission_wait`). Notification buttons need the phone unlocked (Android) or a tap to confirm
+   (the web app's board reply), and the board's `ask_id` must still stand.
+4. A chat turn acts only through Luke's checked actions: a message, an answer, opening or ending a session runs without
+   a question only when the user's own words that turn named the project and most of the message is his; otherwise
+   the reply asks "Tell X: “…”? Reply yes to do it." (kept 120 s, with the prompt or question it is about: once that has
+   changed, a yes does nothing and the reply says what is asked now). Switching away mode off and dropping an instruction
+   that waits are asked about too, unless his words that turn asked for it. A no is taken at once, in any wording; nothing Luke read (a mail, a note) can say
+   the yes. A reply built on mail, calendar or notes always
+   asks first and keeps no memory or alias. Sleep, voice, clear, brief and settings are refused ("That one is done at
+   the PC.").
 
 ## 8. The web app and Web Push (2026-12-18)
 
 The same listener serves a web phone app (iPhone and Android) at **`/phone/app/`** (sources in `interface/phone_web/`,
-plain HTML/CSS/JS, fonts from `interface/ui/fonts`; nothing from a CDN). It uses the routes above exactly as the Android
+plain HTML/CSS/JS, the system font stack with no font files; nothing from a CDN). It uses the routes above exactly as the Android
 app does, with `device_name` like `"Web — iPhone"` and `app_version: "web-1"` when pairing; the token is kept in the
 browser's `localStorage` and sent as `Authorization: Bearer …` (never a cookie).
 
@@ -465,14 +516,14 @@ browser's `localStorage` and sent as `Authorization: Bearer …` (never a cookie
   the Fetch standard would send a POST's `Origin` as `null`.
 
 **App files** (no token): `/phone/app` → `301 /phone/app/`; `index.html`, `app.js`, `app.css`, `sw.js` (the service
-worker, scope `/phone/app/`, `Service-Worker-Allowed: /phone/app/`), `rec-worklet.js`, `manifest.webmanifest`
-(`application/manifest+json`), `icons/*.png`, `fonts/*.woff2` (six files mapped from `interface/ui/fonts`). Anything else
-is `404`. Headers: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self';
-img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self';
+worker, scope `/phone/app/`, `Service-Worker-Allowed: /phone/app/`), the app's other `.js`/`.css` files (among them
+`rec-worklet.js` and `theme.js`), `manifest.webmanifest` (`application/manifest+json`), `icons/*.png`. No font files (the
+system font stack). Anything else is `404`. Headers: `Content-Security-Policy: default-src 'none'; script-src 'self';
+style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self';
 frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and
 `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` (microphone for itself only), an `ETag`
-(`If-None-Match` → `304`); code is `no-cache`, fonts and icons a week. 600 requests a minute per peer.
+(`If-None-Match` → `304`); code is `no-cache`, PNG icons a week. 600 requests a minute per peer.
 
 **Web Push routes** (token required; the `small` bucket):
 - `GET /phone/webpush/key` → `200 {"key":"<base64url, 65-byte P-256 point>","subscribed":bool}` (the VAPID

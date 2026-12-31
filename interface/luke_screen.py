@@ -6,7 +6,7 @@ classify(lines) -> {"state", "prompt"}:
           "working"  a turn is running ("esc to interrupt" is on screen)
           "input"    the input box is showing and nothing else asks for anything
           "unknown"  anything else (starting, a full-screen view, a screen this module does not recognise)
-  prompt  None, or {sure, kind, title, detail, command, question, options: [{n, text, selected}], lines, sig}
+  prompt  None, or {sure, kind, title, detail, command, cut, question, options: [{n, text, selected}], lines, sig}
           sure is True only when the whole block was read: a numbered list counting up from 1 with exactly one
           selected line, a footer line under it, and nothing after the footer. When sure is False the page says
           "open the tab to answer" and offers no buttons.
@@ -19,13 +19,17 @@ import re
 
 OPTION = re.compile(r"^(\s*)([❯›>▶]\s*)?(\d{1,2})[.)]\s+(\S.*)$")
 FOOTER = re.compile(r"(?:\besc\b|\benter\b|\btab\b|↑|↓).{0,80}(?:cancel|confirm|select|exit|amend|navigate|go back|skip)", re.I)
-RULE = re.compile(r"^\s*[─━═]{20,}\s*$")
-DASHED = re.compile(r"^\s*[╌┄┈╍┅┉-]{20,}\s*$")
+# Claude Code draws its own rules from the first column and indents every row of a command (" " or " │ "). So a row of
+# hyphens or dashes that belongs to the command is never a rule: taken for one, the card showed "npm test" and Yes ran
+# what came after it (seen with Claude Code 2.1.354, tests/screens/2.1.354).
+RULE = re.compile(r"^[─━═]{20,}\s*$")
+DASHED = re.compile(r"^[╌┄┈╍┅┉-]{20,}\s*$")
 WORKING = re.compile(r"\besc to interrupt\b", re.I)
 INPUT = re.compile(r"^\s*[❯>]\s?(?!\s*\d{1,2}[.)]\s)")
 TIP = re.compile(r"^\s*Tip:", re.I)
 BOX = re.compile(r"^[\s│┃╭╮╰╯]*$")
 ASK_HEAD = re.compile(r"^\s*(?:←\s*)?[☐☒✔✓□◻■]\s+\S")
+COMMAND_MAX = 2000                                           # of a prompt's command; "cut" says when there was more
 PLAIN = re.compile(r"^(\s*)(❯\s+|\s{2})(\S.*)$")             # an option line of an unnumbered list
 FREE = re.compile(r"^type something\b", re.I)                # the question tool's free-text option
 CHAT = re.compile(r"^chat about this\b", re.I)              # ... and its way back to the chat
@@ -154,12 +158,14 @@ def _prompt(lines):
     while j >= 0 and not lines[j].strip():
         j -= 1
     question = lines[j].strip() if j >= 0 else ""
-    # the body: up to the rule above it (or a gap of two blank lines, or 30 lines)
-    top, k, blanks = j, j - 1, 0
-    while k >= 0 and j - k <= 30:
+    # the body: up to the rule above it (or a gap of two blank lines, or 30 lines; between the two dashed rules lies the
+    # command, which may be longer and hold empty rows of its own)
+    top, k, blanks, marks = j, j - 1, 0, 0
+    while k >= 0 and (j - k <= 30 or marks):
         if RULE.match(lines[k]):
             break
-        blanks = blanks + 1 if not lines[k].strip() else 0
+        marks += bool(DASHED.match(lines[k]))
+        blanks = blanks + 1 if not lines[k].strip() and marks != 1 else 0
         if blanks >= 2:
             break
         top = k
@@ -214,12 +220,14 @@ def _prompt(lines):
         detail = []
     if not question or question == title:
         sure = False
+    if kind == "permission" and len(dashed) == 1:
+        sure = False                                        # where the command starts is off the screen: only part of it was read
     raw = [lines[x].rstrip() for x in range(top, end + 1)]
     clean_opts = [{"n": o["n"], "text": o["text"][:300], "label": o["label"][:200], "desc": o["desc"][:400], "selected": o["selected"],
                    "free": bool(FREE.match(o["label"])), "chat": bool(CHAT.match(o["label"]))} for o in opts]
     sig = _sig([title, command, question] + [f'{o["n"]}.{o["text"]}' for o in clean_opts])
     return {"sure": bool(sure), "kind": kind, "title": title[:200], "detail": [d[:300] for d in detail[:8]],
-            "command": command[:2000], "question": question[:1200], "options": clean_opts, "ruled": ruled,
+            "command": command[:COMMAND_MAX], "cut": len(command) > COMMAND_MAX, "question": question[:1200], "options": clean_opts, "ruled": ruled,
             "lines": raw[-40:], "sig": sig, "numbered": numbered}
 
 

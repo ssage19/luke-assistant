@@ -20,9 +20,13 @@ function stop(){ if(currentAbort){ try{currentAbort.abort()}catch(_){} } ttsRese
 // How he addresses you: taken from your profile ("Mr. Hale"); "sir" only if there is no profile.
 const sir=()=>(CFG&&CFG.profile&&CFG.profile.address)||'';      // no name yet: none (36-onboarding.js asks for one)
 function claudeName(id){ const k=Object.keys(CLAUDE_NAMES).find(k=>String(id||'').includes(k)); return k?CLAUDE_NAMES[k]:String(id||'Claude'); }
-// In Claude mode the profile stays on this PC unless you have chosen to share it; Claude is then told only how to address you.
+// The profile goes to a model on this PC, and to Claude when you have chosen to share it ("Share my profile with Claude"
+// means Claude: no other service gets it). Any other model is told only how to address you. The server does the same.
+function profileGoes(){ const p=provNow();      // null: a server without /setup, which knows only Claude and a model on this PC
+  if(p===null ? inClaude() : (p==='claude_code'||p==='anthropic_api')) return !!S.shareProfile;
+  return p===null ? !(CFG&&CFG.mode==='api') : !!p && !provLeaves(p); }
 function persona(){ let base=(S.sys&&S.sys.trim())?S.sys:(CFG.systemPrompt||'');
-  const pr=CFG.profile; if(pr&&pr.text&&inClaude()&&!S.shareProfile){ if(pr.address) base+='\n\nAddress the user as '+pr.address+', never as "sir", and use the name sparingly.'; }
+  const pr=CFG.profile; if(pr&&pr.text&&!profileGoes()){ if(pr.address) base+='\n\nAddress the user as '+pr.address+', never as "sir", and use the name sparingly.'; }
   else if(pr&&pr.text) base+='\n\n# About the user: their own profile\nThe user wrote the profile below for you. Follow what it says about how to address and assist them. It is background to draw on when relevant, not something to recite.\n\n'+pr.text;
   return notes.length ? base+'\n\n# What you know about the user\nLasting notes: some in the user’s own words ("I" and "my" mean the user), some learned from what they said. Use them naturally; do not recite them unless asked.\n'+notes.map(n=>'- '+n.text).join('\n') : base; }
 

@@ -51,11 +51,14 @@
 .tunedef+.tunedef{margin-left:var(--s3)}
 
 /* the banner: a small strip at the top of the content, at most one action (Undo). Feedback lives here, not in alerts. */
-.toast{position:fixed; top:calc(var(--top-h) + var(--s3)); left:calc((100vw - var(--desk-w)) / 2); transform:translate(-50%,-6px); z-index:30;
-  width:max-content; max-width:min(600px, calc(100vw - var(--desk-w) - 48px)); display:flex; align-items:center; gap:var(--s3); min-height:40px; padding:8px 8px 8px 14px;
+.toast{position:fixed; top:calc(var(--top-h) + var(--s3)); left:calc((100vw / var(--zoom,1) - var(--desk-w)) / 2); transform:translate(-50%,-6px); z-index:30;
+  width:max-content; max-width:min(600px, calc(100vw / var(--zoom,1) - var(--desk-w) - 48px)); display:flex; align-items:center; gap:var(--s3); min-height:40px; padding:8px 8px 8px 14px;
   border-radius:var(--r-md); background:var(--bg-elevated); color:var(--label); font:400 var(--t-subhead)/20px var(--font); box-shadow:var(--shadow-sheet); border:.5px solid var(--separator);
   opacity:0; pointer-events:none; transition:opacity var(--dur-fast) ease-out, transform var(--dur-fast) ease-out}
 .toast:not(:has(.tact)){padding-right:14px}
+/* with a button: it goes under the words when both don't fit on a line, and the dot stays beside the first line */
+.toast:has(.tact){flex-wrap:wrap; column-gap:var(--s3); row-gap:4px; padding-left:34px}
+.toast:has(.tact)::before{position:absolute; left:14px; top:19px}
 .toast.show{opacity:1; transform:translate(-50%,0); pointer-events:auto}
 .toast::before{content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--label-3)}
 .toast.good::before{background:var(--green)}
@@ -68,7 +71,7 @@
 .toast .tact:hover{background:var(--fill)}
 
 /* the alerts popover, under its button: the inbox (what your sessions wait on) first, then system alerts */
-.alertdrop{position:fixed; top:calc(var(--top-h) - 4px); right:var(--s4); width:min(400px,92vw); max-height:70vh; z-index:31; display:none; overflow-y:auto;
+.alertdrop{position:fixed; top:calc(var(--top-h) - 4px); right:var(--s4); width:min(400px, calc(92vw / var(--zoom,1))); max-height:calc(70vh / var(--zoom,1)); z-index:31; display:none; overflow-y:auto;
   border-radius:var(--r-md); background:var(--bg-elevated); box-shadow:var(--shadow-sheet)}
 .alertdrop.open{display:block; animation:fadein var(--dur-fast) ease-out both}
 .adhead{position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; min-height:44px; padding:0 var(--s4); background:var(--bg-elevated); font:600 var(--t-subhead)/20px var(--font)}

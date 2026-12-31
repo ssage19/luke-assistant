@@ -4,6 +4,8 @@ import app.luke.phone.api.Connection
 import app.luke.phone.api.LedgerEntry
 import app.luke.phone.api.LedgerToday
 import app.luke.phone.api.TodayEvent
+import app.luke.phone.api.TodayResult
+import app.luke.phone.api.WorkbenchJob
 
 /**
  * 1.3 (2026-12-21): the words Today, the record and the connections list are drawn with, as plain functions the unit
@@ -92,8 +94,23 @@ object Day {
         "done" -> "Done" to 1
         "copied_back" -> "Copied back" to 0
         "failed" -> "Failed" to -1
+        "stopped" -> "Stopped" to -1
         else -> state.replaceFirstChar { it.uppercase() } to 0
     }
+
+    private const val COPY_BACK = "Copy back at the PC."
+
+    /** What a job made, or for one that did not finish why (1.3.1). */
+    fun jobLine(j: WorkbenchJob): String =
+        if (j.state == "failed") j.line.ifBlank { j.summary }.replaceFirstChar { it.uppercase() } else j.summary.ifBlank { j.line }
+
+    /** While there is something to copy back, also from a job that was cut off. */
+    fun jobNote(j: WorkbenchJob): String =
+        if ((j.state == "done" || j.state == "failed") && j.result?.let { it.new.isNotEmpty() || it.changed.isNotEmpty() } == true) COPY_BACK else ""
+
+    /** The same from Today's own rows, used while the job list can't be read; the word beside it says "Stopped" already. */
+    fun jobLine(r: TodayResult): String = r.line.replace(Regex("^stopped:\\s*", RegexOption.IGNORE_CASE), "").replaceFirstChar { it.uppercase() }
+    fun jobNote(r: TodayResult): String = if ("copy_back" in r.actions) COPY_BACK else ""
 
     /** A scheduled run's state word ("Finished", "Waiting for your yes", …): 1 good, -1 bad, 0 plain, 2 needs you. */
     fun runTone(state: String): Int = when (state) {

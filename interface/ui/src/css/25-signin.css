@@ -1,0 +1,25 @@
+/* -----------------------------------------------------------------------------------------------------
+   SETTINGS › CONNECTIONS › SIGN IN WITH MICROSOFT / GOOGLE (1.3.1; 46-signin.js). The buttons sit at the top of
+   the Add panel's Email and Calendar forms (only for a provider whose sign-in app is set up); the line under them
+   says how far a sign-in got, in words and colour; Sign-In Apps… opens the client ID fields. 44 px targets.
+   ----------------------------------------------------------------------------------------------------- */
+.cnsignin{display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin:0 0 var(--s3); padding:0 0 var(--s3);
+  border-bottom:1px solid var(--separator)}
+.cnsignappbox[hidden]{display:none!important}
+.cnsignbtns{display:flex; flex-wrap:wrap; gap:var(--s2)}
+.cnsignbtns .cnsignbtn{min-height:44px; padding:0 18px; font-weight:600; color:var(--label)}
+.cnsignin .prev[disabled]{opacity:.6; cursor:progress}
+.cnsignfoot{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.cnsignst:empty, .cnsignctl:empty{display:none}
+.cnsignst{font-weight:500}
+.cnsignst.ok{color:var(--green-text)}
+.cnsignst.bad{color:var(--red-text)}
+.cnsignctl{display:flex; flex-wrap:wrap; gap:var(--s2)}
+.cnsignctl .prev{min-height:44px; padding:0 14px; font-size:13px; color:var(--label)}
+.cnsignin .cnsignapps{min-height:44px; padding:0; border:0; background:none; color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.cnsignin .cnsignapps:hover{text-decoration:underline; text-underline-offset:3px}
+.cnsignappbox{display:flex; flex-direction:column; align-items:stretch; gap:var(--s1); width:100%; padding:var(--s2) 0 0}
+.cnsignappbox .cnsignappsave{align-self:flex-start; min-height:44px}
+.cnsignappbox select{min-height:36px}
+.cnsignrow{color:var(--label-2)}
+@media (max-width:600px){ .cnsignbtns{width:100%} .cnsignbtns .cnsignbtn{flex:1 1 100%} }

@@ -28,7 +28,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
       <div class="toggles">
         <div class="seg" id="modeSeg" role="group" aria-label="Mode"><div data-mode="fast">Fast</div><div data-mode="deep">Deep</div><div data-mode="claude" class="cloud">Claude</div></div>
         <button type="button" class="tbtn stop" id="stopBtn" title="Stop (Esc)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="5" y="5" rx="2"/></svg><span class="lbl">Stop</span></button>
-        <button type="button" class="tbtn away" id="stAway" hidden aria-pressed="true" title="Away mode is on: risky commands wait for your answer in every session. Click to turn it off.">Away</button>
+        <button type="button" class="tbtn away" id="stAway" hidden aria-pressed="true" title="Away mode is on. Click to turn it off.">Away</button>
         <button type="button" class="tbtn" id="voiceBtn" title="Spoken replies on or off"><span class="ic" aria-hidden="true"><svg class="i a" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><svg class="i b" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg></span><span class="lbl" id="voiceLbl">Voice</span></button>
         <button type="button" class="tbtn" id="clearBtn" title="Clear the conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg><span class="lbl">Clear</span></button>
         <button type="button" class="tbtn iconbtn" id="bellBtn" title="Alerts" aria-label="Alerts"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span class="lbl">Alerts</span><span class="badge" id="bellBadge"></span></button>
@@ -237,7 +237,6 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
           <div class="wzprog" id="wzDlProg" hidden><div class="bar" role="progressbar" aria-label="Downloading the model"><i></i></div><small class="foot"></small></div>
           <small class="fieldnote" id="wzDlNote" aria-live="polite"></small>
         </div>
-        <small class="fieldnote" id="wzModelNote" aria-live="polite"></small>
       </section>
 
       <section class="wzstep" data-step="mic" aria-labelledby="wzMicH">
@@ -252,6 +251,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
       <section class="wzstep" data-step="phone" aria-labelledby="wzPhoneH">
         <h2 class="wzh" id="wzPhoneH" tabindex="-1">Luke on your phone</h2>
         <p class="wzlead">Answer your sessions and talk to Luke from your phone. It needs Tailscale, a free private network, on this PC and on the phone.</p>
+        <div class="tsflow" id="wzTs"></div>
         <div class="wzrow"><button type="button" class="askbtn" id="wzPair">Pair a Phone</button></div>
         <div class="wzcode" id="wzCode" hidden></div>
         <p class="wzstate" id="wzPhoneState" aria-live="polite"></p>
@@ -264,6 +264,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
         <p class="foot">Everything here can be changed in Settings, or by asking Luke.</p>
       </section>
     </main>
+    <small class="fieldnote" id="wzModelNote" aria-live="polite"></small>
     <footer class="wzfoot">
       <button type="button" class="wzbtn" id="wzBack">Back</button>
       <span class="wzgap"></span>
@@ -297,7 +298,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
       <div class="sw"><span>Hands-free mic</span><div class="toggle" id="t-mic"></div><small class="foot">He listens for his name all the time; nothing leaves this PC with private voice input.</small></div>
       <div class="sw"><span>Tell me when a project needs me</span><div class="toggle on" id="t-watch"></div><small class="foot">He says so once when a session asks you something.</small></div>
       <div class="sw"><span>Ask before sending to a session</span><div class="toggle on" id="t-asksend" title="On: he shows you the words and waits for your yes. Off: what you dictate with his name goes at once and he says back what he sent. He still asks when he had to mend what he heard, when it is not clear which session you mean, or when you spoke over him."></div><small class="foot">On: he shows you the words and waits for your yes.</small></div>
-      <div class="sw"><span>Away mode</span><div class="toggle" id="t-away"></div><small class="foot">Risky commands wait for your yes in every session. Click Away in the header to end it.</small></div>
+      <div class="sw"><span>Away mode</span><div class="toggle" id="t-away"></div><small class="foot" id="awayFoot">For when you’re out. Click Away in the header to end it.</small></div>
       <div class="set"><label for="s-appearance">Appearance</label><select id="s-appearance"><option value="dark">Dark (default)</option><option value="system">Follow the system</option><option value="light">Light</option></select><small class="foot">Dark by default. “Follow the system” matches your computer’s light or dark mode.</small></div>
       <div class="set" id="zoomSet"><label id="zoomLbl">Zoom</label><div class="zoomctl" role="group" aria-labelledby="zoomLbl"><button type="button" class="prev" id="zoomOut" aria-label="Zoom out">−</button><span id="zoomVal" aria-live="polite">100%</span><button type="button" class="prev" id="zoomIn" aria-label="Zoom in">+</button><button type="button" class="prev" id="zoomReset">Reset</button></div><small class="foot">Or hold Ctrl and scroll, or press Ctrl + = and Ctrl + −. Ctrl + 0 resets it.</small></div>
       <div class="set"><label for="s-length">Reply length</label><select id="s-length"><option value="brief">Brief — a sentence or two (recommended)</option><option value="normal">Normal — up to four sentences</option><option value="detailed">Detailed — as long as it takes</option></select><small class="foot">How much he says by default; you can always ask for more.</small></div>
@@ -349,7 +350,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
     <div class="list" id="claudeSet" style="display:none">
       <div class="set"><label for="s-claude">Claude model <span class="cur" id="c-claude"></span></label><select id="s-claude"></select><small class="foot" id="claudeFoot">Through this PC’s Claude Code sign-in.</small></div>
       <div class="set"><label for="s-effort">Claude reasoning</label><select id="s-effort"></select><small class="foot">How long he thinks before he answers; more is slower and uses more of your plan.</small></div>
-      <div class="sw"><span>Share my profile with Claude</span><div class="toggle" id="t-share"></div><small class="foot">On: your profile goes to Claude with every reply. Off: it stays on this PC.</small></div>
+      <div class="sw"><span>Share my profile with Claude</span><div class="toggle" id="t-share"></div><small class="foot">On: your profile goes to Claude with every reply, and only to Claude.</small></div>
     </div>
     <div class="list" id="localSet">
       <div class="set" id="localModelRow" hidden><label for="s-localmodel">Model in use <button type="button" class="prev" id="localMore">Download Another…</button></label><select id="s-localmodel"></select><small class="foot" id="localModelFoot">Runs on this PC; nothing you say leaves it.</small></div>
@@ -397,6 +398,7 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
   <section class="group" id="secPhones" aria-labelledby="gh5">
     <h3 class="ghead" id="gh5">Phones</h3>
     <div class="list">
+      <div class="set" id="tsSet"><label>Phone access <button type="button" class="prev" id="tsOpen" aria-controls="phoneTs" aria-expanded="false">Connect My Phone</button></label><small class="foot" id="tsSum">Phones reach Luke through Tailscale, a free private network.</small><div id="phoneTs" class="tsflow" hidden></div></div>
       <div class="set" id="phoneSet"><label>Phones <button type="button" class="prev" id="phonePair">Pair a Phone</button></label><div id="phoneCode" class="phcode" style="display:none"></div><small class="foot" id="phoneState">…</small><div id="phoneList"></div><select id="s-phonepush" aria-label="What notifications show"><option value="full">Notifications show the line (passes through Google)</option><option value="ping">Notifications show no text (the phone fetches it)</option></select><small class="foot" id="phonePushNote"></small></div>
     </div>
     <div id="rootsWrap" hidden>
@@ -464,8 +466,9 @@ try{var A=(JSON.parse(localStorage.getItem('luke.settings')||'{}').appearance)||
     </div>
     <div class="list btnlist">
       <button type="button" class="reset" id="exportBtn">Export Conversation</button>
-      <button type="button" class="reset" id="diagBtn" title="A report for a bug report, with your name, folders, projects and addresses taken out">Copy Diagnostics</button>
+      <button type="button" class="reset" id="diagBtn">Copy Diagnostics</button>
       <button type="button" class="reset danger" id="resetBtn">Reset to Defaults</button>
+      <small class="fieldnote resetnote" id="resetNote" role="status"></small>
     </div>
   </section>
   </div>

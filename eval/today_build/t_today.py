@@ -281,7 +281,14 @@ check(T._privacy("openai_api").startswith("Stays on this PC") and "Claude" in T.
       "the privacy line says so")
 check(T.brief(T.build(NOW), "anthropic_api")["use_model"], "an Anthropic key counts as Claude")
 # (1.3 review) /check reads the facts the brief was made from, never a rebuilt copy whose minutes moved
-qb = T.page_get({"brief": ["1"]})["brief"]
+# page_get builds with the clock; the stand-in events are at fixed times, so the clock is held at NOW here (else this
+# check failed every evening, once the events had passed)
+_real_now = T._now
+T._now = lambda now: NOW if now is None else float(now)
+try:
+    qb = T.page_get({"brief": ["1"], "fresh": ["1"]})["brief"]
+finally:
+    T._now = _real_now
 check(qb.get("id") and "sources" not in qb and "items" not in qb, "the brief carries an id (its sources stay on the server)")
 src, its = T.last_brief_sources()
 check("Work" in src and any(i.startswith("e:") for i in its) and any(i.startswith("m:") for i in its),

@@ -100,6 +100,60 @@ def _secret(c):
         return ""
 
 
+# A pasted iCal link is a password in all but name: anyone holding it reads the whole calendar (1.3.1). It is kept in
+# luke_secrets as conn_<id> (an iCal calendar has no password of its own; c["link"] says that slot holds its link),
+# never in luke_connections.json, and public() never carries it. migrate_links() moves a link stored before 1.3.1;
+# until it has, the link is read from the cfg as before, so the calendar keeps working.
+def _is_ics(kind, cfg):
+    return kind == "calendar" and (cfg if isinstance(cfg, dict) else {}).get("how") not in ("caldav",) + SIGNED
+
+
+def _link(c):
+    """An iCal calendar's link: from the credential store, or (stored before 1.3.1 and not moved yet) from its cfg."""
+    if c.get("link"):
+        import luke_secrets
+        try:
+            return luke_secrets.get(_secret_name(c["id"])) or ""
+        except (KeyError, OSError):
+            return ""
+    return str((c.get("cfg") or {}).get("url") or "")
+
+
+def _use_cfg(c):
+    """c's cfg as its reader needs it: an iCal calendar gets its link back, for this read only."""
+    cfg = dict(c.get("cfg") or {})
+    if _is_ics(c.get("kind"), cfg):
+        cfg["url"] = _link(c)
+    return cfg
+
+
+def migrate_links():
+    """At start (luke_server.main): every iCal link still in luke_connections.json goes into the credential store and
+    out of the file. A link that cannot be kept there stays where it was, so its calendar keeps working. -> how many."""
+    import luke_secrets
+    moved = 0
+    with _LOCK:
+        d0 = _load()
+        for c in d0.get("conns") or []:
+            if not isinstance(c, dict) or not isinstance(c.get("cfg"), dict) or not _is_ics(c.get("kind"), c["cfg"]):
+                continue
+            url = str(c["cfg"].get("url") or "").strip()
+            if not url or not re.fullmatch(r"[0-9a-f]{12}", str(c.get("id") or "")):
+                continue
+            try:
+                luke_secrets.put(_secret_name(c["id"]), url)
+            except (OSError, ValueError, KeyError):
+                continue
+            c["cfg"].pop("url", None)
+            c.update(link=True, secret=False)
+            moved += 1
+        if moved:
+            _save(d0)
+    if moved:
+        _log(f"moved {moved} calendar link(s) to the credential store")
+    return moved
+
+
 def _log(line):
     try:
         LOG.parent.mkdir(exist_ok=True)
@@ -114,12 +168,22 @@ def _module(kind):
     import luke_connect_cal
     import luke_connect_mail
     import luke_connect_mcp
+    import luke_connect_mcp_remote
     import luke_connect_notes
-    return {"mail": luke_connect_mail, "calendar": luke_connect_cal, "notes": luke_connect_notes, "mcp": luke_connect_mcp}[kind]
+    return {"mail": luke_connect_mail, "calendar": luke_connect_cal, "notes": luke_connect_notes, "mcp": luke_connect_mcp,
+            "remote": luke_connect_mcp_remote}[kind]
 
 
-CFG_KEYS = {"mail": ("host", "port", "user", "tls", "folders", "sent", "block", "max_age_days"), "calendar": ("how", "url", "user"),
-            "notes": ("path", "include", "exclude"), "mcp": ("command", "about", "allow")}
+CFG_KEYS = {"mail": ("host", "port", "user", "tls", "folders", "sent", "block", "max_age_days", "how", "grant"),
+            "calendar": ("how", "url", "user", "grant"),               # how/grant: a signed-in account (luke_oauth, 1.3.1)
+            "notes": ("path", "include", "exclude"), "mcp": ("command", "url", "about", "allow")}   # url: a hosted server (1.3.1)
+SIGNED = ("microsoft", "google")         # a mail or calendar connection made by signing in (luke_oauth, 1.3.1)
+
+
+def signed(c_or_cfg):
+    """True for a mail or calendar connection (or its cfg) made by signing in to Microsoft or Google."""
+    cfg = (c_or_cfg.get("cfg") if "kind" in c_or_cfg else c_or_cfg) if isinstance(c_or_cfg, dict) else None
+    return isinstance(cfg, dict) and cfg.get("how") in SIGNED
 LIST_LIMITS = {"folders": (8, 200), "block": (50, 120), "include": (40, 120), "exclude": (40, 120)}    # (items, characters)
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -168,30 +232,41 @@ def _clean_cfg(kind, cfg):
             out[k] = _CTRL.sub("", v).strip()[:200] if isinstance(v, str) else ""
         elif v is not None:
             out[k] = str(v).strip()[:800]
+    if kind in ("mail", "calendar"):
+        if not re.fullmatch(r"[0-9a-f]{12}", out.get("grant") or ""):
+            out.pop("grant", None)
+        if kind == "mail" and out.get("how") not in SIGNED:
+            out.pop("how", None)
     if kind == "mail":
         out["tls"] = out.get("tls") if out.get("tls") in ("ssl", "starttls", "none") else "ssl"
         if not isinstance(cfg.get("folders"), list) and isinstance(cfg.get("folder"), str):
             out["folders"] = _clean_list([cfg["folder"]], 1, 200)
         out["folders"] = out.get("folders") or ["INBOX"]
     if kind == "calendar":
-        out["how"] = "caldav" if out.get("how") == "caldav" else "ics"
+        out["how"] = out["how"] if out.get("how") in ("caldav",) + SIGNED else "ics"
     return out
 
 
 def _problem(kind, cfg):
+    if kind in ("mail", "calendar") and signed(cfg):
+        import luke_connect_cloud
+        return luke_connect_cloud.problem(cfg)
     if kind == "calendar":
         return _module("calendar").url_problem(cfg.get("url"))
     return _module(kind).problem(cfg)
 
 
-def _run_test(c, secret=None):
+def _run_test(c, secret=None, link=None):
     kind = c["kind"]
     s = _secret(c) if secret is None else secret
     try:
         if kind == "mcp":
             ok, msg, seen = _module("mcp").test(c)
             return ok, msg, {"tools_seen": seen}
-        ok, msg = _module(kind).test(c["cfg"], s)
+        cfg = _use_cfg(c)
+        if link is not None:                      # an iCal link just pasted, not kept yet
+            cfg["url"] = link
+        ok, msg = _module(kind).test(cfg, s)
         return ok, msg, {}
     except Exception as e:  # noqa: BLE001  (a connector must never take the server down)
         return False, f"That didn't work ({type(e).__name__}).", {}
@@ -210,7 +285,25 @@ def save_conn(d):
     name = re.sub(r"\s+", " ", str(d.get("name") or "").strip())[:60] or (cur or {}).get("name") or {"mail": "Email", "calendar": "Calendar",
                                                                           "notes": "Notes", "mcp": "MCP server"}[kind]
     cfg = _clean_cfg(kind, {**((cur or {}).get("cfg") or {}), **(d.get("cfg") or {})})
-    why = _problem(kind, cfg)
+    if kind == "mcp":                     # a hosted server (1.3.1) is added only through its sign-in; its address stays
+        hosted = ((cur or {}).get("cfg") or {}).get("url")
+        if hosted:
+            cfg.update(url=hosted, command="")
+            d = {k: v for k, v in d.items() if k != "secret"}           # its tokens are the sign-in's, never a typed secret
+        elif cfg.get("url"):
+            return {"ok": False, "error": "Use Connect a Service to add a server by its address: it signs you in."}
+    if kind in ("mail", "calendar"):      # a signed-in account (1.3.1) is made only by signing in; its account stays
+        if signed(cur or {}):
+            cfg.update({k: cur["cfg"][k] for k in ("how", "grant", "user") if k in (cur.get("cfg") or {})})
+            cfg.pop("url", None)
+            d = {k: v for k, v in d.items() if k != "secret"}
+        elif signed(cfg):
+            return {"ok": False, "error": "Use Sign In With Microsoft or Google to add that account."}
+    link = None                           # an iCal calendar's link (1.3.1): a new one pasted, else the one kept
+    if _is_ics(kind, cfg):
+        link = str(cfg.pop("url", "") or "").strip() or (_link(cur) if cur and _is_ics(kind, cur.get("cfg")) else "")
+        d = {k: v for k, v in d.items() if k != "secret"}               # its slot in the credential store is the link's
+    why = _problem(kind, cfg if link is None else dict(cfg, url=link))
     if why:
         return {"ok": False, "error": why}
     if not cur and len(conns()) >= MAX_CONNS:
@@ -220,11 +313,11 @@ def save_conn(d):
     c.update(name=name, cfg=cfg)
     if "on" in d:
         c["on"] = bool(d["on"])
-    had_secret = bool(c.get("secret"))
-    c["secret"] = bool(new_secret) or had_secret
-    if kind in ("mail",) and not c["secret"]:
+    had_secret = bool(c.get("secret")) and not c.get("link")
+    c["secret"] = (bool(new_secret) or had_secret) and link is None
+    if kind in ("mail",) and not c["secret"] and not signed(cfg):
         return {"ok": False, "error": "Enter the password (an app password for Gmail or iCloud)."}
-    ok, msg, extra = _run_test(c, new_secret if new_secret else None)
+    ok, msg, extra = _run_test(c, new_secret if new_secret else None, link)
     if not ok:
         return {"ok": False, "error": msg}
     if new_secret:
@@ -232,6 +325,17 @@ def save_conn(d):
             luke_secrets.put(_secret_name(c["id"]), new_secret)
         except (OSError, ValueError, KeyError):
             return {"ok": False, "error": "The password couldn't be kept safely on this PC."}
+    if link is not None:
+        try:
+            luke_secrets.put(_secret_name(c["id"]), link)
+        except (OSError, ValueError, KeyError):
+            return {"ok": False, "error": "The calendar's link couldn't be kept safely on this PC."}
+        c["link"] = True
+    elif c.pop("link", None) and not new_secret:      # an iCal calendar changed to CalDAV: its old link goes
+        try:
+            luke_secrets.forget(_secret_name(c["id"]))
+        except KeyError:
+            pass
     c.update(extra)
     c["last"] = {"ok": True, "msg": msg, "t": time.time()}
     with _LOCK:
@@ -347,22 +451,34 @@ def remove(cid):
             return {"ok": False}
         d0["conns"] = keep
         _save(d0)
+    gone = next((x for x in lst if x.get("id") == cid), {})
+    if gone.get("kind") == "mcp" and (gone.get("cfg") or {}).get("url"):
+        import luke_connect_mcp_remote                    # a hosted server: its tokens are revoked first (1.3.1)
+        luke_connect_mcp_remote.revoke(cid)
+    out = {"ok": True}
+    gid = (gone.get("cfg") or {}).get("grant") if signed(gone) else ""
+    if gid and not any((x.get("cfg") or {}).get("grant") == gid for x in keep):
+        import luke_oauth                                 # the account's last connection: its sign-in goes too (1.3.1)
+        r = luke_oauth.disconnect(gid)
+        out.update(revoked=r.get("revoked", False), note=r.get("note") or "")
     try:
         luke_secrets.forget(_secret_name(cid))
     except KeyError:
         pass
     _module("mcp").drop(cid)
     _log(f"removed {cid}")
-    gone = next((x for x in lst if x.get("id") == cid), {})
     _ledger(f"Removed the connection {gone.get('name') or ''}".strip())
-    return {"ok": True}
+    return out
 
 
 def public(c):
-    """What the page may see: never the password, never another field than the form's."""
+    """What the page may see: never the password or a calendar's link, never another field than the form's."""
     cfg = _clean_cfg(c["kind"], c.get("cfg"))
     out = {"id": c["id"], "kind": c["kind"], "name": c.get("name") or "", "cfg": cfg,
            "secret_set": bool(c.get("secret")), "last": c.get("last") or {}}
+    if _is_ics(c["kind"], cfg):                           # 1.3.1: only whether a link is kept
+        out["link_set"] = bool(c.get("link") or cfg.pop("url", None))
+        cfg.pop("url", None)
     for k, v in FLAG_DEFAULTS.items():
         x = c.get(k, v)
         out[k] = x if (isinstance(x, bool) if FLAG_TYPES[k] is bool else x in FLAG_TYPES[k]) else v
@@ -370,7 +486,93 @@ def public(c):
         allow = set(cfg.get("allow") or [])
         out["tools"] = [{"name": t["name"], "description": t.get("description") or "", "read_only": bool(t.get("read_only")),
                          "offered": bool(t.get("read_only")) or t["name"] in allow} for t in c.get("tools_seen") or []]
+        if cfg.get("url"):                                # a hosted server (1.3.1): never its tokens, only whether there are any
+            import luke_connect_mcp_remote
+            out.update(remote=True, auth=bool(c.get("auth")), signed_in=luke_connect_mcp_remote.signed_in(c))
+    if signed(c):                                         # an account signed in to Microsoft or Google (1.3.1)
+        import luke_oauth
+        gid = cfg.get("grant") or ""
+        out["signin"] = {"provider": cfg["how"], "name": luke_oauth.PROVIDERS[cfg["how"]]["name"],
+                         "account": cfg.get("user") or "", "needs_signin": luke_oauth.broken(gid)}
     return out
+
+
+def add_signed_in(provider, gid, account, services):
+    """After a sign-in (luke_oauth._finish): a mail and/or calendar connection for that account, each tested before it
+    is kept. One the account already has is tested again and kept. -> [{ok, kind, name, error?}]."""
+    import luke_oauth
+    out = []
+    for kind in services:
+        cur = next((c for c in conns() if c["kind"] == kind and (c.get("cfg") or {}).get("grant") == gid), None)
+        if not cur and len(conns()) >= MAX_CONNS:
+            out.append({"ok": False, "kind": kind, "error": "That's as many connections as Luke keeps."})
+            continue
+        name = (cur or {}).get("name") or luke_oauth.PROVIDERS[provider]["names"][kind]
+        if not cur and any(c.get("name") == name for c in conns()) and account:
+            name = f"{name} ({account})"[:60]
+        cfg = _clean_cfg(kind, {**((cur or {}).get("cfg") or {}), "how": provider, "grant": gid, "user": account})
+        cfg.pop("url", None)
+        c = dict(cur or {"id": _secrets.token_hex(6), "kind": kind, "made": time.time(), "on": True})
+        c.update(name=name, cfg=cfg, secret=False)
+        ok, msg, _ = _run_test(c)
+        if not ok:
+            out.append({"ok": False, "kind": kind, "name": name, "error": f"{name}: {msg}"})
+            continue
+        c["last"] = {"ok": True, "msg": msg, "t": time.time()}
+        with _LOCK:
+            d0 = _load()
+            lst = [x for x in d0.get("conns") or [] if isinstance(x, dict) and x.get("id") != c["id"]]
+            lst.append(c)
+            d0["conns"] = lst
+            _save(d0)
+        _CAL_CACHE.clear()
+        _log(f"signed in {kind} {c['id']}")
+        _ledger(f"{'Signed in again to' if cur else 'Added'} the connection {name}")
+        out.append({"ok": True, "kind": kind, "name": name, "id": c["id"]})
+    return out
+
+
+def keep_hosted(cid, name, cfg, auth):
+    """A hosted MCP server after its sign-in (luke_connect_mcp_remote): tested with its tokens, then kept under `cid`
+    (new, or the connection signed in again). -> {ok, conn, test} | {ok: False, error}."""
+    cur = get(cid)
+    cfg = _clean_cfg("mcp", {**((cur or {}).get("cfg") or {}), **(cfg or {}), "command": ""})
+    why = _problem("mcp", cfg)
+    if why:
+        return {"ok": False, "error": why}
+    if not cur and len(conns()) >= MAX_CONNS:
+        return {"ok": False, "error": "That's as many connections as Luke keeps."}
+    host = re.sub(r"^www\.", "", (re.match(r"https?://([^/:?#]+)", cfg["url"]) or [None, "Server"])[1])
+    name = re.sub(r"\s+", " ", str(name or "").strip())[:60] or (cur or {}).get("name") or host[:60]
+    c = dict(cur or {"id": cid, "kind": "mcp", "made": time.time(), "on": True})
+    c.update(name=name, cfg=cfg, auth=bool(auth), secret=bool(auth))
+    _module("mcp").drop(cid)
+    ok, msg, extra = _run_test(c)
+    if not ok:
+        return {"ok": False, "error": msg}
+    c.update(extra)
+    c["last"] = {"ok": True, "msg": msg, "t": time.time()}
+    with _LOCK:
+        d0 = _load()
+        lst = [x for x in d0.get("conns") or [] if isinstance(x, dict) and x.get("id") != cid]
+        lst.append(c)
+        d0["conns"] = lst
+        _save(d0)
+    _log(f"saved hosted mcp {cid}")
+    _ledger(f"{'Signed in again to' if cur else 'Connected'} {name}")
+    return {"ok": True, "conn": public(c), "test": msg}
+
+
+def disconnect(cid):
+    """Sign a hosted server out (1.3.1): its tokens are revoked where the service allows it and forgotten here. The
+    connection stays, signed out, until it is signed in again or removed."""
+    c = get(cid)
+    if not c or c.get("kind") != "mcp" or not (c.get("cfg") or {}).get("url"):
+        return {"ok": False, "error": "No such connection."}
+    import luke_connect_mcp_remote
+    r = luke_connect_mcp_remote.revoke(cid)
+    _ledger(f"Signed out of {c.get('name') or 'a service'}")
+    return {"ok": True, "revoked": r["revoked"], "conn": public(c)}
 
 
 # ---------- what Luke is already connected to ----------
@@ -384,9 +586,9 @@ def builtins():
         import luke_providers
         import luke_remote
         pi = luke_remote.provider_info()
-        why = luke_providers.why_not(pi["id"]) if pi["id"] in luke_providers.API_PROVIDERS else ""
+        why = luke_providers.why_not(pi["id"]) if not pi["id"] or pi["id"] in luke_providers.API_PROVIDERS else ""
         row("model", "Model", not why, (pi.get("label") or pi["id"]) + (f" · {pi['model']}" if pi.get("model") else "")
-            + (" · stays on this PC" if not pi.get("leaves_pc") else ""), why or "")
+            + (" · stays on this PC" if pi["id"] and not pi.get("leaves_pc") else ""), why or "")
     except Exception:  # noqa: BLE001
         row("model", "Model", None, "Couldn't read the model setting.")
     try:
@@ -436,7 +638,7 @@ def claude_code_connectors():
 def state():
     import luke_prefs
     p = luke_prefs.load()
-    prov = p.get("provider") or "claude_code"
+    prov = p.get("provider", "claude_code")              # "": nobody is chosen (luke_prefs), never taken for Claude
     leaves = True
     try:
         import luke_providers
@@ -444,7 +646,26 @@ def state():
     except Exception:  # noqa: BLE001
         pass
     return {"mode": mode(), "local_tools": bool(p.get("connect_local_tools")), "provider": prov, "leaves_pc": leaves,
-            "uses": plan(prov, p), "connections": [public(c) for c in conns()], "builtins": builtins(), "kinds": list(KINDS)}
+            "uses": plan(prov, p), "connections": [public(c) for c in conns()], "builtins": builtins(), "kinds": list(KINDS),
+            "services": _hosted_known(), "signin": _signin_state()}
+
+
+def _signin_state():
+    """Sign In With Microsoft / Google (luke_oauth, 1.3.1): which have a client ID, and the sign-in under way."""
+    try:
+        import luke_oauth
+        return luke_oauth.public_state()
+    except Exception:  # noqa: BLE001
+        return {"providers": {}, "clients": {}, "flow": None}
+
+
+def _hosted_known():
+    """Settings › Connections › Connect a Service: the hosted MCP servers that need no app registered (1.3.1)."""
+    try:
+        import luke_connect_mcp_remote
+        return luke_connect_mcp_remote.known_public(conns())
+    except Exception:  # noqa: BLE001
+        return []
 
 
 # ---------- which connections a request needs ----------
@@ -577,7 +798,7 @@ def calendar_events(start, end, max_age_s=300, purpose="today"):
             lo = dt.datetime(d0.year, d0.month, d0.day).astimezone()
             hi = dt.datetime(d1.year, d1.month, d1.day).astimezone() + dt.timedelta(days=1)
             try:
-                raw = _module("calendar").events(c.get("cfg") or {}, _secret(c), lo, hi)
+                raw = _module("calendar").events(_use_cfg(c), _secret(c), lo, hi)
             except Exception as e:  # noqa: BLE001
                 _CAL_ERR[c["id"]] = (c.get("name") or "Calendar", now)
                 _log(f"calendar_events {c['id']} failed {type(e).__name__}")
@@ -644,7 +865,7 @@ def fetch(text, ids=None, preview=False, stats=None):
                 stats["ids"] += [f"m:{c['id']}:{i['id']}" for i in items]
             elif c["kind"] == "calendar":
                 a, b = when_range(text)
-                evs = _module("calendar").events(c["cfg"], _secret(c), a, b)[:40]
+                evs = _module("calendar").events(_use_cfg(c), _secret(c), a, b)[:40]
                 span = a.strftime("%a %d %b") + ("" if (b - a).days <= 1 else " to " + (b - dt.timedelta(seconds=1)).strftime("%a %d %b"))
                 parts.append(f"{c['name']} (calendar, {span}):\n" + ("\n".join(_fmt_event(e) for e in evs) or "(nothing)"))
                 stats["items"] += len(evs)
@@ -678,6 +899,8 @@ COMPANY = {"claude_code": "Anthropic", "anthropic_api": "Anthropic", "openai_api
 def where_note(provider, policy="allowed", p=None):
     """-> (leaves_pc, provider label, the sentence Test read shows under the block)."""
     leaves, label = True, provider
+    if not provider:
+        return False, "Nobody yet", "Nobody is chosen to answer yet, so this goes nowhere."
     try:
         import luke_providers
         import luke_remote
@@ -707,7 +930,7 @@ def preview(cid, text=""):
         return {"ok": False, "error": "No such connection."}
     pc = public(c)
     p = luke_prefs.load()
-    prov = p.get("provider") or "claude_code"
+    prov = p.get("provider", "claude_code")              # "": nobody is chosen (luke_prefs), never taken for Claude
     leaves, label, note = where_note(prov, pc["policy"], p)
     out = {"ok": False, "block": "", "chars": 0, "items": 0, "kind": c["kind"], "sample": "", "leaves_pc": leaves,
            "provider_label": label, "policy": pc["policy"], "note": note}
@@ -773,6 +996,8 @@ def tool_specs(ids=None):
     for c in cs:
         if c["kind"] != "mcp":
             continue
+        if (c.get("cfg") or {}).get("url") and not _module("remote").signed_in(c):
+            continue                                      # a hosted server signed out offers nothing (1.3.1)
         allow = set((c.get("cfg") or {}).get("allow") or [])
         for t in c.get("tools_seen") or []:
             if not (t.get("read_only") or t["name"] in allow):
@@ -816,7 +1041,7 @@ def _run_cal(c, cal, a):
     words = [w for w in re.findall(r"\w+", str(a.get("text") or "").lower()) if len(w) > 1]
     lines = []
     for cc in ([c] if c else cal):
-        evs = list(enumerate(_module("calendar").events(cc["cfg"], _secret(cc), s, e)))
+        evs = list(enumerate(_module("calendar").events(_use_cfg(cc), _secret(cc), s, e)))
         if words:
             evs = [(n, x) for n, x in evs if all(w in (x["title"] + " " + x["where"]).lower() for w in words)]
         _saw(*(f"e:{cc['id']}:{n}" for n, _x in evs))
@@ -1097,6 +1322,29 @@ def serve_mcp(ids, egress_log=""):
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "not supported"}})
 
 
+# ---------- easier setup (1.3.1, roadmap items 31 and 32) ----------
+def discover_mail(address):
+    """POST /connect/discover {address} -> luke_connect_mail.discover(): server, port, security, user name and the
+    provider's app-password page. Only the domain is looked up; the log line names neither (only where it was found)."""
+    if not isinstance(address, str) or len(address) > 254:
+        return {"ok": False, "error": "That doesn't look like an email address."}
+    t0 = time.time()
+    r = _module("mail").discover(address)
+    _log(f"discover mail: {r.get('source') or 'not found'} {int((time.time() - t0) * 1000)} ms")
+    return r
+
+
+def check_cal_link(url):
+    """POST /connect/callink {url} -> luke_connect_cal.check_link(): the provider, where to find the right link, and one
+    read now (nothing saved). The link itself is never logged."""
+    if not isinstance(url, str) or len(url) > 800:
+        return {"ok": False, "error": "Paste the calendar's address."}
+    t0 = time.time()
+    r = _module("calendar").check_link(url)
+    _log(f"check calendar link: {r.get('provider')} {'ok' if r.get('ok') else 'failed'} {int((time.time() - t0) * 1000)} ms")
+    return r
+
+
 # ---------- page routes ----------
 def page_get(h, path, q):
     import luke_term
@@ -1104,6 +1352,9 @@ def page_get(h, path, q):
         return luke_term._deny(h)
     if path == "/connect/state":
         return luke_term._json(h, state())
+    if path == "/connect/checklist":                     # Today's "Getting set up" card (luke_checklist.py, 1.3.1)
+        import luke_checklist
+        return luke_term._json(h, luke_checklist.state())
     return luke_term._json(h, {"error": "not_found"}, 404)
 
 
@@ -1141,6 +1392,39 @@ def post(path, d):
         if t is not None and (not isinstance(t, str) or len(t) > 300):
             return {"ok": False, "error": "A sample question is at most 300 characters."}
         return preview(str(d.get("id") or ""), t or "")
+    if path == "/connect/discover":                      # 1.3.1: the mail server from the address alone
+        return discover_mail(d.get("address"))
+    if path == "/connect/callink":                       # 1.3.1: a pasted calendar link recognised and read once
+        return check_cal_link(d.get("url"))
+    if path.startswith("/connect/remote/"):               # 1.3.1: hosted MCP servers and their sign-in
+        import luke_connect_mcp_remote as R
+        if path == "/connect/remote/start":
+            cid = str(d.get("id") or "")
+            if cid:
+                cur = get(cid)
+                if not cur or not (cur.get("cfg") or {}).get("url"):
+                    return {"ok": False, "error": "No such connection."}
+                return R.start(cur["cfg"]["url"], cur.get("name") or "", (cur.get("cfg") or {}).get("about") or "", cid)
+            name, about = d.get("name"), d.get("about")
+            return R.start(d.get("url"), name[:60] if isinstance(name, str) else "", about[:300] if isinstance(about, str) else "")
+        if path == "/connect/remote/job":
+            return R.job(d.get("job"))
+        if path == "/connect/remote/cancel":
+            return R.cancel(d.get("job"))
+        if path == "/connect/remote/disconnect":
+            return disconnect(str(d.get("id") or ""))
+        return {"ok": False, "error": "not_found"}
+    if path.startswith("/connect/signin"):                # 1.3.1: Sign In With Microsoft / Google (luke_oauth)
+        import luke_oauth
+        if path == "/connect/signin":
+            return luke_oauth.start(str(d.get("provider") or ""), d.get("services") if isinstance(d.get("services"), list) else [])
+        if path == "/connect/signin/state":
+            return {"ok": True, **luke_oauth.public_state()}
+        if path == "/connect/signin/cancel":
+            return luke_oauth.cancel()
+        if path == "/connect/signin/apps":
+            return luke_oauth.set_clients(d)
+        return {"ok": False, "error": "not_found"}
     if path == "/connect/allow":
         return set_allow(str(d.get("id") or ""), str(d.get("tool") or ""), bool(d.get("allow")))
     if path == "/connect/mode":

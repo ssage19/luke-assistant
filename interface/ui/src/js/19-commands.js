@@ -16,7 +16,8 @@ const DO_GATE={ start_session:/\b(start|open|launch|begin|spin|fire|create|bring
   length:/\b(short|shorter|brief|briefer|concise|long|longer|detail|detailed|normal|wordy|length|less|more)\b/i,
   voice:/\b(voice|speak|speaking|talk|talking|aloud|out loud|mute|unmute|quiet|silent|screen|text)\b/i, clear:/\b(clear|wipe|empty|clean)\b/i,
   carry_on:/\b(carry on|go on|continue|keep going|finish|were saying)\b/i,
-  interrupt:/\b(stop|interrupt|halt|abort|cancel|kill|hold off|pause)\b/i };
+  interrupt:/\b(stop|interrupt|halt|abort|cancel|kill|hold off|pause)\b/i,
+  guide:/\b(phones?|mobile|iphone|android|tailscale|calendars?|diary|e-?mails?|mail|inbox|gmail)\b/i };   // opens a setup flow only (52-phone-connect.js, 58-voice-guide.js)
 // A short reply that says he is opening or sending something. If nothing of the kind was then done (no action line,
 // or one your words did not ask for), he takes it back in one line: he never leaves a claim standing that is not true.
 // Caught: a sentence that opens with "Opening / Sending …", and "I'll / I'm / I've / let me" followed by an open or
@@ -34,28 +35,40 @@ function claimOf(shown){ const s=String(shown||'').trim(), n=s?s.split(/\s+/).le
     const verb=(a||b)[1], after=part.slice(a?a[0].length:b.index+b[0].length).trim(), rest=after.replace(/^(?:up\s+)?(?:a\s+|an\s+|the\s+|that\s+|this\s+)?(?:new\s+|fresh\s+|linked\s+)?/i,'');
     if((a && n<=12) || /^(?:session|window|conversation|copy)\b/i.test(rest) || (SENT_WORD.test(verb) && /^(?:that|it|this|them|your|the message|word)\b/i.test(after)) || splitTargets(rest,names).length || splitTargets(after,names).length) return verb; }
   return null; }
-async function runActions(acts, said, spoke, shown, info){
-  const all=acts||[]; acts=all.slice(0,2);
-  if(info && info.sources && all.length){ await connActions(all, said, shown, info); return; }   // a reply built on a connection asks first (46-connections.js)
+// A request in several parts (1.3.1): up to six actions, each through its own gate; the questions are asked together
+// and the outcome is one short list (53-multi-part.js). A batched set is one action.
+const MAX_ACTS=6;
+async function runActions(acts, said, spoke, shown, info){ ASK_ACTS++; try{ return await runActions0(acts, said, spoke, shown, info); } finally{ ASK_ACTS--; } }      // his open question is not timed out under them (25-ux8.js)
+async function runActions0(acts, said, spoke, shown, info){
+  // a reply built on a connection asks first, about one action and one setting only (46-connections.js): checked
+  // before set lines are merged, so a read email can never put a list of changes behind one yes
+  if(info && info.sources && (acts||[]).length){ await connActions(acts, said, shown, info); return; }
+  const all=setsAsOne(acts||[]); acts=all.slice(0,MAX_ACTS);   // several set lines are one action (33-settings-voice.js)
   const claim=shown ? claimOf(shown) : null, other=shown ? claimKind(shown) : null, empty=!String(shown||'').trim();
   if(!acts.length && !claim && !other) return;
   for(let i=0;i<50 && (speaking||ttsBusy);i++) await new Promise(r=>setTimeout(r,200));   // let him finish the few words he said with it
   const telling=acts.some(a=>a.verb==='tell'&&a.args[0]&&a.args[1]); let did=false, blocked='', blockedNew=false; const done=new Set(), refused=[];
   const wantsNew=NEW_RE.test(said||'') && acts.some(a=>a.verb==='start_session'&&a.args[0]);      // "a fresh one in X, and have it …"
   const BR=S.brain!==false;
-  if(BR && acts.some(a=>!['confirm','cancel'].includes(a.verb)) && openQ() && !acts.some(a=>['confirm','cancel'].includes(a.verb))) dropOpen();   // a new instruction supersedes his question
+  if(BR && acts.some(a=>!['confirm','cancel'].includes(a.verb)) && openQ() && !acts.some(a=>['confirm','cancel'].includes(a.verb))){ const ps=pendingSend; dropOpen(); if(ps && !acts.some(a=>a.verb==='tell')) sendLetGo(ps); }   // a new instruction supersedes his question; a message left behind is said (one quiet line)
+  const multi=acts.filter(a=>a.verb!=='confirm'&&a.verb!=='cancel').length>1, tellsTo=new Set(acts.filter(a=>a.verb==='tell'&&a.args[0]&&a.args[1]).map(a=>squash(a.args[0])));
+  if(multi) partsBegin(said, info);                              // 53-multi-part.js: questions gathered, outcomes listed
+  try{
   for(const a of acts){ const g=DO_GATE[a.verb], x=a.args, opens=a.verb==='start_session'||a.verb==='resume_session';
-    if(opens && telling) continue;                               // the tell opens what it needs, once, and takes the message with it
+    if(opens && telling && (acts.length<=2 || tellsTo.has(squash(x[0]||'')))) continue;   // the tell opens what it needs, once, and takes the message with it
     if(BR && BRAIN_VERBS.has(a.verb)){ if(await brainVerb(a, said, info, spoke)) { did=true; done.add(a.verb); } continue; }
     if(BR ? !g : (!g || !g.test(said||''))){ if(opens&&x[0]){ blocked=x[0]; blockedNew=a.verb==='start_session'&&NEW_RE.test(said||''); } else if(g) refused.push(a); continue; }
     // The project is the model's word for it. Unless you named it yourself this turn, no window is opened without a
     // question (text a session wrote is in front of the model, and must never be able to open a project by itself).
     const namedIt=namesIt(said||'',x[0]||'');
-    if(opens && x[0]){ did=true; await startCommand('', x[0], !(a.verb==='start_session'&&NEW_RE.test(said||'')), spoke, null, {confirm:!S.takeCharge||!namedIt, askAfter:!OPEN_WORDS.test(said||'')}); }   // not named by you: asked first (2026-12-21)
-    else if(a.verb==='tell' && x[0] && x[1]){ did=true; if(!(await tellCommand('', x[0], x.slice(1).join(' | '), false, null, said||'', info, {confirm:!S.takeCharge, fresh:wantsNew}))) localReply('',`I couldn’t find a project called ${x[0]} to pass that to.`); }
+    if(opens && x[0] && PARTS && (!S.takeCharge||!namedIt)){ did=true; partsAsk('open', x, {fresh:a.verb==='start_session'&&NEW_RE.test(said||''), askAfter:!OPEN_WORDS.test(said||'')}); }   // asked with the others
+    else if(opens && x[0]){ did=true; await startCommand('', x[0], !(a.verb==='start_session'&&NEW_RE.test(said||'')), spoke, null, {confirm:!S.takeCharge||!namedIt, askAfter:!OPEN_WORDS.test(said||'')}); }   // not named by you: asked first (2026-12-21)
+    else if(a.verb==='tell' && x[0] && x[1] && PARTS && !tellKnown(x[0])){ partLine(`I couldn’t find a project called ${x[0]} to pass that to.`, 'left'); }
+    else if(a.verb==='tell' && x[0] && x[1] && PARTS && !tellGoesStraight(x, said, info)){ did=true; partsAsk('tell', x, {said:said||'', info, fresh:wantsNew}); }   // "Send it?" asked with the others
+    else if(a.verb==='tell' && x[0] && x[1]){ did=true; if(!(await tellCommand('', x[0], x.slice(1).join(' | '), false, null, said||'', info, {confirm:!S.takeCharge, fresh:wantsNew}))) partLine(`I couldn’t find a project called ${x[0]} to pass that to.`, 'left'); }
     else if(a.verb==='interrupt' && x[0] && (!yoursToDo('interrupt', x, said) || (info&&info.barge))){ did=true; await whenQuiet(8000); askDo('interrupt', x, ''); }
     else if(a.verb==='interrupt' && x[0]){ did=true; const r=await termApi('/phonelink/interrupt',{project:x[0]}).catch(()=>null);
-      localReply('', (r&&r.text)||'I’m sorry, I couldn’t stop it.'); }
+      partLine((r&&r.text)||'I’m sorry, I couldn’t stop it.', r&&r.text?'done':'left'); }
     else if(a.verb==='remember' && x[0] && !closeWords(said||'', x[0])){ done.add('remember'); await whenQuiet(8000); askDo('remember', x, ''); }   // mostly not your words: asked (2026-12-21)
     else if(a.verb==='remember' && x[0]){ done.add('remember'); const d=await postNote({text:x[0]}); if(d) showToast('Noted.','good'); else { await whenQuiet(8000); localReply('','I couldn’t save that note: my server didn’t answer.'); } }
     else if(a.verb==='forget' && x[0]){ done.add('forget'); const d=await postNote({forget_match:x[0]}); if(d&&d.removed) showToast('Forgotten: '+d.removed,'good'); else { await whenQuiet(8000); localReply('', d?'I had no note like that, so nothing was forgotten.':'I couldn’t reach my notes: my server didn’t answer.'); } }
@@ -65,8 +78,10 @@ async function runActions(acts, said, spoke, shown, info){
     else if(a.verb==='length' && /^(brief|normal|detailed)$/i.test(x[0]||'')){ done.add('length'); S.length=x[0].toLowerCase(); saveSettings(); applySettingsUI(); showToast('Reply length: '+S.length+'.','good'); }
     else if(a.verb==='voice' && /^(on|off)$/i.test(x[0]||'')){ done.add('voice'); const on=/^on$/i.test(x[0]); if(on!==!!S.voiceOn){ await whenQuiet(8000); voiceTo(on,''); } }
     else if(a.verb==='clear'){ done.add('clear'); await whenQuiet(8000); askDo('clear', [], ''); }
-    else if(a.verb==='carry_on'){ done.add('carry_on'); if(cutOff) carryOn(); } }
-  if(all.length>2){ await whenQuiet(8000); localReply('','I did the first two of those and left the rest.'); }
+    else if(a.verb==='carry_on'){ done.add('carry_on'); if(cutOff) carryOn(); }
+    else if(a.verb==='guide' && x[0]){ done.add('guide'); try{ if(await guideOpen(x[0], said||'')) did=true; }catch(e){ console.warn('LUKE guide:',e); } }   // "connect my phone", "add my calendar" (1.3.1)
+    else if(a.verb==='wrapup'){ done.add('wrapup'); await whenQuiet(8000); wrapUp('', /^sleep$/i.test(x[0]||'') && WRAP_SLEEP_RE.test(said||'')); } }   // 52-wrapup.js: sleep only if you said so
+  } finally{ if(multi) await partsEnd(all.length-acts.length); }
   // A reply that said it opened or sent something, or an open your words did not ask for: never left standing.
   if(!did && !pendingSend && !pendingStart && !pendingPick && !(opening&&!opening.done) && (claim || (blocked && empty))){
     await whenQuiet(8000);
@@ -85,7 +100,8 @@ function yoursToDo(verb, x, said){ x=x||[]; said=said||'';
   if(verb==='task') return taskYours(x, said);                                   // 48-tasks.js (luke_brain._task_ask)
   if(verb==='remind') return ownWords(said, x.slice(1).join(' | ')) && closeWords(said, x[0]||'');
   if(verb==='job') return jobYours(x, said);                                      // 51-workbench.js (luke_brain._job_ask)
-  if(verb==='answer'||verb==='end'||verb==='rule'||verb==='interrupt') return namesIt(said, x[0]||'');
+  if(verb==='answer') return namesIt(said, x[0]||'') && !againstIt(x, said);
+  if(verb==='end'||verb==='rule'||verb==='interrupt') return namesIt(said, x[0]||'');
   if(verb==='when'){ if(!namesIt(said, x[0]||'')) return false; const then=String(x[2]||'').toLowerCase();
     if(/^(?:tell|send|pass|ask|message)$/.test(then)) return namesIt(said, x[3]||'') && closeWords(said, x.slice(4).join(' | '));
     if(/^(?:interrupt|stop|halt|esc)$/.test(then)) return namesIt(said, x[3]||'');
@@ -93,23 +109,44 @@ function yoursToDo(verb, x, said){ x=x||[]; said=said||'';
     if(/^(?:session|run|start|start session|new session)$/.test(then)) return namesIt(said, x[3]||'') && closeWords(said, x.slice(4).join(' | '));
     if(/^(?:notify|say|tell me|remind|let me know|me)$/.test(then)) return true;
     return false; }
+  if(verb==='away') return /^(?:on|yes|true|1)$/i.test(String(x[0]||'')) || AWAY_OFF_OWN.test(said);       // turning it on only tightens safety
+  if(verb==='unwhen') return dropYours(x, said);
   return true; }
+// Would this answer to a prompt allow something your words refuse ("don't allow heron yard", and the model wrote yes)?
+// The phone's _against (luke_phone_chat) is the same. A number whose choice cannot be looked up counts as allowing.
+function againstIt(x, said){ if(!/\b(?:no|nope|nah|not|don['’]?t|never|can['’]?t|cannot|deny|refuse|reject|decline)\b/i.test(said)) return false;
+  let c=String(x[1]||'').trim(); if(/^\d{1,2}$/.test(c)){ const L=(TERM.rows||[]).filter(r=>r.alive&&r.prompt&&(squash(r.name)===squash(x[0])||looseName(String(x[0]||''),r.name))), o=L.length===1&&(L[0].prompt.options||[]).find(o=>o.n===+c); c=o?String(o.label||o.text||''):'yes'; }
+  return /^\s*(?:yes|y|allow|approve|ok(?:ay)?|accept|go ahead|proceed|trust)\b|\balways\b|don['’]?t ask (?:me )?again|never ask/i.test(c); }
+// Away mode off lets risky commands through again, and "drop everything" ends what he is waiting to do: a session's
+// report must not be able to ask for either (B12). His own words that turn must: that away mode ends or he is back; the
+// project, or that what waits be dropped (all of it only when he means all, or one thing waits). The three lists are
+// luke_brain's, word for word (it trusts what this page marks as his): change them together.
+const AWAY_OFF_OWN=/\b(?:off|out of|stop|end|exit|quit|disable|cancel|drop|undo|not|no longer|isn['’]?t|finished with|done with)\s+(?:(?:the|my|being|of|from)\s+){0,2}away\b|\baway(?:\s+mode)?\s+(?:is\s+|to\s+|can\s+(?:be|go)\s+|should\s+(?:be|go)\s+)?(?:off|over|done)\b|\baway mode\b[^.?!]{0,30}\b(?:off|any ?more|disabled|cancelled|stopped)\b|\b(?:i|we)(?:['’]?m|['’]?re| am| are)\s+(?:(?:now|just|already|finally)\s+)?(?:back|home|at my desk)\b|\b(?:i|we)(?:['’]?ve)?\s+(?:(?:just|now)\s+)?(?:got|come|came|returned|arrived)\s*(?:back|home)\b|^\W*(?:(?:hi|hey|hello|ok(?:ay)?|right|well|luke)\W+)*back\s*(?:$|[.,!]|(?:at|in|home|now|again|from)\b)/i;
+const UNWHEN_OWN=/(?<!don.t )(?<!dont )(?<!not )\b(?:drop|cancel|scrap|scratch|forget|undo|never ?mind|call (?:it |that |them |this )?off|skip|no longer)\b|\b(?:don['’]?t|do not)\s+(?:\w+\s+)?(?:tell|send|do|bother|start|run|pass|message|remind|notify|ask|interrupt|let|wait)\b|\bstop\s+(?:that|it|them|those|this|waiting|the|all|every\w*)\b|\b(?:remove|delete|clear)\b[^.?!]{0,30}\b(?:instructions?|schedules?|runs?|waiting|that|them|those|all|it|everything)\b/i;
+const UNWHEN_ALL=/\b(?:all|every\w*|any(?:thing)?|them|those|both|the lot|whatever)\b/i;
+function dropYours(x, said){ const what=String(x[0]||'all').trim(), drop=UNWHEN_OWN.test(said);
+  if(!/^(?:all|everything)$/i.test(what)) return drop || namesIt(said, what);
+  const w=window.__trigWaiting; return drop && ((Array.isArray(w)&&w.length<2) || UNWHEN_ALL.test(said)); }
 // The brain's own verbs. Over his voice (said while he talked, without his name) answer / end / away ask once, as a tell does.
 async function brainVerb(a, said, info, spoke){ const x=a.args||[], barge=!!(info&&info.barge);
   if(a.verb==='confirm'||a.verb==='cancel'){
     if(!openQ()) return false;
+    if(info && info.asked!==undefined && info.asked!==((askOpen()||{}).o||null)) return false;      // a yes to the question you were answering, never to one that came after it
     if(barge && a.verb==='confirm'){ await whenQuiet(8000); localReply('','I was still talking. Say yes again and I’ll do it.'); return true; }
     synthTurn=true; try{ await localCommand(a.verb==='confirm'?'yes':'no'); } finally{ synthTurn=false; } return true; }
   if(a.verb==='go'){ if(!x[0]) return false; if(!(await termGo(x[0], ''))){ await whenQuiet(8000); localReply('',`I couldn’t find ${x[0]} to show it.`); } return true; }
   if(a.verb==='alias'){ if(x.length<2) return false; const r=await brainAct('alias', x); if(r.ok) showToast(`Got it: “${x[0]}” means ${x[1]}.`,'good'); return !!r.ok; }
-  if(a.verb==='set'){ return await settingVerb(x, barge); }                     // 33-settings-voice.js
-  const mine=yoursToDo(a.verb, x, said);                                        // his own words named it (2026-12-19)
-  if((barge || !S.takeCharge || !mine) && DO_ASK[a.verb]){ await whenQuiet(8000); askDo(a.verb, x, ''); return true; }   // ask first
-  const r=await brainAct(a.verb, x, {said:said||'', confirmed:mine}); await whenQuiet(8000);
-  if(r.ask && DO_ASK[a.verb]){ askDo(a.verb, x, ''); return true; }              // the server's own check asked back
+  if(a.verb==='set'){ return await settingVerb(x, barge, said); }               // 33-settings-voice.js (said: his own words name them)
+  const mine=yoursToDo(a.verb, x, said), sig=a.verb==='answer'?await promptFor(x[0]||''):'';      // his own words named it (2026-12-19); sig: the prompt that answer is about
+  if(sig===null){ await whenQuiet(8000); partLine(`${andList([...new Set(ctxPrompts.map(p=>p.project||p.name))])} are asking. Which one?`, 'left'); return true; }      // two are up, and the name fits neither
+  if(a.verb==='when' && WHEN_RUN_RE.test(String(x[2]||'').toLowerCase()) && x[1] && !WHEN_TIME_RE.test(x[1])){ await whenQuiet(8000);      // nothing to say yes to: it cannot be done
+    partLine(`I can start a session at a time, like “every night at 2”, but not when another one ${x[1]}.`, 'left'); return true; }
+  if((barge || !S.takeCharge || !mine) && DO_ASK[a.verb]){ await whenQuiet(8000); askDo(a.verb, x, '', '', sig); return true; }   // ask first
+  const r=await brainAct(a.verb, x, {said:said||'', confirmed:mine, ...(sig?{sig}:{})}); await whenQuiet(8000);
+  if(r.ask && DO_ASK[a.verb]){ askDo(a.verb, x, '', '', sig); return true; }              // the server's own check asked back
   if(a.verb==='task'||a.verb==='remind'){ tasksAfter(r); return !!r.ok; }       // a quiet line with Undo (48-tasks.js)
   if(a.verb==='job') try{ wbLoad(); }catch(e){}                                  // 51-workbench.js
-  if(r.text) localReply('', r.text);
+  if(r.text) partLine(r.text, r.ok?'done':'left');                              // one line, or one part of the list (53-multi-part.js)
   if(a.verb==='answer'||a.verb==='end'){ try{ $('termCards')._k=''; termRefresh(); }catch(e){} }
   return !!r.ok; }
 // How long his answers are. It rides with every question, right beside it, because that is where a model heeds it most.
@@ -151,9 +188,11 @@ async function send(text, extra, viaVoice, opts){
   if(!(opts&&opts.auto) && extra===undefined && !compose) noteFocus(text);      // ux8: one project named in your words is the one in focus
   const mm=!!(CFG.modes&&CFG.modes.length) && text.match(MODE_RE);                     // "Luke, deep mode" — a command for the HUD, not a question for the model
   if(mm){ ta.value=''; autoGrow(); $('heard').textContent=''; setMode(modeFor(mm[1])); return; }
+  askStamp();
   if(extra===undefined && !opts && await localCommand(text)){ brainLog({said:text, heard:(voiceTurn&&voiceTurn.raw)||'', local:'command', voice:!!viaVoice, barge:!!(turnInfo&&turnInfo.barge)}); return; }
   if(pendingAnswer) dropAnswer(true);                             // any other request ends the wait for an answer   // remember / forget / brief me / answering a permission question
   if(!modelUp){ showToast(modeState&&modeState.status==='loading'?'Still loading the model — one moment.':'Claude isn’t ready — one moment, or check that Claude Code is signed in on this PC.','crit'); return; }
+  const askWas=(askOpen()||{}).o||null; if(myInfo) myInfo.asked=askWas;      // his question this turn may answer
   if(busy){ if(greeting) stop(); else return; }                 // talking over his greeting is fine; it just stops
   closeAlerts(); ta.value=''; autoGrow(); if(viaVoice) showHeard(text); else $('heard').textContent=''; hideChips();
   ttsReset(); followUntil=0; armed=false; cutOff=''; dropCarryOn();   // a new prompt cuts off whatever he was still saying
@@ -164,6 +203,7 @@ async function send(text, extra, viaVoice, opts){
   bodyEl.innerHTML='<span style="opacity:.5">'+esc(pick(ACKS[intentOf(text)]||ACKS.default))+'</span>';   // replaced by the first real words
   lastTurn={text, t:Date.now(), voice:!!viaVoice, userEl, botEl:msgEl};
   let readName='', lookName='';
+  const ctxP=brainContext(text);      // 1.3.1: asked for now, while the session text and folder checks below are fetched (it was after them)
   if(extra===undefined){ const lookFor=(opts&&opts.lookupText)||text, g=await gatherContext(lookFor, opts);   // session transcript, folder check, file text
     if(my!==runId) return;
     if(g.ask){   // a real folder he has not been allowed into: he asks, and nothing is read until you say yes
@@ -185,16 +225,16 @@ async function send(text, extra, viaVoice, opts){
   const keep=[]; for(let i=history.length-1;i>=from&&keep.length<2;i--) if(history[i].file) keep.push(history[i]);
   const withFile=m=>m.file?(keep.includes(m)?m.file:`[The file ${m.fileName||''} was shown to you here earlier; its text is no longer in view.]`)+'\n\n[The user says:]\n'+m.content:m.content;
   const messages=[{role:'system',content:persona()}, ...history.slice(from).map(m=>({role:m.role,content:withFile(m)}))];
-  const ctxBlock=[await brainContext(text), extra, lengthNote()].filter(Boolean).join('\n\n');
+  const ctxBlock=[await ctxP, extra, lengthNote()].filter(Boolean).join('\n\n');
   if(my!==runId) return;
   if(ctxBlock) messages[messages.length-1]={role:'user',content:(uMsg.file?uMsg.file+'\n\n':'')+ctxBlock+'\n\n[The user says:]\n'+text};
   // Reply length is ALWAYS the Max tokens setting — nothing else changes it.
   const r=await streamReply(bodyEl, messages, replyCeiling(), S.think);   // Claude: by model (36-onboarding.js)
-  if(my!==runId) return;
+  if(my!==runId){ if(r.acc) askSettle(askWas); return; }      // cut off part-way: his older question is not what your next yes is about
   currentAbort=null; r.finish();
-  if(r.failed) notify('A reply was cut off: '+r.failed,'warn','reply');
-  const acc=r.acc, acts=r.stopped?[]:(r.actions||[]), src=(r.sources&&r.sources.length)?r.sources:null;   // src: it drew on your connections
-  const actInfo=src?Object.assign({}, myInfo||{}, {sources:src}):myInfo; bodyEl.classList.remove('cursor'); bodyEl.innerHTML=acc?mdLite(acc):'<span style="opacity:.4">(stopped)</span>'; msgEl.dataset.raw=acc;
+  if(r.failed && r.acc) notify('A reply was cut off: '+r.failed,'warn','reply');      // with no words at all, why is the message itself
+  const acc=r.acc, acts=r.stopped?[]:yesAgain(r.actions||[], text, askWas), src=(r.sources&&r.sources.length)?r.sources:null;   // src: it drew on your connections
+  const actInfo=src?Object.assign({}, myInfo||{}, {sources:src}):myInfo; bodyEl.classList.remove('cursor'); bodyEl.innerHTML=acc||r.failed?mdLite(acc||r.failed):'<span style="opacity:.4">(stopped)</span>'; msgEl.dataset.raw=acc;
   if(!acc && acts.length) msgEl.remove();                       // he simply did it: no empty line
   if(acc){ if(!r.stopped&&!r.failed) resolveAlert('reply'); history.push({role:'assistant',content:acc,t:Date.now(), ...((readName||lookName||src)?{fx:1}:{}), ...(src?{src}:{})}); saveHistory();
     const tm=r.timings, tps=lastTps=Math.round((tm&&tm.predicted_per_second)||(r.nTok/Math.max(0.1,(performance.now()-(r.tFirst||r.t0))/1000)));
@@ -208,6 +248,7 @@ async function send(text, extra, viaVoice, opts){
   clock.sent=r.t0; clock.first=r.tFirst||undefined;
   if(!(opts&&opts.auto)) brainLogTimed({said:text, heard:(voiceTurn&&voiceTurn.raw)||'', reply:acc, fx:!!(readName||lookName||src), actions:acts, voice:!!viaVoice, barge:!!(myInfo&&myInfo.barge), ms:Math.round(((r.tFirst||r.t0)-r.t0)), claude:r.claude||null},
                                        clock, !!acc && !!S.voiceOn && !r.stopped && !r.failed);
-  if(!(opts&&opts.auto)) runActions(acts, text, !!acc, r.stopped||r.failed?'':acc, actInfo);      // only on a turn you worded yourself
+  const over=()=>{ if(acc && !r.failed && !acts.some(a=>a.verb==='confirm')) askSettle(askWas); };      // you talked past his question; a yes he could not take yet leaves it standing
+  if(!(opts&&opts.auto)) runActions(acts, text, !!acc, r.stopped||r.failed?'':acc, actInfo).finally(over); else over();      // only on a turn you worded yourself
 }
 

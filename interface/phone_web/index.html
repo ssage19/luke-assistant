@@ -37,12 +37,18 @@
       <h2 class="large" id="h-pair">Pair This Phone</h2>
       <p class="lede">Luke on your PC gives a one-time code. Pairing takes a minute.</p>
       <div id="pairNote" class="notice warn" role="status" hidden></div>
-      <h3 class="group-title">On the PC</h3>
-      <ol class="list steps">
-        <li class="cell"><span class="step">1</span><span>Open Luke's <b>Settings</b>, then <b>Phones</b>.</span></li>
-        <li class="cell"><span class="step">2</span><span>Press <b>Pair a Phone</b>. Six digits appear for five minutes.</span></li>
-        <li class="cell"><span class="step">3</span><span>Type them below. The code works once.</span></li>
+      <!-- (1.3.1) first time: Tailscale on the phone with the PC's account, then the code; this page already came
+           through Tailscale, so it says so, and how to set up another phone -->
+      <h3 class="group-title" id="firstTime">First time on this phone</h3>
+      <ol class="list steps" aria-labelledby="firstTime">
+        <li class="cell"><span class="step">1</span><span><b>Tailscale</b> already works here: it's how this page reached your PC. Keep it switched on, signed in with the same account as the PC.</span></li>
+        <li class="cell"><span class="step">2</span><span>On the PC, open Luke's <b>Settings</b>, then <b>Phones</b>, and press <b>Pair a Phone</b>. Six digits and a code to scan appear for five minutes.</span></li>
+        <li class="cell"><span class="step">3</span><span>Scan the code with this phone's camera, or type the digits below, then tap <b>Pair</b>. The code works once.</span></li>
       </ol>
+      <p class="footnote" id="otherPhone">Setting up another phone? Install Tailscale on it first
+        (<a href="https://apps.apple.com/app/tailscale/id1470499037" target="_blank" rel="noopener noreferrer">App Store</a> ·
+        <a href="https://play.google.com/store/apps/details?id=com.tailscale.ipn" target="_blank" rel="noopener noreferrer">Google Play</a>)
+        and sign in with the same account, then open Luke's address there.</p>
       <form id="pairForm" autocomplete="off" novalidate>
         <h3 class="group-title">This phone</h3>
         <div class="list">
@@ -186,7 +192,7 @@
           <button id="voiceBtn" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="voiceLabel"></button>
         </div>
         <div class="cell">
-          <span class="cell-main"><span class="cell-title" id="awayLabel">Away Mode</span><span class="cell-sub">Risky commands ask you first.</span></span>
+          <span class="cell-main"><span class="cell-title" id="awayLabel">Away Mode</span><span class="cell-sub" id="awaySub">Risky commands ask you first.</span></span>
           <button id="awayBtn" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="awayLabel"></button>
         </div>
       </div>

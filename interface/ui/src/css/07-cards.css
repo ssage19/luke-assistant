@@ -5,8 +5,10 @@
    "More" control. The toolbar holds the one status area; each session's terminal has a summary line.
    Kept before 11-layout.css (the narrow layout must come last).
    ----------------------------------------------------------------------------------------------------- */
-.cards{display:flex; flex-direction:column; gap:var(--s2); margin:0 0 var(--s2); max-height:38vh; overflow-y:auto; overscroll-behavior:contain}
+.cards{display:flex; flex-direction:column; gap:var(--s2); margin:0 0 var(--s2); max-height:calc(38vh / var(--zoom,1)); overflow-y:auto; overscroll-behavior:contain}
 .cards[hidden]{display:none}
+/* short of room: enough for a few of the commands, or for the question, the box and the line under it, above the buttons */
+.cards:has(.lcin,.lccmds){max-height:max(calc(38vh / var(--zoom,1)), min(300px, calc(54vh / var(--zoom,1))))}
 .lcard{display:flex; flex-direction:column; gap:6px; padding:var(--s3) var(--s4) var(--s3) calc(var(--s4) + 3px); border-radius:var(--r-md); background:var(--bg-2);
   box-shadow:inset 3px 0 0 var(--orange); min-width:0}
 .lcard.k-usage{box-shadow:inset 3px 0 0 var(--red)}
@@ -22,6 +24,10 @@
 .answered .lcw{color:var(--label-2)} .answered .lcw::before{background:var(--label-3)}
 .lctitle{flex:1; min-width:0; font:600 var(--t-subhead)/20px var(--font); color:var(--label); overflow-wrap:anywhere}
 .lctm{flex:none; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+/* narrow (a phone, a zoomed page, a card beside an open session): the title gets a line of its own under the state and the time */
+.lcard{container-type:inline-size}
+@container (max-width: 440px){ .lch{flex-wrap:wrap; row-gap:2px} .lctitle{order:1; flex:1 0 100%} .lctm{margin-left:auto} }
+.lcard.held{box-shadow:inset 3px 0 0 var(--label-3)} .held .lcw,.held .cbtn{display:none}
 .lcx{flex:none; width:24px; height:24px; border-radius:6px; color:var(--label-2); font:400 13px/24px var(--font); text-align:center}
 .lcx:hover{background:var(--fill-2); color:var(--label)}
 .lccmds{margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:3px}
@@ -30,7 +36,12 @@
 div.lcqs{padding:0}
 .lcq{font:400 var(--t-body)/20px var(--font); color:var(--label); min-width:0}
 .lcnote{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+/* a long list of commands scrolls under its own buttons: Allow and Deny are always on screen, and the cut line shows there is more */
 .lcacts{display:flex; gap:var(--s2); flex-wrap:wrap}
+.lccmds ~ .lcacts{position:sticky; bottom:0; padding:6px 0 var(--s3); margin:-6px 0 calc(-1 * var(--s3)); background:var(--bg-2)}
+/* while the reply box is open Send is the one filled button, and nothing offers to open it again */
+.lcard:has(.lcin) .lcacts .cbtn.go{background:var(--fill-2); color:var(--accent-text); font-weight:500; filter:none} .lcard:has(.lcin) .lcacts .cbtn.go:hover{background:var(--fill)}
+.lcard:has(.lcin) .lcacts .reply{display:none}
 .cbtn{display:inline-flex; align-items:center; justify-content:center; min-height:28px; padding:4px 12px; border-radius:var(--r-sm); background:var(--fill-2);
   color:var(--accent-text); font:500 13px/18px var(--font); cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .cbtn:hover{background:var(--fill)}

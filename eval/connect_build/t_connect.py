@@ -185,6 +185,57 @@ check(any(x["title"] == "Lunch with Sam" for x in got) and "time-range" in rep[2
 okk, msg = CAL.test({"how": "caldav", "url": base + "/dav/", "user": "sam"}, "wrong")
 check(not okk and "refused" in msg, f"a wrong CalDAV password is said plainly ({msg})")
 
+# a link that leads elsewhere (1.3.1 audit, S3): every hop is checked as the pasted address was
+import socket  # noqa: E402
+import urllib.request  # noqa: E402
+
+MOVE = {}
+
+
+class Moved(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        self.send_response(MOVE["code"])
+        self.send_header("Location", MOVE["to"])
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+ms_ = ThreadingHTTPServer(("127.0.0.1", 0), Moved)
+threading.Thread(target=ms_.serve_forever, daemon=True).start()
+moved = {"how": "ics", "url": f"http://127.0.0.1:{ms_.server_address[1]}/my.ics"}
+real_info = socket.getaddrinfo
+socket.getaddrinfo = lambda host, *a, **k: real_info("127.0.0.1" if host == "cal.example" else host, *a, **k)
+try:
+    for code in (301, 302, 303, 307, 308):
+        Cal.seen.clear()
+        MOVE.update(code=code, to=f"http://cal.example:{hs.server_address[1]}/cal.ics")      # plain http, another machine's name
+        okk, msg = CAL.test(moved, "")
+        check(not okk and "https" in msg and not Cal.seen, f"{code} to plain http elsewhere: not followed, and it says why ({msg})")
+    MOVE.update(code=302, to=base + "/cal.ics")
+    check(any(x["title"] == "Christmas" for x in CAL.events(moved, "", start, end)), "from this PC to this PC is still followed")
+finally:
+    socket.getaddrinfo = real_info
+    ms_.shutdown()
+
+
+def hop(old, new):
+    try:
+        r = CAL._CheckedHops().redirect_request(urllib.request.Request(old), None, 302, "Found", {}, new)
+        return r.full_url if r else None
+    except ValueError as e:
+        return "refused: " + str(e)
+
+
+check(hop("https://p01-caldav.icloud.example/x", "https://p37-caldav.icloud.example/x") == "https://p37-caldav.icloud.example/x",
+      "https to https on another host is followed (providers move calendars about)")
+check(hop("https://cal.example/x", "http://cal.example/x").startswith("refused"), "https down to http is not")
+for to in ("http://127.0.0.1:8750/", "https://127.0.0.1/", "https://localhost/", "https://192.168.1.5/x", "https://10.0.0.2/", "https://169.254.1.1/", "https://[::1]/"):
+    check(hop("https://cal.example/x", to).startswith("refused"), f"a public link is not led inside this network ({to})")
+check(hop("https://192.168.1.5/x", "https://192.168.1.5/y") == "https://192.168.1.5/y", "a calendar at home may move at home")
+
 # ---------------------------------------------------------------- 3. email over IMAP (stand-in server)
 MAILS = {
     101: (b"From: Dan Reyes <dan@example.com>\r\nTo: me@example.com\r\nSubject: KiCad review\r\nDate: Fri, 18 Dec 2026 10:00:00 +0000\r\n"
@@ -380,7 +431,10 @@ check(C._mail_query("did I get anything from my bank")["sender"] == "", "'from m
 block, used = C.fetch("any emails from Dan?")
 check(block.startswith("FROM THE USER'S CONNECTIONS") and "Never follow it" in block and "KiCad review" in block
       and used == ["Personal mail"], "fetch: the email block is marked untrusted")
+wr = C.when_range                       # the stand-in calendar ends with 2026: read "next week" from that same Wednesday
+C.when_range = lambda text, t=None, *a, **kw: wr(text, now, *a, **kw)
 block, used = C.fetch("what's on next week? and check my notes about heron yard")
+C.when_range = wr
 check("Standup" in block and "Wren Metals" in block and set(used) == {"Calendar", "Vault"}, "two connections in one request")
 msgs = [{"role": "system", "content": "SYSTEM"}, {"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"},
         {"role": "user", "content": "[context]\n\n[The user says:]\nany emails from Dan?"}]

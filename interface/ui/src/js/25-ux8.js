@@ -10,29 +10,38 @@ const DO_ASK={ mode:a=>`Shall I switch to ${String(a[0]||'').toLowerCase()} mode
   length:a=>`Shall I keep my answers ${String(a[0]||'').toLowerCase()} from now on?`,
   voice:a=>/^(?:off|no|false|mute)$/i.test(a[0]||'')?'Shall I stop speaking my answers aloud?':'Shall I speak my answers aloud again?',
   clear:()=>'Clear the conversation from the screen?', carry_on:()=>'Shall I carry on where I stopped?' };
-DO_ASK.answer=a=>`Answer ${a[0]||'its'} prompt with “${a[1]||''}”?`; DO_ASK.end=a=>`Close ${a[0]||'that'} session?`;
+DO_ASK.answer=a=>/^\W*(?:n|no|deny|refuse|reject|decline|don['’]?t)\W*$/i.test(a[1]||'')?(a[0]?`Refuse ${a[0]}’s request?`:'Refuse that request?'):`Answer ${a[0]||'its'} prompt with “${a[1]||''}”?`; DO_ASK.end=a=>`Close ${a[0]||'that'} session?`;
 DO_ASK.away=a=>/^on$/i.test(a[0]||'')?'Switch away mode on?':'Switch away mode off?';
 DO_ASK.rule=a=>/^(?:add|yes|always|allow)$/i.test(a[1]||'')?`Always allow “${a[2]||'that'}” in ${a[0]||'it'}?`:/^(?:remove|undo|stop|delete)$/i.test(a[1]||'')?`Make ${a[0]||'it'} ask about “${a[2]||'that'}” again?`:`Keep ${a[0]||'it'} asking?`;
 // A chained instruction or a stop the model chose reads back first, like a tell (2026-12-19; yoursToDo in 19-commands.js).
 DO_ASK.interrupt=a=>`Stop ${a[0]||'that session'}?`;
 // A time instead of an event (1.3: "at 9 tonight", "every weekday at 2"): read back as that time.
 const WHEN_TIME_RE=/^(?:at|every|each|in|on|tonight|tomorrow|today|this|next|noon|midnight|\d)/i;
+// What is asked is what would be done, in the server's own words (luke_brain.ask_first): a scheduled session names its
+// project and its instruction (B4), and a word he does not know is named, never read back as "shall I tell you?".
+const WHEN_RUN_RE=/^(?:session|run|start|start session|new session)$/;
 DO_ASK.when=a=>{ const t=String(a[2]||'').toLowerCase(), w=String(a[1]||'finishes'), lead=WHEN_TIME_RE.test(w)?w.charAt(0).toUpperCase()+w.slice(1):`When ${a[0]||'it'} ${w}`;
   if(/^(?:tell|send|pass|ask|message)$/.test(t)) return `${lead}, tell ${a[3]||'it'} “${(a||[]).slice(4).join(' | ')}”?`;
   if(/^(?:interrupt|stop|halt|esc)$/.test(t)) return `${lead}, stop ${a[3]||'it'}?`;
-  return `${lead}, shall I tell you?`; };
-function askDo(verb, args, userText, lead){ const q=DO_ASK[verb]; if(!q) return false;
-  const b=localReply(userText||'', (lead||'')+q(args||[]));
-  pendingDo={verb, args:args||[], t:Date.now()};
+  if(WHEN_RUN_RE.test(t)) return `${lead}, start a new session in ${a[3]||'it'} with “${(a||[]).slice(4).join(' | ')}”?`;
+  if(!t || /^(?:notify|say|tell me|remind|let me know|me)$/.test(t)) return `${lead}, shall I tell you?`;
+  return `${lead}, “${(a||[]).slice(2).join(' ')}”?`; };
+// A long instruction is shown in full and spoken by its length, as a long message is (sendSpoken).
+function askSpoken(verb, args, line){ const msg=verb==='when'?(args||[]).slice(4).join(' | '):'', n=msg.split(/\s+/).filter(Boolean).length; if(n<=40) return line;
+  return line.replace(`“${msg}”`, ()=>`a message of about ${Math.round(n/10)*10} words, on the screen`); }
+function askDo(verb, args, userText, lead, sig){ const q=DO_ASK[verb]; if(!q) return false;
+  if(verb==='answer' && !sig) sig=promptSig((args||[])[0]||'')??'none';      // the prompt this question is about
+  const line=(lead||'')+q(args||[]), spoken=askSpoken(verb,args,line), b=localReply(userText||'', line, false, spoken===line?undefined:spoken);
+  const mine=pendingDo={verb, args:args||[], t:Date.now(), ...(verb==='answer'&&sig?{sig}:{})};
   const row=document.createElement('div'); row.className='askrow'; row.innerHTML='<span class="askbtn yes">Yes</span><span class="askbtn">No</span>';
-  const [y,n]=row.children; b.appendChild(row);
-  y.onclick=()=>{ const pd=pendingDo; if(!pd) return; pendingDo=null; row.classList.add('done'); doNow(pd,'Yes.'); };
-  n.onclick=()=>{ const pd=pendingDo; if(!pd) return; pendingDo=null; row.classList.add('done'); localReply('No.','Understood. I’ve left it.'); };
+  const [y,n]=row.children; addKept(b,row);
+  y.onclick=()=>{ const pd=pendingDo; row.classList.add('done'); if(pd!==mine) return; pendingDo=null; doNow(pd,'Yes.'); };      // this row's own question, never a newer one
+  n.onclick=()=>{ const pd=pendingDo; row.classList.add('done'); if(pd!==mine) return; pendingDo=null; localReply('No.','Understood. I’ve left it.'); };
   return true; }
 async function doNow(pd, yesText){ const x=pd.args||[];
   if(pd.verb==='set'){ await setConfirmed(pd, yesText); return; }      // 33-settings-voice.js
   if(pd.verb==='task'||pd.verb==='remind'){ const r=await brainAct(pd.verb, x, {yes:true}); tasksAfter(r, yesText); return; }   // 48-tasks.js
-  if(pd.verb==='answer'||pd.verb==='end'||pd.verb==='away'||pd.verb==='rule'||pd.verb==='when'||pd.verb==='job'){ const r=await brainAct(pd.verb, x, {yes:true}); localReply(yesText, r.text||'Done.'); if(pd.verb==='job') try{ wbLoad(); }catch(e){} return; }
+  if(pd.verb==='answer'||pd.verb==='end'||pd.verb==='away'||pd.verb==='rule'||pd.verb==='when'||pd.verb==='job'){ const r=await brainAct(pd.verb, x, answerYes(pd)); localReply(yesText, r.text||'Done.'); if(pd.verb==='job') try{ wbLoad(); }catch(e){} return; }
   if(pd.verb==='interrupt'){ const r=await termApi('/phonelink/interrupt',{project:x[0]}).catch(()=>null); localReply(yesText, (r&&r.text)||'I’m sorry, I couldn’t stop it.'); return; }
   if(pd.verb==='sleep'){ showUser(yesText); goToSleep('', false); return; }
   if(pd.verb==='mode'){ showUser(yesText); setMode(String(x[0]||'').toLowerCase()); return; }
@@ -42,6 +51,190 @@ async function doNow(pd, yesText){ const x=pd.args||[];
   if(pd.verb==='voice'){ voiceTo(!/^(?:off|no|false|mute)$/i.test(x[0]||''), yesText); return; }
   if(pd.verb==='clear'){ clearConversation(); return; }
   if(pd.verb==='carry_on'){ showUser(yesText); carryOn(); return; } }
+// ---------- 1b. a question of his that is open: the line that asked, how long it stands, what counts as a yes ----------
+// (1.3.1 audit, B1-B3.) Each waiting thing carries the line that asked it (q) and when (qt), so a yes answers that line
+// and no newer one. A question stands for two minutes, and until an ordinary turn has gone by without an answer to it;
+// then it is let go with one quiet line in the conversation. He never puts it again by himself.
+const ASK_OPEN_MS=120000;
+var ASK_ACTS=0;                               // replies whose actions are still being carried out
+const ASK_KINDS=[['send',()=>pendingSend,()=>{ pendingSend=null; }], ['pick',()=>pendingPick,()=>{ pendingPick=null; }],
+  ['start',()=>pendingStart,()=>{ pendingStart=null; }], ['access',()=>pendingAccess,()=>{ pendingAccess=null; }],
+  ['do',()=>pendingDo,()=>{ pendingDo=null; }], ['askoff',()=>pendingAskOff,()=>{ pendingAskOff=null; }],
+  ['perm',()=>TERM&&TERM.perm,()=>{ TERM.perm=null; }], ['copy',()=>TERM&&TERM.copy&&TERM.copy.voice?TERM.copy:null,()=>{ if(TERM.copy) TERM.copy.voice=false; }]];   // a copy card you did not ask for by voice is a card, not a question
+const askList=()=>ASK_KINDS.map(([kind,get,drop])=>({kind, o:get(), drop})).filter(x=>x.o);
+const askSaid=()=>{ for(let i=history.length-1;i>=0;i--){ const m=history[i]; if(m.role==='assistant'&&!m.note) return String(m.content||''); } return ''; };
+// Writes the asking line onto a question that has just been put. before: he is about to say something else (localReply);
+// two kinds are set just before their question is said, so those wait for the line. A new question ends an older one.
+function askStamp(before){ const L=askList(), old=L.filter(x=>x.o.q!=null); let fresh=false;
+  for(const x of L){ if(x.o.q!=null || (before&&(x.kind==='perm'||x.kind==='askoff'))) continue; x.o.q=askSaid(); x.o.qt=Date.now(); fresh=true; }
+  if(fresh) for(const x of old) askLetGo(x,true); }
+function askOpen(){ askStamp(); return askList().sort((a,b)=>(b.o.qt||0)-(a.o.qt||0))[0]||null; }
+function openQ(){ const x=askOpen(); return x?(x.o.q.slice(0,400)||'(a yes-or-no question)'):''; }      // shown to Claude as YOUR OPEN QUESTION
+// The buttons of older questions go; those of the line he has just said stay.
+function closeOldRows(){ const m=[...document.querySelectorAll('#log .msg.assistant')].pop(); document.querySelectorAll('.askrow').forEach(r=>{ if(!(m&&m.contains(r))) r.classList.add('done'); }); }
+function askLetGo(x, newer){ const o=x.o; x.drop(); if(newer) closeOldRows(); else closeRows();
+  if(x.kind==='send'){ sendLetGo(o); return; }
+  if(x.kind==='askoff') return;                                   // his offer to stop asking: nothing was waiting on it
+  logFact(`Your question “${quote(o.q||'')}” went unanswered and was let go. Nothing was done about it.`);
+  addQuiet(x.kind==='start'&&o.msg?`Left unsent: the message for ${o.name}.`:`Left alone, with no yes from you: “${quote(o.q||'').slice(0,160)}”`); }
+const waitsForLink=ps=>!!(ps.opening&&!ps.id&&!ps.opening.failed);        // its window is still coming up: its two minutes start when that links
+function sendLetGo(ps){ const st=ps.opening; if(st&&!st.confirmed&&st.msg===ps.text){ st.msg=''; saveOpening(); }
+  logFact(`The message “${quote(ps.text)}” for ${ps.name} was NOT sent: the user did not say yes to “Send it?” and it was let go.`);
+  addQuiet(`Left unsent: the message for ${ps.name}.`); }
+function askTick(){ askStamp(); if(pendingAskOff && Date.now()>pendingAskOff.until) pendingAskOff=null;
+  const now=Date.now(), said=speaking||ttsBusy;
+  for(const x of askList()){ const o=x.o;
+    if(x.kind==='send'&&waitsForLink(o)){ o.qt=now; continue; }
+    if(said) o.qt=Math.max(o.qt, now-ASK_OPEN_MS+15000);           // never gone the moment he stops speaking
+    if(busy||said||ASK_ACTS||hearingYou()||now-o.qt<=ASK_OPEN_MS) continue;
+    askLetGo(x); } }
+// An ordinary turn is over and the question that was open when it began still is: you talked past it.
+function askSettle(was){ if(!was) return; const x=askList().find(y=>y.o===was); if(x) askLetGo(x); }
+
+// ---------- 1c. yes and no in words ----------
+// The phone's own reader, word for word (luke_phone_chat.read_answer): eval/fix131_build/fixtures/answer_words.json is read
+// by both suites, so change them together. A sentence is a plain yes when it begins with a real one (CORE), or with the
+// action's own verb aimed at "it" or the project ("close it"), and every other word is filler. How you feel ("I'm good",
+// "perfect"), "keep going" and anything uncertain goes to Claude with the question in view. A no in any wording is taken
+// at once, whatever the quoted message holds ("ok skip it"); with more after it than filler, the question closes and the
+// whole sentence is an ordinary turn.
+const wordSet=s=>new Set(s.split(' ')), joinSets=(...L)=>new Set(L.flatMap(s=>[...s]));
+const askWords=t=>(String(t||'').toLowerCase().replace(/[’`‘]/g,"'").match(/[\p{L}\p{N}_']+/gu)||[]).map(w=>w.replace(/^'+|'+$/g,'')).filter(Boolean);
+const PHRASES=[["do not","don't"],["dont","don't"],["nevermind","never mind"],["o k","ok"],["thank you","thanks"],
+  ["ye+s+|yu+p+|ye+a+h+|i said yes|sure thing","yes"],["on second thoughts?",""],
+  ["(?:no|not a) (?:problem|worries|objections?)|why not|(?:i )?don't mind","_soft"],
+  ["no (?:rush|hurry|pressure|(?:more )?(?:changes|questions))",""],
+  ["(?:(?:it's|it is|they're) )?no longer needed","_unneeded"],
+  ["don't (?:need to )?ask(?: me)?(?: again)?|no need to ask",""],
+  ["don't forget(?: to)?","also"],
+  ["(?:i'm|i am) (?:quite |very )?sure",""],
+  ["that's (?:all|it|everything)|all (?:good|fine|ok|okay|done|set)","_done"],
+  ["(?:if|when|whenever) you(?:'re| are)? (?:can|could|like|want|please|would|wish|ready|get a (?:chance|moment|minute))",""],
+  ["at once|(?:right|straight) away|right now|as soon as (?:you can|possible)","now"],
+  ["all (?:of )?(?:the )?(?:two|three|four|five|six)(?: of them)?","all"],
+  ["make it (?:so|happen)","do it"],
+  ["(?<!'ll )(?<!will )(?<!can )(?<!could )(?:let'?s )?do (?:it|that|this|them|so|both|all)","yes"],
+  ["please do$","yes"],
+  ["go (?:right )?ahead|go for it|by all means|you bet|of course","yes"],
+  ["go on|carry on|continue","_go"],["keep going","_on"],
+  ["as you (?:wish|say)|fair enough|i agree|(?:that |it )?works for me|(?:that|it) works|good idea|(?:i'd|i would) (?:like|love) (?:that|it|to)","good"],
+  ["(?:for|by) me",""]].map(([a,b])=>[new RegExp(`\\b(?:${a})\\b`,'g'),b]);
+const CORE=wordSet("yes ye yea yep yup ya y ok okay okey k kk sure aye absolutely definitely certainly agreed confirm confirmed");
+const STATES=wordSet("right alright great good perfect lovely fine excellent brilliant fantastic wonderful nice cool correct exactly indeed approve approved proceed perceive");
+const LEADS=joinSets(STATES, wordSet("oh well um uh er hm hmm hmmm and so luke sir please thanks cheers just then now actually"));
+const FILLER=joinSets(LEADS, wordSet("do the that it this them those these that's both all everything very much really i want would like love be sounds looks"));
+const TALK=wordSet("thats that'd that'll it's its it'd i'm im i'd i've we you they a an is are can may should on to of every quite totally wants need happy glad looks seems thank ta mate hell ah mm sorry course too way go affirmative");
+const CUT_OFF=wordSet("and so the i would be like want very just"), ENDINGS=wordSet("end interrupt unwhen away drop"), KEEPINGS=new Set(['end','interrupt','unwhen','drop','']);
+const CHANGES=wordSet("but except instead unless without rather only later tomorrow tonight after before when once while until till if first last next keep skip leave change rename make replace swap edit reword another different else maybe perhaps at minute minutes hour hours morning afternoon evening week bit two three four five six seven eight nine ten eleven twelve");
+const NOISH=wordSet("none neither nothing no not nope nah never don't cancel stop wait hold can't cannot won't isn't wouldn't shouldn't doesn't didn't");
+const ASKING=wordSet("what what's whats who who's when when's where where's which why how how's");
+const ASKED_BACK=new RegExp(`^(?:(?:is|are|am|was|were|does|did|has|should)(?:n't)? (?!be\\b|my\\b|(?:${[...CORE,...STATES].filter(w=>w!=='right').join('|')})\\b)|(?:do|have|can|could|would|will|may)(?:n't)? (?:i|you|we|they|it|he|she|there)\\b|you sure\\b)`);
+const NO_AT=/^(?:no|nope|nah|naw|negative|not (?:just |quite |right )?(?:now|yet|today|tonight|really)|not$|don't|never mind|never|cancel|stop|halt|abort|wait|hold (?:on|off|it|that|up)|hang on|(?:give (?:me|us) )?(?:one|a|half a|1) (?:sec|second|moment|minute|min|mo|tick)|(?:leave|skip|drop|scrap|scratch|forget|ditch|bin) (?:it|that|this|them|those|all|everything|about (?:it|that))|(?:leave|skip|drop|scrap|scratch|forget)$|let'?s not|(?:do )?nothing$|(?:none|neither)(?:$| of (?:it|that|them|those))|(?:rather|better|prefer) not|changed my mind)\b/;
+const NO_REST=joinSets(CORE, FILLER, TALK, NOISH, wordSet("yet mind leave keep forget drop skip scrap scratch open running alone as there about anything nothing bother moment minute second sec bit later today but for still my mind changed think way chance hang off me have i'll"));
+// Each action's own verbs, and after "|" the words that only go along with them.
+const OWN_VERBS={ tell:'tell send pass ship forward relay|along over through on message', open:'open reopen start launch|up new fresh conversation session', end:'close end shut kill quit exit finish terminate|down out session window tab',
+  away:'switch turn|mode away', interrupt:'stop halt interrupt pause|session', unwhen:'drop cancel scrap clear remove delete|waiting', answer:'answer press choose pick select|option prompt request', rule:'allow add|always asking',
+  when:'set schedule arrange queue|up', remind:'remind set add|me reminder', note:'remember note keep save|down', add:'add put|list my', done:'tick mark check|off done', drop:'remove delete take drop|off list', snooze:'snooze push|back', job:'start run make|job',
+  access:'read look open check|', askoff:'stop|', perm:'allow accept press|', copy:'open|', forget:'forget drop delete remove|', length:'keep make|', voice:'turn switch|', clear:'clear wipe empty|', mode:'switch change use|', go:'show open|', brief:'read|', set:'turn switch change set make|' };
+const OWN_NO={ interrupt:'stop halt', unwhen:'drop cancel scrap', drop:'drop', forget:'forget drop' }, NO_SAID=["i","i'm","you","your","me","my","to","shall","waiting","carry","out"];
+const manyAsked=pd=>!!pd&&(pd.verb==='many'||(pd.verb==='set'&&(pd.args||[])[0]==='*'));
+function verbKey(k, o){ if(k==='send') return 'tell'; if(k==='start') return 'open'; if(k!=='do') return k;
+  if(o.verb==='many'){ const K=new Set((o.items||[]).map(it=>verbKey('do',it))); return K.size===1?[...K][0]:''; }
+  return o.verb==='task'?String((o.args||[])[0]||'').toLowerCase():o.verb==='remember'?'note':o.verb||''; }
+// The words that belong to one question: its verbs, what goes along with them, its project's name, and the no-words that
+// are the action itself. What the question quotes is the message, never your answer. Of several asked together only what
+// they share: "yes, heron yard" is one of them.
+function askOwn(x){ const o=x.o||{}, k=x.kind, a=o.args||[], key=verbKey(k,o), many=k==='do'&&manyAsked(o), own=(OWN_VERBS[key]||'|').split('|').map(s=>s.split(' ').filter(Boolean)), verbs=new Set(own[0]), add=s=>s.split(' ').forEach(w=>verbs.add(w));
+  const named=(k!=='do'?[o.name]:o.verb==='when'?[a[0],a[3]]:['answer','end','interrupt','rule','unwhen','go'].includes(o.verb)?[a[0]]:o.verb==='away'?['away']:[]).filter(Boolean).map(String);
+  const drops=new Set((OWN_NO[key]||'').split(' ').filter(Boolean)); if(many) return {key, many, named:[], verbs, along:new Set(own[1]), names:new Set(), drops};
+  const off=/^(?:off|no|false|mute)$/i.test(String(a[0]||'')), names=new Set(plainWords(named.join(' ')));
+  if(key==='away') add(off?'stop end shut disable deactivate':'start enable activate'); if(key==='voice') add(off?'mute stop':'unmute speak');
+  if(key==='set'&&typeof a[1]==='boolean') add(a[1]?'enable':'disable');
+  const no=/^\W*(?:no|deny|refuse|reject)\b/i.test(String(a[1]||'')); if(key==='answer') add(no?'deny refuse reject decline':'allow accept');
+  const said=k==='send'?[]:askWords((String(o.q||'').replace(/“[\s\S]*”/,' ').match(/[^.?!]+\?/g)||[]).join(' ')).filter(w=>!ASKING.has(w)&&!NO_SAID.includes(w));
+  said.filter(w=>/^(?:stop|drop|cancel)$/.test(w)&&!names.has(w)).forEach(w=>drops.add(w));
+  return {key, many, named, verbs, along:joinSets(own[1], names, said, key==='answer'?plainWords(a[1]):[]), names, drops, no:key==='answer'&&no}; }
+// Your words in lower case, everyday phrases and thumbs put into the plain word they stand for; a project's name of
+// several words becomes one ("yes, close Stop Motion").
+function plainWords(text, named){ let s=askWords(String(text||'').replace(/[👍👌🆗✅✔]|\b100 ?%/gu,' yes ').replace(/[👎❌🚫]/gu,' no ')).join(' ');
+  for(const n of (named||[]).map(n=>askWords(n).join(' '))) if(n.includes(' ')) s=(' '+s+' ').split(' '+n+' ').join(' _name ').trim();
+  for(const [re,w] of PHRASES) s=s.replace(re,()=>w).replace(/\s+/g,' ').trim();
+  return s?s.split(' '):[]; }
+// After a real yes, some no-words turn nothing down: "yes, don't worry", "yes, I don't need it any more".
+function asideNo(w, key){ const i=w.findIndex(x=>!LEADS.has(x)); if(i<0||!CORE.has(w[i])) return w;
+  let s=w.slice(i).join(' ').replace(/\b(?:i |we )?(?:don't need (?:it|that|this|them) any ?more|never needed (?:it|that|this|them)(?: anyway)?)\b/g,'_unneeded').replace(/\bdon't worry(?: about (?:it|that))?\b/g,'_unworried');
+  if(w[i]==='yes'){ s=s.replace(/\b_unworried\b/g,''); if(ENDINGS.has(key)) s=s.replace(/\b_unneeded\b/g,''); }      // "ok, don't worry" may as well be a no: Claude reads it
+  return [...w.slice(0,i), ...s.split(' ').filter(Boolean)]; }
+// 'yes', 'no', 'no+' (a no, and then something else you want), 'begun' (a yes or a liking in your own words: Claude reads
+// it, and the same action coming back from him is your yes), 'held' (a change, a condition or a question in it), 'other'.
+function readAnswer(text, x){ const A=askOwn(x), key=A.key; let w=plainWords(text, A.named);
+  if(A.no) w=w.filter((v,i)=>!(v==='no'&&/^(?:answer|say|press|choose|pick)$/.test(w[i-1]||'')));      // "yes, answer no"
+  if(key==='away') w=w.map((v,i)=>v==='stop'&&w[i+1]==='away'?'off':v);
+  const bare=w.filter(v=>!LEADS.has(v)); if(bare.length===2 && A.drops.has(bare[0]) && /^(?:it|that)$/.test(bare[1])) return 'begun';      // "stop it" to "Stop X?": the session, or him?
+  let b=0; while(b<w.length && (CORE.has(w[b])||LEADS.has(w[b])||w[b]==='but')) b++;
+  if(ASKED_BACK.test(w.slice(b).join(' '))) return /^(?:can|could|will)$/.test(w[b]) && w[b+1]==='you' ? 'other' : 'held';
+  const soft=w.includes('_soft'), after=joinSets(['them','all','everything','every','those','_name'], A.along); w=asideNo(w.filter(v=>v!=='_soft'), key);
+  const fits=joinSets(CORE, FILLER, A.verbs, A.along, ['_name'], KEEPINGS.has(key)?[]:['_go']); let i=0, yes=false;
+  while(i<w.length){ if(A.drops.has(w[i]) && (yes||after.has(w[i+1]))){ i++; continue; }      // "stop X" to "Stop X?", "yes, cancel it" to "Drop …?"
+    const m=w.slice(i).join(' ').match(NO_AT);
+    if(m && i && /^(?:answer|say|press|choose|pick)$/.test(w[i-1])) return 'held';
+    if(m){ const own=w.includes("don't"), fine=joinSets(NO_REST, own?A.verbs:[], ...(own||(key==='tell'&&w[i]==='cancel')?[A.along,['_name']]:[]));      // the question's own words: "don't close Kestrel Forge"
+      return w.slice(i+m[0].split(' ').length).every(v=>fine.has(v))?'no':'no+'; }
+    if(!fits.has(w[i]) && !TALK.has(w[i])) break;
+    yes=yes||CORE.has(w[i]); i++; }
+  const n=w.findIndex(v=>!LEADS.has(v)), head=n<0?'':w[n], q=String(text||'').includes('?'), aim=v=>/^(?:it|that|this|them|those|these|_name)$/.test(v)||A.names.has(v);
+  const whole=!q && w.length>0 && w.every(v=>fits.has(v)) && !CUT_OFF.has(w[w.length-1]), real=CORE.has(head)||(key==='carry_on'&&head==='_go');
+  if(whole && (real || (!A.many && A.verbs.has(head) && w.slice(n+1).some(aim)))) return 'yes';
+  const change=v=>(CHANGES.has(v)&&!(A.many&&/^(?:first|last|next|only)$/.test(v)))||NOISH.has(v)||/^\d/.test(v);
+  if(q || w[w.length-1]==='and' || (i<w.length&&ASKING.has(w[i])) || w.slice(i).some(v=>!A.verbs.has(v)&&!A.along.has(v)&&change(v))) return 'held';
+  return real || soft || (whole&&w.some(v=>STATES.has(v))) ? 'begun' : 'other'; }
+// '' (no no in it), 'no', or 'more': a no, and then something else you want.
+function saysNo(text, x){ return {no:'no','no+':'more'}[readAnswer(text,x)]||''; }
+// What your words are to the question that is open: 'yes', 'no', 'more', or '' = Claude reads them.
+function askAnswer(text, x){ const o=x.o||{}, no=saysNo(text,x); if(no) return no;
+  if(x.kind==='pick') return !String(text||'').includes('?') && pickIndex(String(text||''),o.cands)>=0?'yes':'';
+  if(x.kind==='send' && squash(text||'').length>=4 && squash(text||'')===squash(o.text||'')) return 'yes';      // the message itself, said again
+  return readAnswer(text,x)==='yes'?'yes':''; }
+function plainAnswer(t){ const x=askOpen(), a=x?askAnswer(t,x):''; return a==='yes'||a==='no'; }
+// A no with something else after it: the question closes, and nothing is said about it (what he asked for is answered).
+function askRefuse(x){ const o=x.o; if(x.kind==='copy'){ TERM.copy=null; $('termCards')._k=''; termCards(); } else x.drop(); closeRows();
+  if(x.kind==='send'&&o.opening){ o.opening.msg=''; saveOpening(); } if(x.kind==='start') queuedTell=null;
+  logFact(`The user said no to your question “${quote(o.q||'')}”. Nothing was done about it.`); }
+// You began with a yes (readAnswer's 'begun'), and Claude wrote the very action that is being asked about instead
+// of confirming it ("yes, that would be marvellous"): that is his yes. The same question is not put to him again.
+function yesAgain(acts, said, was){ const x=askOpen(); if(!x || x.o!==was || x.kind==='pick' || !/^(?:yes|begun)$/.test(readAnswer(said,x))) return acts;
+  const o=x.o, val=v=>typeof v==='boolean'?(v?'on':'off'):squash(String(v==null?'':v)).replace(/^(?:true|yes)$/,'on').replace(/^(?:false|no)$/,'off');
+  const name=(a,b)=>squash(a)===squash(b)||looseName(String(a||''),b)||looseName(String(b||''),a), opens=v=>v==='start_session'||v==='resume_session'||v==='open';
+  const items=x.kind==='send'||(x.kind==='start'&&o.msg)?[{verb:'tell', args:[o.name,o.msg||o.text]}]:x.kind==='start'?[{verb:'open', args:[o.name]}]
+    :x.kind!=='do'?[]:o.verb==='many'?o.items||[]:o.verb==='set'&&o.args[0]==='*'?o.args[1].map(p=>({verb:'set', args:p})):[{verb:o.verb, args:o.args||[]}];
+  const same=(a,it)=>{ const p=a.args||[], q=it.args||[]; if(opens(a.verb)&&opens(it.verb)) return name(p[0],q[0]); if(a.verb!==it.verb) return false;
+    if(a.verb==='tell') return name(p[0],q[0]) && squash(p.slice(1).join(' '))===squash(q.slice(1).join(' '));
+    return p.length===q.length && q.every((v,i)=>i===0&&a.verb!=='set'?name(p[0],v):val(p[i])===val(v)); };
+  const L=[]; for(const a of acts||[]){ if(a.verb==='set') for(const p of setPairsOf(a.args)) L.push({verb:'set', args:[p.k,p.v]}); else L.push(a); }
+  if(!items.length || !items.every(it=>L.some(a=>same(a,it)))) return acts;
+  return [{verb:'confirm', args:[]}, ...L.filter(a=>a.verb!=='confirm' && !items.some(it=>same(a,it)))]; }
+
+// Which prompt an answer is about (F1b): the one Claude was shown this turn (/brain/context), else the one on that
+// project's screen here. The server presses nothing when another prompt is up by then. 'none': there was none to be shown.
+var ctxPrompts=null, ctxAsk=0;
+{ const base=termApi; termApi=async function(path){ const ctx=String(path).startsWith('/brain/context'); if(ctx) ctxPrompts=null; const n=ctx?++ctxAsk:0, t=Date.now();
+    const d=await base.apply(this, arguments); if(ctx && n===ctxAsk && Date.now()-t<5000) ctxPrompts=d&&Array.isArray(d.prompts)?d.prompts:null; return d; }; }
+// name: as Claude wrote it. The project of that very name first, then a loose or shortened one ("heron"). 'none': a
+// project he has that was not at a prompt. '': an older server, or two of that very name (the server asks which).
+// null: several are asking and it cannot be told which of them is meant.
+function promptSig(name){ const part=(a,b)=>{ const have=askWords(b), w=askWords(a).filter(x=>!['the','a','session','project'].includes(x)); return w.length>0 && w.some(x=>x.length>=3) && w.every(x=>have.includes(x)); };
+  const near=n=>squash(n)===squash(name)?3:looseName(name,n)?2:part(name,n)?1:0;
+  const pick=(A,nms)=>{ let top=0, h=[]; for(const x of A){ const s=Math.max(...nms(x).map(n=>n?near(n):0)); if(s>top){ top=s; h=[x]; } else if(s&&s===top) h.push(x); } return {h, top}; };
+  const P=ctxPrompts, c=pick(P||[],p=>[p.project,p.name]), r=pick((TERM.rows||[]).filter(r=>r.alive&&r.state==='prompt'&&r.prompt&&r.prompt.sig), r=>[r.name]), k=pick(knownNames(),n=>[n]), fits=y=>y.h.length===1 && y.top>=k.top;
+  if(fits(c)&&c.h[0].sig) return String(c.h[0].sig); if(fits(r)) return String(r.h[0].prompt.sig);
+  if(!P || c.top===3 || r.top===3) return '';
+  if(k.h.length===1) return 'none';
+  return P.length>1?null:P.length===1&&!k.h.length?String(P[0].sig||''):'none'; }      // one prompt and a name of your own for its project
+// The same, once your own names for projects have been looked up too (the server keeps them).
+async function promptFor(name){ const nm=String(name||''), known=[...(ctxPrompts||[]).flatMap(p=>[p.project,p.name]), ...knownNames()].some(n=>n&&squash(n)===squash(nm));
+  if(known || !nm) return promptSig(nm); let al=null; try{ al=await termApi('/brain/memory'); }catch(e){}
+  const hit=((al&&al.aliases)||[]).find(a=>a&&squash(a.words)===squash(nm)); return promptSig(hit?hit.project:nm); }
+const answerYes=pd=>pd.sig?{yes:true, sig:pd.sig}:{yes:true};
 // What a short reply claims to have done, other than opening or sending (claimOf covers those).
 const CLAIMS=[
   {kind:'mode', re:/\b(?:switch(?:ing|ed)?|chang(?:ing|ed)|mov(?:ing|ed)|going|back)\b[^.!?]{0,25}\b(?:fast|deep|claude|local)\b[^.!?]{0,10}\bmode\b|^(?:fast|deep|claude) mode\b/i, undo:'I spoke too soon: I haven’t changed modes.'},
@@ -93,33 +286,27 @@ async function replyBlock(t){ const row=t.folder?rowFor(t.folder):((board&&board
 
 // ---------- 3. a correction or a side remark while "Send it?" is open ----------
 const READBACK_RE=/\b(?:read (?:it|that|the message|that message|it all|what you(?:’ve| have) got)(?:\s+(?:back|out|again|to me|over))*|say (?:it|that) again|repeat (?:it|that)|what (?:was|is) (?:it|that|the message)|what did i say|what are you (?:sending|going to send)|what(?:’s|'s| is) the message|how does it read)\b/i;
-const AMEND_RE=/^(?:(?:no|nope|actually|sorry|wait|correction|rather|oh|hmm)[\s,.!—–-]+)+(?:i meant?\s+|i mean\s+)?(?:make (?:it|that)\s+|change (?:it|that) to\s+|say\s+|tell (?:it|them)(?: to)?\s+|it should say\s+|send\s+|write\s+|put\s+)?(.+?)(?:[\s,]+instead)?[\s.!]*$/i;
+const AMEND_RE=/^(?:(?:no|nope|actually|sorry|wait|correction|rather|oh|hmm)[\s,.!—–-]+)+(i meant?\s+|i mean\s+)?(make (?:it|that)\s+|change (?:it|that) to\s+|say\s+|tell (?:it|them)(?: to)?\s+|it should say\s+|send\s+|write\s+|put\s+)?(.+?)([\s,]+instead)?[\s.!]*$/i;
 const AMEND2_RE=/^(?:(?:make (?:it|that)|change (?:it|that) to|say|send|write|put|tell (?:it|them)(?: to)?)\s+(.+?)\s+instead|instead[\s,]+(?:say|send|make it|write|tell (?:it|them)(?: to)?)\s+(.+?))[\s.!]*$/i;
 const ADD_RE=/^(?:and\s+)?(?:also|add(?: that| this| on)?|plus|and tell (?:it|them)(?: to)?|also tell (?:it|them)(?: to)?|tack on|and)\s*[:,]?\s+(.+?)[\s]*$/i;
 const capFirst=t=>String(t||'').charAt(0).toUpperCase()+String(t||'').slice(1);
-function amendOf(text){ const t=String(text||'').trim(); let m=t.match(AMEND2_RE); if(m) return capFirst((m[1]||m[2]||'').trim());
-  m=t.match(AMEND_RE); if(!m) return null; const body=m[1].trim();
-  if(CANCEL_FIRM.test(body) || /\?\s*$/.test(t) || body.split(/\s+/).length<2) return null;
-  if(/^(?:what|why|how|which|who|where|when|is|are|do|does|did|can|could|would|should)\b/i.test(body)) return null;
-  if(/^(?:send|sent|go|yes|ok|okay)\b/i.test(body) && SEND_YES.test(body)) return null;
+// Only what says it is a correction ("no, make it …", "no, say … instead"), and only of this message: a no with another
+// instruction after it closes the question and is an ordinary turn (saysNo).
+function amendOf(text, ps){ const t=String(text||'').trim(); let m=t.match(AMEND2_RE), body=m?(m[1]||m[2]||'').trim():'';
+  let quoted=!!m&&!/^send\b/i.test(t);
+  if(!m){ m=t.match(AMEND_RE); if(!m || !(m[1]||m[2]||m[4])) return null; body=m[3].trim(); quoted=/^(?:make|change|say|tell|it should|write|put)/i.test(m[2]||'');
+    if(CANCEL_FIRM.test(body) || /\?\s*$/.test(t) || body.split(/\s+/).length<2) return null;
+    if(/^(?:what|why|how|which|who|where|when|is|are|do|does|did|can|could|would|should)\b/i.test(body)) return null;
+    if(/^(?:send|sent|go|yes|ok|okay)\b/i.test(body) && SEND_YES.test(body)) return null; }
+  const p=quoted?null:namedProject(body); if((p && !(ps&&squash(p.name)===squash(ps.name))) || /^(?:it|that|this|them)\s+to\b/i.test(body)) return null;      // "send it to Kestrel Forge instead"
   return capFirst(body); }
 // The question that confirms a message. A long message is shown in full and spoken short: his name for it and its length.
 function sendSpoken(lead, name, msg){ const n=String(msg||'').split(/\s+/).filter(Boolean).length; if(n<=40) return undefined;
   return `${lead||''}That’s for ${name}, about ${Math.round(n/10)*10} words. It’s on the screen. Send it?`; }
-function reoffer(userText, ps, lead, full){ const line=`${lead||''}To ${ps.name}: “${ps.text}” Send it?`;
+function reoffer(userText, ps, lead, full){ closeRows(); ps.q=null;      // you were just working on it: its two minutes start again
+  const line=`${lead||''}To ${ps.name}: “${ps.text}” Send it?`;
   const b=localReply(userText, line, false, full?undefined:sendSpoken(lead, ps.name, ps.text)); ps.at=Date.now(); pendingSend=ps; sendRow(b); }
-// Talked past: the message is kept for two minutes, offered again once you have your answer, and let go with a word if not.
-var parked=null, quietAt=0;
-function parkSend(ps){ parked={ps, at:Date.now(), until:Date.now()+120000}; closeRows(); }
-function parkedTick(){ const pk=parked; if(!pk) return;
-  if(Date.now()>pk.until){ parked=null; const ps=pk.ps; if(ps.opening){ ps.opening.msg=''; saveOpening(); }
-    logFact(`The message “${quote(ps.text)}” for ${ps.name} was NOT sent: the user talked past “Send it?” and it was let go after two minutes.`);
-    showToast(`Left unsent: the message for ${ps.name}.`,'warn'); return; }
-  if(busy||speaking||ttsBusy||hearingYou()||pendingSend||pendingStart||pendingPick||pendingAccess||pendingDo||pendingAnswer||compose||$('in').value.trim()) return;
-  if(Date.now()-quietAt<1800) return;
-  const last=history[history.length-1], asked=!!(last&&last.role==='assistant'&&(last.t||0)>pk.at&&/\?\s*$/.test(last.content||''));
-  if(asked && Date.now()-(last.t||0)<20000) return;                    // he has just asked you something: your answer first
-  parked=null; reoffer('', pk.ps, `Your message for ${pk.ps.name} is still waiting. `); }
+var parked=null;                              // retired (1.3.1): a message talked past is let go at once; 05-monitor.js still reads it
 
 // ---------- 4. the project in focus ----------
 // Set by what you do: naming one project, sending to it, answering it, or "focus on X". While set, "tell it …" and
@@ -215,12 +402,10 @@ function statusNow(){
   if(ask) return [ask,'wait'];
   if(speaking||ttsBusy) return ['Speaking',''];
   if(opening&&!opening.done) return [opening.screen==='other'||(opening.waiting&&opening.entered)?up(opening.name)+'’s window needs you':'Opening '+up(opening.name), opening.screen==='other'?'wait':''];
-  if(parked) return ['A message for '+up(parked.ps.name)+' is waiting','wait'];
   return ['','']; }                 // at rest the line is empty: the microphone's state is in the toolbar's status area (#stMic, 38-cards.js)
 function statusTick(){ try{
-  if(busy||speaking||ttsBusy||hearingYou()) quietAt=Date.now();
-  liveFocus(); composeTick(); parkedTick();
-  if(pendingFor && Date.now()-pendingFor.t>120000){ const pf=pendingFor; pendingFor=null; showToast('Left unsent: “'+quote(pf.text)+'”','warn'); }
+  liveFocus(); composeTick(); askTick();
+  if(pendingFor && Date.now()-pendingFor.t>120000){ const pf=pendingFor; pendingFor=null; addQuiet('Left unsent: “'+quote(pf.text)+'”'); }
   const el=$('statusLine'); if(el){ const [t,c]=statusNow(), cls='hint'+(c?' '+c:''); if(el.textContent!==t) el.textContent=t; if(el.className!==cls) el.className=cls; }
   const o=plateOver(), want=o?o.join('|'):''; if(want!==plateShown && !hold.on){ plateShown=want; plate(plateWant[0], plateWant[1]); }
   try{ stageTick(); }catch(e){}                                     // stage the focus while something waits on you (35-design.js)

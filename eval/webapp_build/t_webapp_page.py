@@ -25,6 +25,7 @@ import standin  # noqa: E402
 
 PORT = 18758
 P = standin.start(PORT)
+P.LIMITS["read"] = 5000                         # (1.3.1) a minute of this suite holds more tab changes than a person makes
 standin.stub_connections_and_handoff()          # 1.3 (2026-12-21): the connections list and hand-off are stand-ins here
 from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
@@ -212,6 +213,7 @@ with sync_playwright() as pw:
     page.click("#answerPanel button:has-text('DONE')")
 
     # ---------------------------------------------------------------- live cards, answers, summary, status, history (2026-12-18)
+    import luke_projects
     import luke_remote
     from pathlib import Path as _P
     luke_remote.AWAY_FILE = _P(standin.TMP) / "luke_away.json"          # never the real away file
@@ -222,7 +224,8 @@ with sync_playwright() as pw:
                         {"n": 3, "label": "No, and tell Claude what to do differently"}]}
     HY = {"id": "host:hy1", "name": "Heron Yard", "folder": "Heron Yard", "state": "prompt", "hosted": True, "conv": "b7", "since_s": 10,
           "prompt": PERM, "project_id": "b7c8d9e0", "questions": []}
-    calls = {"answer": [], "reply": []}
+    calls = {"answer": [], "reply": [], "asked": []}      # asked: the ask_id each reply carried (1.3.1)
+    after_answer = []                                     # prompts that come up right behind the one just answered (1.3.1)
     real_sessions, real_answer, real_reply = P.phone_sessions, P.phone_session_answer, luke_remote.reply
     P.phone_sessions = lambda: [dict(standin.SESSION), dict(HY)]
 
@@ -232,16 +235,30 @@ with sync_playwright() as pw:
         calls["answer"].append((d.get("id"), d.get("sig"), d.get("n")))
         if d.get("sig") == "sig-moved":
             return 409, {"error": "changed", "message": "The question on its screen has changed. Look again."}
-        HY["state"], HY["prompt"] = "working", None
+        HY["state"], HY["prompt"] = ("prompt", after_answer.pop(0)) if after_answer else ("working", None)
         return 200, {"ok": True, "name": "Heron Yard", "cleared": True, "chose": "Yes"}
     P.phone_session_answer = answer2
 
     def reply2(dev, d):
         calls["reply"].append((d.get("project_id"), d.get("text")))
+        calls["asked"].append(d.get("ask_id"))               # None: the field was not sent at all (only an older app does that)
         if d.get("project_id") == "ffff0000":
             return 409, {"error": "not_linked", "message": "Osprey Bank did not take it."}
+        row = next((r for r in standin.ROWS if r["id"] == d.get("project_id")), {})
+        if d.get("ask_id") and d["ask_id"] != row.get("ask_id"):          # as luke_remote.reply does (1.3.1)
+            frozen.clear()
+            P._BOARD["t"] = 0
+            return 409, {"error": "stale", "message": STALE}
+        if undelivered:                                                    # the words went nowhere (1.3.1, second round)
+            return 409, {"error": "not_sent", "message": undelivered[0]}
         return 200, {"ok": True, "text": "Done. I’ve passed that to Tern Quay."}
+    undelivered = []
     luke_remote.reply = reply2
+    STALE = "That question has changed. Look at it again before you answer."
+    # (1.3.1) while this holds rows, the board the phone reads is this older copy: the question changes behind its back
+    frozen = []
+    real_board = luke_projects.board
+    luke_projects.board = lambda hours=24, use_claude=False: {"projects": [dict(r) for r in frozen]} if frozen else real_board(hours, use_claude)
     standin.ROWS.append({"id": "c1d2e3f4", "sid": "c1", "name": "Tern Quay", "folder": standin.F + r"\Tern Quay", "state": "needs_you", "wait": "",
                          "wait_sure": False, "wants": "", "age_s": 50, "wait_s": 0, "purpose": "Quay works.", "standing": "Merged the branch.",
                          "questions": ["Should I push the 47 commits now?"], "ask_id": "q1", "linked": False, "finished": None})
@@ -268,11 +285,11 @@ with sync_playwright() as pw:
     check(until(lambda: page.locator("#cards .lcard").count() >= 4, 12), f"live cards at the top of the Luke tab ({page.locator('#cards .lcard').count()})")
     cards = lambda: page.text_content("#cards")
     check("Heron Yard wants to run three commands" in cards(), "permission card: “Heron Yard wants to run three commands”")
-    check(page.locator("#cards .k-perm .lccmds li").count() == 3, "its commands one line each")
-    # (2026-12-19) the first command shown, the other two behind "+2 more"
-    check(page.locator("#cards .k-perm .lccmds li:visible").count() == 1 and page.text_content("#cards .k-perm .lcmore") == "+2 more", "first command shown, “+2 more”")
+    check(page.locator("#cards .k-perm .lccmds li[value]").count() == 3, "its commands one line each")
+    # changed on purpose (round 3): the first and the last command shown, those between behind "+n more" (the last was hidden)
+    check(page.locator("#cards .k-perm .lccmds li[value]:visible").count() == 2 and page.text_content("#cards .k-perm .lcmore") == "+1 more", "first and last command shown, “+1 more”")
     page.click("#cards .k-perm .lcmore")
-    check(page.locator("#cards .k-perm .lccmds li:visible").count() == 3, "“+2 more” shows the other commands")
+    check(page.locator("#cards .k-perm .lccmds li[value]:visible").count() == 3, "“+1 more” shows the one between")
     # (2026-12-19) at most two cards shown whole; the rest behind "n more waiting"
     n_cards = page.locator("#cards .lcard").count()
     check(page.locator("#cards .lcard:visible").count() == 2 and page.text_content("#cardsMore") == f"{n_cards - 2} more waiting",
@@ -312,6 +329,7 @@ with sync_playwright() as pw:
     # Yes on a board question
     page.click("#cards .k-question button:has-text('Yes')")
     check(until(lambda: calls["reply"][-1:] == [("c1d2e3f4", "Yes.")], 5), "Yes went to Tern Quay as a reply")
+    check(calls["asked"][-1:] == ["q1"], f"…with the question it answers ({calls['asked'][-1:]})")
     # a notification's No (the service worker opens #board=…&reply=no&ask=…): answered while that question stands
     # changed on purpose (2026-12-19, security fixes L1): the link asks for one confirming tap, and needs the question's id
     n_rep = len(calls["reply"])
@@ -324,6 +342,7 @@ with sync_playwright() as pw:
     page.evaluate("() => { window.__ans = true; }")
     page.goto(APP + "#board=c1d2e3f4&reply=no&ask=q1")
     check(until(lambda: calls["reply"][-1:] == [("c1d2e3f4", "No.")] and len(calls["reply"]) == n_rep + 1, 8), "a notification's No answers Tern Quay")
+    check(calls["asked"][-1:] == ["q1"], f"…naming the question the notification showed ({calls['asked'][-1:]})")
     check("reply=" not in page.evaluate("location.hash"), "the answer is not left in the address")
     page.goto(APP + "#board=c1d2e3f4&reply=yes&ask=old")
     check(until(lambda: "question has changed" in page.text_content("#toast"), 6) and len(calls["reply"]) == n_rep + 1, "a stale notification answers nothing")
@@ -333,7 +352,9 @@ with sync_playwright() as pw:
     page.click("#p-ffff0000 .head")
     page.click("#p-ffff0000 .q button:has-text('No')")
     check(until(lambda: calls["reply"][-1:] == [("ffff0000", "No.")], 5), "No on a Projects row")
-    check(until(lambda: "can’t reach Osprey Bank" in page.text_content("#toast") and page.locator("#p-ffff0000 .q button:has-text('Yes')").count() == 1, 6),
+    check(calls["asked"][-1:] == ["q3"], f"…with that row's question ({calls['asked'][-1:]})")
+    # (changed on purpose 1.3.1: Luke's own reason is shown; it said "I can't reach Osprey Bank" whatever had happened)
+    check(until(lambda: page.text_content("#toast") == "Osprey Bank did not take it." and page.locator("#p-ffff0000 .q button:has-text('Yes')").count() == 1, 6),
           "a failed answer: the row's Yes / No come back")
     # sessions: one line each
     STAGGER = """(sel) => document.querySelector(sel).getAnimations({ subtree: true })
@@ -436,6 +457,210 @@ with sync_playwright() as pw:
     # the cards' dismiss
     page.click("#cards .k-usage .lcx")
     check(until(lambda: "usage limit" not in cards(), 5), "the usage card can be dismissed")
+    # ---------------------------------------------------------------- answers reach the question they were given to (1.3.1)
+    TQ = next(r for r in standin.ROWS if r["id"] == "c1d2e3f4")
+
+    def ask(q, aid, row=TQ, state="needs_you", behind=False):
+        """The project now asks q (aid). behind: the phone's copy of the board stays as it was until a reply is refused."""
+        frozen[:] = [dict(r) for r in standin.ROWS] if behind else []
+        row.update(questions=[q] if q else [], ask_id=aid, state=state)
+        P._BOARD["t"] = 0
+    qcard = page.locator("#cards .k-question[data-key='p:c1d2e3f4']")
+    box = qcard.locator(".lcin input")
+    # the mark belongs to the question, not the project: the next one is not "Answered" (it stayed so for a minute)
+    HY.update(state="prompt", prompt=dict(PERM, sig="sig-one", command="git add ."))
+    check(until(lambda: "wants to run a command" in cards() and "git add ." in cards(), 12), "a prompt: git add")
+    after_answer.append(dict(PERM, sig="sig-two", command="git push"))
+    page.click("#cards .k-perm button:has-text('Allow')")
+    check(until(lambda: "git push" in page.text_content("#cards .k-perm"), 12), "the next prompt comes up right behind it")
+    check("Answered" not in page.text_content("#cards .k-perm") and page.locator("#cards .k-perm button:has-text('Allow')").is_enabled(),
+          f"the second prompt is not marked answered, and can be answered ({page.text_content('#cards .k-perm')[:80]})")
+    check(until(lambda: convo().count("Heron Yard — allowed") >= 2, 3), "the first one leaves its quiet line")
+    # the whole command is there to read, folded; a command that is not whole cannot be allowed here (1.3.1, second round)
+    BIG = " && ".join(f"echo part{i:02d}" for i in range(16)) + " && rm -rf /important"
+    ONE = "python build.py " + "--define NAME=value " * 60 + "--wipe /important"
+    HY.update(state="prompt", prompt=dict(PERM, sig="sig-big", command=BIG))
+    kp = page.locator("#cards .k-perm")
+    check(until(lambda: "part00" in kp.text_content(), 12) and "17 commands" in kp.text_content() and kp.locator(".lcmore").text_content() == "+15 more",
+          f"seventeen commands are seventeen, those between behind More ({kp.text_content()[:120]})")
+    check(kp.locator(".lccmds li[value]:visible").last.text_content().startswith("rm -rf /important"), "…and the last one is read without opening them")
+    kp.locator(".lcmore").click()
+    check(kp.locator(".lccmds li[value]:visible").count() == 17 and "rm -rf /important" in kp.locator(".lccmds li").last.text_content(), "…and the last one can be read")
+    HY.update(prompt=dict(PERM, sig="sig-one-long", command=ONE))
+    check(until(lambda: "build.py" in kp.text_content(), 12) and "--wipe /important" in kp.text_content() and kp.locator(".ltb:has-text('More')").count() == 1, "one long command: whole, with More")
+    check(kp.locator("button:has-text('Allow')").count() == 1, "…and Allow")
+    HY.update(prompt=dict(PERM, sig="sig-cut", command=ONE, cut=True))
+    check(until(lambda: [b.text_content() for b in kp.locator(".lcacts button").all()] == ["Open"], 20) and "first part of this command" in kp.text_content(),
+          f"not all of it could be read: only Open, and why ({kp.text_content()[-160:]!r})")
+    page.screenshot(path=os.path.join(SHOTS, "6c-cut-command.png"))
+    real_session = P.phone_session
+    P.phone_session = lambda sid, n=40: (200, dict(HY, messages=[])) if sid == HY["id"] else real_session(sid, n)
+    kp.locator("button:has-text('Open')").click()
+    page.wait_for_selector("#promptBox .pcard")
+    check([b.is_enabled() for b in page.locator("#promptBox .opt").all()] == [False, False, True] and "first part of this command" in page.text_content("#promptBox"),
+          "in its session: neither yes can be pressed, No can")
+    P.phone_session = real_session
+    page.click("#tabs button[data-tab=luke]")
+    HY.update(state="working", prompt=None)
+    ask("Shall I tidy the changelog?", "q4")
+    check(until(lambda: "changelog" in cards(), 12) and "Answered" not in qcard.text_content() and qcard.locator("button:has-text('Yes')").is_enabled(),
+          "the next question of a project just answered is live")
+    # Yes to a question that has changed since the phone last looked: nothing goes, Luke's words, the new question
+    ask("Shall I delete the old branch?", "q5", behind=True)
+    n_rep = len(calls["reply"])
+    qcard.locator("button:has-text('Yes')").click()
+    check(until(lambda: len(calls["reply"]) == n_rep + 1, 5) and calls["asked"][-1] == "q4", f"Yes names the question on screen ({calls['asked'][-1:]})")
+    check(until(lambda: page.text_content("#toast") == STALE, 3), f"refused: Luke's own words ({page.text_content('#toast')})")
+    check(until(lambda: "old branch" in qcard.text_content() and "Answered" not in qcard.text_content(), 5), "…and the card shows what it asks now")
+    check(real_reply({"device_id": dev_id}, {"project_id": "c1d2e3f4", "text": "Yes.", "ask_id": "q4"}) == (409, {"error": "stale", "message": STALE}),
+          "the real reply route refuses it in the same words (the stand-in above answers for it)")
+    # an open Reply box whose question changes says so, and keeps the words
+    qcard.locator("button:has-text('Reply')").click()
+    box.fill("Keep it for now")
+    top0 = page.evaluate("document.querySelector('#cards .lcin input').getBoundingClientRect().top")
+    page.evaluate("document.getElementById('toast').hidden = true")
+    ask("Shall I rename the repository?", "q6")
+    check(until(lambda: "rename the repository" in qcard.text_content(), 12), "the open box does not hold the old question on screen")
+    check(box.count() == 1 and box.input_value() == "Keep it for now" and qcard.locator(".lcin-note").text_content() == STALE,
+          "the box keeps the words and says the question has changed")
+    check(page.evaluate("document.activeElement === document.querySelector('#cards .lcin input')"), "…and you are still in it")
+    top1 = page.evaluate("document.querySelector('#cards .lcin input').getBoundingClientRect().top")
+    check(abs(top1 - top0) < 120, f"…and it is still where it was ({top0} -> {top1})")
+    page.screenshot(path=os.path.join(SHOTS, "6b-question-changed.png"))
+    n_rep = len(calls["reply"])
+    qcard.locator(".lcin button:has-text('Send')").click()
+    page.wait_for_timeout(500)
+    # changed on purpose (1.3.1, second round): the box already says it, so Send says nothing else anywhere
+    check(len(calls["reply"]) == n_rep and box.input_value() == "Keep it for now", "Send then, with the words untouched: nothing goes, the words stay")
+    check(page.is_hidden("#toast") and qcard.locator(".lcin-note").text_content() == STALE, "…and it is said once, under the box")
+    qcard.locator(".lcin button:has-text('Send')").click()
+    check(until(lambda: calls["reply"][-1:] == [("c1d2e3f4", "Keep it for now")], 5) and calls["asked"][-1] == "q6", "looked at again and sent: it goes to the new question")
+    check(until(lambda: "Answered" in qcard.text_content() and box.count() == 0, 5), "…and the box is gone")
+    # an answer rewritten after the note was shown has been looked at: one Send, to the question on the card
+    ask("Shall I squash the commits?", "q61")
+    check(until(lambda: "squash the commits" in qcard.text_content() and "Answered" not in qcard.text_content(), 12), "another question")
+    qcard.locator("button:has-text('Reply')").click()
+    box.fill("Yes, all of them")
+    ask("Shall I drop the old tags?", "q62")
+    check(until(lambda: "drop the old tags" in qcard.text_content() and qcard.locator(".lcin-note").text_content() == STALE, 12), "it changes under the open box")
+    page.wait_for_timeout(1100)
+    box.press("End")
+    box.press_sequentially(" but the last")
+    check(qcard.locator(".lcin-note").text_content() == "", "you have looked and are writing: the note goes")
+    n_rep = len(calls["reply"])
+    qcard.locator(".lcin button:has-text('Send')").click()
+    check(until(lambda: calls["reply"][n_rep:] == [("c1d2e3f4", "Yes, all of them but the last")], 5) and calls["asked"][-1] == "q62",
+          f"an edited answer goes at once, to the question on the card ({calls['reply'][n_rep:]}, {calls['asked'][-1:]})")
+    # …but words typed straight on, as it changed, were not written to it
+    ask("Shall I tag it?", "q63")
+    check(until(lambda: "Shall I tag it" in qcard.text_content() and "Answered" not in qcard.text_content(), 12), "another question")
+    qcard.locator("button:has-text('Reply')").click()
+    ask("Shall I delete the tag?", "q64")
+    end = time.time() + 12
+    while time.time() < end and "delete the tag" not in qcard.text_content():
+        box.press_sequentially("ok ")
+        page.wait_for_timeout(150)
+    box.press_sequentially("go")
+    check(qcard.locator(".lcin-note").text_content() == STALE, "still typing as it changed: the note stays")
+    n_rep = len(calls["reply"])
+    qcard.locator(".lcin button:has-text('Send')").click()
+    page.wait_for_timeout(400)
+    check(len(calls["reply"]) == n_rep and box.input_value().endswith("go"), "…and the first Send goes nowhere")
+    box.press("Escape")
+    # the words went nowhere (a failed send, a session at a prompt): kept, with Luke's own line, and no Answered
+    ask("Shall I publish the notes?", "q65")
+    check(until(lambda: "publish the notes" in qcard.text_content(), 12), "another question")
+    undelivered.append("I’m sorry, that didn’t reach Tern Quay.")
+    page.evaluate("document.getElementById('toast').hidden = true")
+    qcard.locator("button:has-text('Reply')").click()
+    box.fill("Yes, but tag it 1.4 first")
+    qcard.locator(".lcin button:has-text('Send')").click()
+    check(until(lambda: box.count() == 1 and qcard.locator(".lcin-note").text_content() == undelivered[0], 6) and box.input_value() == "Yes, but tag it 1.4 first",
+          "not delivered: the words are kept, with why under the box")
+    check(page.is_hidden("#toast") and "Answered" not in qcard.text_content() and qcard.locator("button:has-text('Yes')").is_enabled(), "…said once, and the card is not marked answered")
+    page.screenshot(path=os.path.join(SHOTS, "6d-not-sent.png"))
+    page.wait_for_timeout(1500)
+    check(qcard.locator(".lcin-note").text_content() == undelivered[0], "…and it is still there a moment later")
+    box.press("Escape")
+    qcard.locator("button:has-text('Yes')").click()
+    check(until(lambda: page.is_visible("#toast") and page.text_content("#toast") == undelivered[0], 5) and until(lambda: "Answered" not in qcard.text_content(), 3),
+          "Yes that was not delivered: said (there is no box to say it under), not marked answered")
+    undelivered.clear()
+    ask("Shall I sort the list?", "")
+    check(until(lambda: "sort the list" in qcard.text_content(), 12), "a question without an id")
+    qcard.locator("button:has-text('Yes')").click()
+    check(until(lambda: calls["reply"][-1:] == [("c1d2e3f4", "Yes.")], 5) and calls["asked"][-1] == "", f"the field is always sent, empty here ({calls['asked'][-1:]})")
+    # the same, when only Luke knows it has changed
+    ask("Shall I archive the notes?", "q7")
+    check(until(lambda: "archive the notes" in qcard.text_content() and "Answered" not in qcard.text_content(), 12), "another question")
+    qcard.locator("button:has-text('Reply')").click()
+    box.fill("Only the old ones")
+    ask("Shall I archive the drawings?", "q8", behind=True)
+    qcard.locator(".lcin button:has-text('Send')").click()
+    # changed on purpose (second round): the refusal stands under the box, not in a toast as well
+    check(until(lambda: calls["asked"][-1] == "q7", 5) and until(lambda: qcard.locator(".lcin-note").count() == 1 and qcard.locator(".lcin-note").text_content() == STALE, 5),
+          "a typed reply names the question its box was opened on; refused under the box")
+    check(until(lambda: "archive the drawings" in qcard.text_content() and box.count() == 1 and box.input_value() == "Only the old ones", 5),
+          "refused: the words are back in the box, under the question as it is now")
+    # no answer from Luke: it may have gone, so that is what is said
+    page.route("**/phone/reply", lambda r: r.abort())
+    qcard.locator(".lcin button:has-text('Send')").click()
+    check(until(lambda: box.count() == 1 and "may have gone" in qcard.locator(".lcin-note").text_content(), 5), "no answer: it may have gone, said under the box")
+    check(until(lambda: box.count() == 1 and box.input_value() == "Only the old ones", 3), "…and the words are kept")
+    page.unroute("**/phone/reply")
+    # the question goes while the box is open: the card stays with the words, until closed
+    ask("", "", state="running")
+    check(until(lambda: "isn’t asking" in qcard.text_content(), 14) and box.input_value() == "Only the old ones", "nothing asked any more: said, the words are still there")
+    check("may have gone" in qcard.locator(".lcin-note").text_content(), "…and that they may have gone still stands")
+    page.wait_for_timeout(3000)
+    check(box.count() == 1, "…and they stay")
+    said = convo().count("Tern Quay — answered")
+    qcard.locator("button:has-text('Close')").click()
+    page.wait_for_timeout(150)
+    check(qcard.count() == 0, "Close takes the card away at once")
+    page.wait_for_timeout(3000)
+    check(convo().count("Tern Quay — answered") == said, "…and nothing claims he answered it")
+    # the answer sheet (Projects, Reply…): the same
+    KF = standin.ROWS[0]
+    kf0 = dict(KF)
+    page.click("#tabs button[data-tab=board]")
+    page.wait_for_selector("#p-a1b2c3d4")
+    if "open" not in page.get_attribute("#p-a1b2c3d4", "class").split():
+        page.click("#p-a1b2c3d4 .head")
+    page.click("#p-a1b2c3d4 .q button:has-text('Reply')")
+    page.fill("#ansText", "Only the first one.")
+    ask("Shall I drop both fixes?", "kf2", row=KF)
+    check(until(lambda: "question has changed" in page.text_content("#answerPanel .err"), 12) and page.input_value("#ansText") == "Only the first one.",
+          "the open answer sheet says the question has changed")
+    page.click("#answerPanel button:has-text('Review')")
+    check(until(lambda: "drop both fixes" in page.text_content("#answerPanel"), 6) and page.input_value("#ansText") == "Only the first one."
+          and page.locator("#answerPanel .exact").count() == 0, "Review is refused: the sheet shows the question as it is now and keeps the words")
+    page.click("#answerPanel button:has-text('Review')")
+    check(until(lambda: page.locator("#answerPanel .exact").count() == 1, 6), "…and can then be reviewed")
+    page.click("#answerPanel button:has-text('Cancel')")
+    KF.update(kf0)
+    P._BOARD["t"] = 0
+    # away mode: the server's own sentence, and what it says about the check
+    page.click("#tabs button[data-tab=settings]")
+    AWAY = "Away mode is on, but the check that holds risky commands isn’t set up on this PC."
+    real_away, real_status, fix = luke_remote.set_away, luke_remote.status, [False]
+    luke_remote.set_away = lambda on=None, stay=None, **k: dict(real_away(on, stay), guard=not on, can_install=fix[0], text=AWAY if on else "Away mode is off.")
+    luke_remote.status = lambda *a, **k: (lambda st: dict(st, away=dict(st["away"], guard=not st["away"]["on"])))(real_status(*a, **k))
+    # changed on purpose (round 3): said once, under the switch; no toast with the same sentence
+    was = page.text_content("#toast")
+    page.click("#awayBtn")
+    check(until(lambda: page.text_content("#awaySub") == AWAY, 6), f"away mode: Luke's own reason where Install can't mend it ({page.text_content('#awaySub')})")
+    page.click("#awayBtn")
+    check(until(lambda: page.text_content("#awaySub") == "Risky commands ask you first.", 6), "off again")
+    fix[0] = True
+    page.click("#awayBtn")
+    check(until(lambda: page.text_content("#awaySub").startswith("On, but risky commands won’t wait"), 6) and "Check This PC" not in page.text_content("#awaySub"), f"its check missing: one short line, with no button this phone hasn't got ({page.text_content('#awaySub')})")
+    check(page.text_content("#toast") == was, f"and no toast says it again ({page.text_content('#toast')})")
+    page.click("#awayBtn")
+    until(lambda: page.get_attribute("#awayBtn", "aria-checked") == "false", 6)
+    luke_remote.set_away, luke_remote.status = real_away, real_status
+    page.click("#tabs button[data-tab=luke]")
+    luke_projects.board = real_board
     # back to the stand-in as the rest of the suite expects it
     P.phone_sessions, P.phone_session_answer, luke_remote.reply = real_sessions, real_answer, real_reply
     n_before = page.text_content("#boardCount")
@@ -519,6 +744,8 @@ with sync_playwright() as pw:
     page.goto(APP + "#session=" + "host%3Akf1" + "&answer=1&sig=sig-abc123")
     check(until(lambda: len(standin.CALLS["answer"]) == n_ans + 1 and standin.CALLS["answer"][-1][:3] == ("host:kf1", "sig-abc123", 1), 8),
           "answer from a notification link")
+    # (1.3.1) the page takes one answer at a time: wait for this one to be drawn before the next link
+    until(lambda: "→ Amber" in page.text_content("#msgs"), 5)
     standin.reset_prompt()
     n_ans = len(standin.CALLS["answer"])
     page.goto(APP + "#session=host%3Akf1&answer=2&sig=old-sig")
@@ -675,6 +902,37 @@ with sync_playwright() as pw:
     res = page.locator("#todayBody .cell:has-text('Budget')")
     check(res.count() == 1 and "Done" in res.text_content() and "Copy back at the PC." in res.text_content(), "Results: the workbench job, its state and the note")
     check(page.locator("#todayBody .cell:has-text('02:00 run finished') .word").text_content() == "Finished", "Results: the scheduled run's state word")
+    # a job that was cut off (1.3.1, second round): its reason, not "2 changed", and it can be copied back
+    LOST = {"id": "w9f8e7d", "name": "Accounts", "state": "failed", "created": now - 500, "instruction": "tidy", "files": ["in/a.csv"],
+            "result": {"t": now - 50, "new": [], "changed": ["out/a.csv"]}, "copied_t": None, "line": "my session window closed while it was working",
+            "summary": "1 changed", "session_id": ""}
+    T["jobs"].append(LOST)
+    P.add_feed({"kind": "event", "event": "result", "job_id": "w9f8e7d", "name": "Accounts", "text": "Accounts stopped."}, phone=True)
+    lost = page.locator("#todayBody .cell:has-text('Accounts')")
+    check(until(lambda: lost.count() == 1, 8) and lost.locator(".word").text_content() == "Failed" and "bad" in lost.locator(".word").get_attribute("class")
+          and "My session window closed while it was working" in lost.text_content() and "Copy back at the PC." in lost.text_content(),
+          f"a cut-off job: its reason and the Copy Back note ({lost.text_content() if lost.count() else None})")
+    page.click("#tabs button[data-tab=luke]")
+    lc = page.locator("#cards .lcard.k-result:has-text('Accounts')")
+    check(until(lambda: lc.count() == 1, 8) and "My session window closed" in lc.text_content() and "Copy back at the PC." in lc.text_content(), "…the same on its card")
+    lc.locator(".lcx").evaluate("b => b.click()")
+    T["jobs"].remove(LOST)
+    # the job list could not be read: Today's own rows, with the server's state, never a green Done
+    T["today"]["results"].append({"kind": "workbench", "id": "w9f8e7d", "name": "Accounts", "t": now - 50, "state": "stopped",
+                                  "line": "Stopped: my session window closed while it was working; 1 changed so far", "actions": ["copy_back", "open"]})
+    n_err = len(errors)
+    page.route("**/phone/workbench", lambda r: r.abort())
+    page.goto(APP + "#today")
+    page.reload()
+    check(until(lambda: lost.count() == 1, 10) and lost.locator(".word").text_content() == "Stopped" and "bad" in lost.locator(".word").get_attribute("class")
+          and "My session window closed" in lost.text_content() and "Copy back at the PC." in lost.text_content(),
+          f"without the job list: Stopped, in red, and why ({lost.text_content() if lost.count() else None})")
+    page.unroute("**/phone/workbench")
+    errors[n_err:] = [e for e in errors[n_err:] if "ERR_FAILED" not in e]              # that list, refused on purpose
+    T["today"]["results"].pop()
+    page.goto(APP + "#today")
+    page.reload()
+    check(until(lambda: page.locator("#todayBody .cell:has-text('02:00 run finished')").count() == 1 and lost.count() == 0, 10), "Today again")
     check(page.locator("#todayBody .cell:has-text('02:00 run finished') button:has-text('Open Session')").count() == 1, "Results: Open Session while it is open")
     check("Rewrote the planner's tests." in body(), "what happened while you were away")
     check("message bodies never" in body(), "the privacy line")
@@ -768,6 +1026,15 @@ with sync_playwright() as pw:
         check(now[0] == 0 and now[1] != was, f"reduced motion: a fold opens (or closes) at once, with no glide ({was} -> {now})")
     page.emulate_media(reduced_motion="no-preference")
 
+    # ---------------------------------------------------------------- (1.3.1) Luke's line as a list: drawn as one, as text only
+    P.add_feed({"kind": "luke", "text": "Three things are on your list.\n- call the **garage**\n- <b>paper</b>\n- book the boiler", "turn": "tlist"}, phone=True)
+    check(until(lambda: page.locator("#convo .msg.luke .text.md li").count() == 3, 8), "a list from Luke is drawn as a list")
+    lst = page.evaluate("[...document.querySelectorAll('#convo .msg.luke .text.md')].pop().innerHTML")
+    check("<b>garage</b>" in lst and "&lt;b&gt;paper&lt;/b&gt;" in lst and "<p>Three things are on your list.</p>" in lst,
+          f"bold drawn, markup kept as text ({lst[:160]})")
+    P.add_feed({"kind": "luke", "text": "Plain - not a list.", "turn": "tplain"}, phone=True)
+    check(until(lambda: page.locator("#convo .msg.luke .text:not(.md):has-text('Plain - not a list.')").count() == 1, 8), "a plain line stays plain text")
+
     width = page.evaluate("document.documentElement.scrollWidth")
     check(width <= 360, f"no sideways scroll at 360 px ({width})")
     small = page.evaluate("""[...document.querySelectorAll('button')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44)
@@ -777,7 +1044,8 @@ with sync_playwright() as pw:
 
 # The browser logs every non-2xx answer as a console error; two were asked for on purpose (no pairing code open: 410;
 # a stale notification: 409). Anything else is a real error.
-EXPECTED = ["status of 410", "status of 409", "status of 409", "status of 409", "status of 500"]     # + a refused connection toggle (1.3)     # + a refused press and a refused reply (2026-12-18)
+EXPECTED = ["status of 410", "status of 409", "status of 409", "status of 409", "status of 500"] + [
+    "status of 409"] * 5 + ["net::ERR_FAILED"]     # + three changed questions, two not delivered and one lost reply (1.3.1)     # + a refused connection toggle (1.3)     # + a refused press and a refused reply (2026-12-18)
 for e in list(errors):
     hit = next((x for x in EXPECTED if e.startswith("Failed to load resource") and x in e), None)
     if hit:

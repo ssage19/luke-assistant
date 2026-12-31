@@ -4,7 +4,7 @@
    The header is ONE row (2026-12-19): [logo] ── his voice line ── date · Away · Voice · Clear · Alerts · Settings.
    ----------------------------------------------------------------------------------------------------- */
 .app{position:relative; display:grid; grid-template-columns:minmax(0,1fr) var(--desk-w); grid-template-rows:auto minmax(0,1fr);
-  height:100vh; height:100dvh; background:var(--bg)}
+  height:100vh; height:calc(100dvh / var(--zoom,1)); background:var(--bg)}   /* Luke's own zoom (45-zoom.js) does not scale vh and vw: divide each by --zoom */
 
 .top{grid-column:1 / -1; position:relative; z-index:10; background:var(--glass-bg); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px)}
 .toprow{display:flex; align-items:center; gap:var(--s4); height:var(--top-h); padding:0 var(--s4) 0 var(--s5)}

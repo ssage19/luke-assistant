@@ -1,0 +1,46 @@
+/* -----------------------------------------------------------------------------------------------------
+   EASIER SETUP (1.3.1). What the email address and a pasted calendar link found (46-mail-calendar-setup.js),
+   Today's "Getting set up" card (56-setup-check.js) and Settings › Advanced › Check This PC (57-pc-fixes.js).
+   Status words in --green-text / --red-text / --orange-text with the words themselves saying it too (colour
+   never alone); 44 px targets.
+   ----------------------------------------------------------------------------------------------------- */
+.cnfound[hidden],.pcfixes[hidden]{display:none!important}
+.cnfound{display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin:-2px 0 var(--s2); padding:var(--s1) 0 var(--s1) var(--s3);
+  border-left:3px solid var(--separator)}
+.cnfoundst{font:500 var(--t-footnote)/18px var(--font); color:var(--label)}
+.cnfoundst.ok{color:var(--green-text)}
+.cnfoundst.bad{color:var(--red-text)}
+.cnfoundst.warn{color:var(--orange-text)}
+.cnfoundhelp{font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.cnfound .cnapppw{min-height:44px; margin-top:2px}
+.cnwhere{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s2); margin:0 0 var(--s2); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.cnwhere .cnwherebtn{min-height:44px}
+
+/* Today: Getting set up */
+.tdsethead{display:flex; align-items:center; gap:var(--s2); padding:0 var(--s1)}
+.tdsethead .tdh{flex:1 1 auto; padding:0}
+.tdsetn{font:500 var(--t-caption)/16px var(--font); color:var(--label-2); font-variant-numeric:tabular-nums}
+.tdsethide{min-height:44px; padding:0 var(--s2); color:var(--accent-text); font:500 var(--t-footnote)/18px var(--font); cursor:pointer}
+.tdsethide:hover{text-decoration:underline; text-underline-offset:3px}
+.tdsethide:focus-visible{outline:3px solid var(--ring); outline-offset:1px; border-radius:var(--r-sm)}
+.tdsetrow{grid-template-columns:32px minmax(0,1fr) auto; column-gap:var(--s2); padding-left:var(--s3)}
+.tdsetrow > .tdsetmark{grid-row:1 / span 2; align-self:center; display:grid; place-items:center; color:var(--label-2)}
+.tdsetrow > .tdmain,.tdsetrow > .tdsub{grid-column:2}
+.tdsetrow > .tdsetgo{grid-column:3; grid-row:1 / span 2; align-self:center; min-height:44px; white-space:nowrap}
+.tdsetrow > .tdsetgo:disabled{opacity:.6; cursor:default}
+.tdsetrow.done > .tdsetmark{color:var(--green-text)}
+.tdsetrow.done .tdtitle{font-weight:500; color:var(--label-2)}
+.tdsetmark svg.i{width:22px; height:22px}
+@media (max-width:420px){
+  .tdsetrow{grid-template-columns:32px minmax(0,1fr)}
+  .tdsetrow > .tdsetgo{grid-column:2; grid-row:auto; justify-self:start; margin-top:var(--s1)}
+}
+
+/* Settings › Advanced › Check This PC */
+.pcfixes{margin-top:var(--s2)}
+.pcfix{display:flex; flex-direction:column; align-items:flex-start; gap:4px}
+.pcfixwhat{font:600 var(--t-subhead)/20px var(--font); color:var(--label)}
+.pcfix .pcfixgo{min-height:44px; margin-top:2px}
+.pcfixhow{color:var(--label)}
+.pcfixes .foot.ok,.pcfixst.ok{color:var(--green-text)}
+.pcfixes .foot.bad,.pcfixst.bad{color:var(--red-text)}

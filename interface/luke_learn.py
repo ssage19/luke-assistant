@@ -17,15 +17,18 @@ sentence asked for it to be remembered.
 
 When: no turn for PAUSE_S (PC or phone), new turns since the last pass, a window in use or a phone paired, the provider
 is Claude (claude_code or anthropic_api: the words go where every reply already goes), at most MAX_PASSES_HOUR an hour.
+What is said while anyone else answers is passed over for good (1.3.1): the cursor moves past it, so a later switch to
+Claude never sends it there.
 """
 import json
-import os
 import re
 import sys
 import threading
 import time
 import uuid
 from pathlib import Path
+
+import luke_persist
 
 HERE = Path(__file__).resolve().parent
 MEM_FILE = HERE / "luke_memory.json"
@@ -87,18 +90,11 @@ def load():
 
 
 def _restrict(p):
-    try:
-        import luke_persist
-        luke_persist.restrict(p)
-    except Exception:  # noqa: BLE001
-        pass
+    luke_persist.restrict(p)                   # never raises
 
 
 def _write(notes):
-    tmp = MEM_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(notes, indent=1, ensure_ascii=False), encoding="utf-8")
-    _restrict(tmp)                    # a rename carries the new file's mode: limit it before
-    os.replace(tmp, MEM_FILE)
+    luke_persist.write_json(MEM_FILE, notes, ascii=False, private=True)
 
 
 def _cap(notes):
@@ -381,6 +377,29 @@ def provider_ok():
         return False
 
 
+def claude_answers():
+    """Is Claude the one chosen to answer? None when it cannot be told."""
+    try:
+        import luke_prefs
+        return luke_prefs.get("provider") in ("claude_code", "anthropic_api")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def pass_over():
+    """While anyone but Claude answers, the turns so far are never looked at: they were not said to Claude."""
+    if claude_answers() is False:
+        last = max(_STATE["last_turn"], _last_turn_on_disk())
+        if last > _STATE["cursor"]:
+            _set_cursor(last)
+
+
+def provider_changed(old, new):
+    """luke_setup switched who answers: everything up to now was said to the old one."""
+    if old not in ("claude_code", "anthropic_api"):
+        _set_cursor(time.time())
+
+
 def in_use():
     """A window of Luke's in use (as for board summaries) or a phone paired."""
     srv = sys.modules.get("luke_server") or sys.modules.get("__main__")
@@ -508,6 +527,7 @@ def stats_part():
 def on_turn(row):
     """Every turn (PC and phone), after it is written: the pause clock restarts and memories the reply used are marked."""
     _STATE["last_turn"] = float(row.get("t") or time.time())
+    pass_over()
     try:
         if row.get("reply"):
             mark_used(row["reply"])
@@ -520,10 +540,7 @@ def _save_state():
     if not _STATE["on"]:
         return
     try:
-        tmp = STATE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"cursor": _STATE["cursor"], "passes": _STATE["passes"][-10:]}), encoding="utf-8")
-        _restrict(tmp)
-        os.replace(tmp, STATE_FILE)
+        luke_persist.write_json(STATE_FILE, {"cursor": _STATE["cursor"], "passes": _STATE["passes"][-10:]}, indent=None, private=True)
     except OSError as e:
         log(f"state: {e}")
 
@@ -541,6 +558,7 @@ def enable(state_file=None):
     except (OSError, ValueError):
         _STATE["cursor"] = time.time()
         _save_state()
+    pass_over()
     try:
         if MEM_FILE.exists():
             _restrict(MEM_FILE)
@@ -552,6 +570,7 @@ def _loop():
     while True:
         time.sleep(TICK_S)
         try:
+            pass_over()
             ok, _ = due()
             if ok:
                 run_pass()

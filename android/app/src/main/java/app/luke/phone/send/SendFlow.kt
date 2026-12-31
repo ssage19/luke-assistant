@@ -29,7 +29,8 @@ class SendFlow(private val api: SendApi, private val now: () -> Long = System::c
         data class Confirm(val project: Project, val question: String, val prepared: Prepared, val until: Long) : State()
         data class Sending(val prepared: Prepared) : State()
         data class Sent(val name: String, val text: String) : State()
-        data class Failed(val project: Project?, val question: String, val text: String, val message: String) : State()
+        /** [stale]: refused because the project asks something else by now ([refresh] brings the question up to date). */
+        data class Failed(val project: Project?, val question: String, val text: String, val message: String, val stale: Boolean = false) : State()
     }
 
     var state: State = State.Idle
@@ -66,9 +67,29 @@ class SendFlow(private val api: SendApi, private val now: () -> Long = System::c
 
     fun cancel() { state = State.Idle }
 
+    /** After a refusal because the question has changed: the project as the board has it [now], your words kept. */
+    fun refresh(now: Project?) {
+        val s = state as? State.Failed ?: return
+        if (!s.stale || now == null || now.id != s.project?.id) return
+        val qs = now.questions
+        state = s.copy(project = now, stale = false,
+            question = qs.mapIndexed { i, q -> if (qs.size > 1) "${i + 1}. $q" else q }.joinToString(" "))
+    }
+
+    companion object {
+        /** The board shows another question than the one [project]'s answer was opened on. */
+        fun changed(project: Project?, board: List<Project>): Boolean {
+            if (project == null || project.askId.isBlank()) return false
+            val now = board.firstOrNull { it.id == project.id } ?: return false
+            return now.askId != project.askId
+        }
+    }
+
     /** Step one. Blocking (call off the main thread). */
     fun prepare() {
-        val s = state as? State.Draft ?: return
+        // a refused answer can be reviewed again as it stands (1.3.1: it had to be edited first)
+        val s = state as? State.Draft
+            ?: (state as? State.Failed)?.let { f -> f.project?.takeIf { it.answerable }?.let { State.Draft(it, f.question, f.text) } } ?: return
         if (s.text.isBlank()) { state = State.Failed(s.project, s.question, s.text, "There is nothing to send."); return }
         state = State.Preparing(s.project, s.question, s.text)
         state = try {
@@ -79,7 +100,7 @@ class SendFlow(private val api: SendApi, private val now: () -> Long = System::c
                 State.Confirm(s.project, p.target.question.ifBlank { s.question }, p, now() + (p.expiresIn.coerceIn(5, 600) - 3) * 1000L)
             }
         } catch (e: ApiException) {
-            State.Failed(s.project, s.question, s.text, e.message)
+            State.Failed(s.project, s.question, s.text, e.message, e.error == "stale")
         } catch (e: Exception) {
             State.Failed(s.project, s.question, s.text, "Could not reach Luke: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -106,7 +127,7 @@ class SendFlow(private val api: SendApi, private val now: () -> Long = System::c
             else State.Failed(s.project, s.question, s.prepared.text, "Luke did not send it.")
             r.ok
         } catch (e: ApiException) {
-            state = State.Failed(s.project, s.question, s.prepared.text, e.message); false
+            state = State.Failed(s.project, s.question, s.prepared.text, e.message, e.error == "stale"); false
         } catch (e: Exception) {
             state = State.Failed(s.project, s.question, s.prepared.text,
                 "Could not reach Luke; it may or may not have been sent. Check the board. (${e.message ?: e.javaClass.simpleName})")

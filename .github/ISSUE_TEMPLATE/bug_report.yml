@@ -5,8 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time. Please don't paste your profile, keys, or recordings here.
-        The diagnostics below already have your name, folders, project names and addresses taken out.
+        Thanks for taking the time. Please don't paste your profile, keys, or recordings here, and don't attach
+        Luke's log: it can name your projects.
+        The diagnostics below keep only Luke's own wording, versions and counts; everything else is left out.
   - type: textarea
     id: what
     attributes:

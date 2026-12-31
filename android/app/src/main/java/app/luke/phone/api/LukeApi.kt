@@ -86,8 +86,11 @@ class LukeApi(
 
     // ---------------------------------------------------------------- remote access (2026-12-16)
     fun inbox(): Inbox = get("inbox")
-    fun reply(projectId: String, text: String): Done =
-        post("reply", buildJsonObject { put("project_id", projectId); put("text", text.trim().take(2000)) }.toString())
+    /** Your answer to a project's question. [askId]: the question it was given to; Luke refuses it (409 stale) when the
+     *  project asks something else by now. It is always sent; "" = it answers no question (a run that has finished). */
+    fun reply(projectId: String, text: String, askId: String = ""): Done = post("reply", buildJsonObject {
+        put("project_id", projectId); put("text", text.trim().take(2000)); put("ask_id", askId)
+    }.toString())
     fun interrupt(id: String): Done = post("session/interrupt", buildJsonObject { put("id", id) }.toString())
     fun endSession(id: String): Done = post("session/end", buildJsonObject { put("id", id) }.toString())
     fun changes(projectId: String): Changes = get("changes?project_id=${enc(projectId)}")
@@ -223,7 +226,7 @@ class LukeApi(
             "permission_wait" -> "It is waiting for permission. Allow it at the PC."
             "not_linked" -> "That session is not linked to Luke. Answer it at the PC."
             "several_sessions" -> "More than one session is open there. Answer it at the PC."
-            "stale" -> "That question has changed."
+            "stale" -> "That question has changed. Look at it again before you answer."
             "no_ack" -> "The session did not confirm it received the message."
             "busy" -> "Luke is still answering."
             "not_found" -> "That session is not open any more."

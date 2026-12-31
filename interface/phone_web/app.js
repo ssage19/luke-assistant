@@ -218,7 +218,7 @@
     slow_down: 'Too many requests. Wait a moment.', expired: 'The confirmation ran out. Review it again.',
     used: 'That confirmation was already used.', mismatch: 'The text changed after review. Review it again.',
     permission_wait: 'It is waiting for permission. Answer it in Sessions.', not_linked: 'That session is not linked to Luke.',
-    stale: 'That question has changed.', no_ack: 'The session did not confirm it received the message.',
+    stale: 'That question has changed. Look at it again before you answer.', no_ack: 'The session did not confirm it received the message.',
     busy: 'Luke is still answering.', not_found: 'That session is not open any more.',
     gone: 'That question is no longer on its screen.', changed: 'The question on its screen has changed. Look again.',
     origin: 'This page may only be opened from Luke\'s own address.',
@@ -252,6 +252,10 @@
     const t = await r.text();
     return t ? JSON.parse(t) : {};
   }
+  /** No word from Luke himself (no connection, or the network's own error page): something posted may still have arrived,
+      so nothing says it was not sent (1.3.1). */
+  const noWord = (e) => !(e instanceof ApiError) || e.status === 0 || /^http_5/.test(e.error);
+  const notSent = (e, name) => noWord(e) ? 'Luke didn’t answer, so that may have gone to ' + name + '. Check there before you send it again.' : e.message;
   /** -> true when the phone was unpaired (callers stop). */
   function failed(e, quiet) {
     if (!e || e.name === 'AbortError') return false;
@@ -556,7 +560,8 @@
     const ev = (re) => items.some((i) => i.kind === 'event' && re.test(i.event || ''));
     if (ev(/^(?:reminder|missed|task)$/)) refreshTasks();           // a reminder's card comes from the list itself
     if (ev(/^result$/)) { refreshWorkbench(); refreshSchedule(); }
-    if (S.tab === 'luke') { renderCards(); renderConvo(); renderLive(); scrollEnd(); }
+    // (1.3.1) not while you write in a card's Reply box: the line about its new question threw you away from it
+    if (S.tab === 'luke') { renderCards(); renderConvo(); renderLive(); if (!(document.activeElement && document.activeElement.closest('.lcreply'))) scrollEnd(); }
     counts();
   }
   const EVENTS = {
@@ -666,12 +671,12 @@
     } else if (it.kind === 'luke') {
       // Luke: a blue-into-cyan rail on the left under a small blue LUKE
       node = h('div', { class: 'msg luke', 'data-seq': it.seq, 'data-raw': it.text || '' }, h('div', { class: 'who' }, h('span', { class: 'wn', text: 'Luke' }),
-        it.turn ? phoneMark('to') : null, when), h('div', { class: 'text', text: it.text }));
+        it.turn ? phoneMark('to') : null, when), lukeText(it.text));
       if (it.event === 'reply' && it.project_id) node.append(actRow('Open Session', () => openSessionFor(it.project_id)));
     } else if (it.kind === 'event' && LUKE_EVENTS.has(it.event)) {
       // 1.3: the brief, "Continue X on your phone" and a scheduled run's result: Luke's lines, with Open Session
       node = h('div', { class: 'msg luke', 'data-seq': it.seq, 'data-raw': it.text || '' }, h('div', { class: 'who' }, h('span', { class: 'wn', text: 'Luke' }), when),
-        h('div', { class: 'text', text: it.text || '' }));
+        lukeText(it.text || ''));
       const sid = it.event === 'handoff' ? it.session_id : it.event === 'result' && it.run_id ? runSession(it.run_id) : '';
       if (sid) node.append(actRow('Open Session', () => openSession(sid)));
       else if (it.event === 'handoff' && it.project_id) node.append(actRow('Show Project', () => openProject(it.project_id)));
@@ -776,10 +781,13 @@
       if (c === ';' || c === '\n') { push(); i++; continue; }
       cur += c; i++;
     }
-    push(); return out.slice(0, 12);
+    push(); return out;                                    // all of them (1.3.1): what is left out would be allowed unseen
   }
   const NUMW = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
   const numWord = (n) => NUMW[n] || String(n);
+  /** (1.3.1) Luke could not read the whole command: it is not allowed from here, only declined in its session */
+  const CUT = 'Only the first part of this command fits here. Allow it at the PC.';
+  const allows = (p, o) => p.kind === 'permission' && !/^no\b/i.test(String(o.label || ''));
   const PKIND = { trust: 'Trust this folder?', plan: 'Approve the plan?', resume: 'Resume the conversation?', permission: 'Permission', ask: 'A question', question: 'A question' };
   const CARD_ORDER = { perm: 0, ask: 1, reminder: 2, prompt: 3, question: 4, window: 5, result: 6, usage: 7, done: 8 };     // the PC's order (1.3)
   const RESULT_MS = 12 * 3600000;
@@ -803,9 +811,9 @@
       const opts = optsOf(p);
       if (p.kind === 'permission') {
         const cmds = splitCmds(p.command);
-        const yes = opts.find((o) => o.n === 1 && /^yes\b/i.test(o.label)) || opts.find((o) => /^yes\b/i.test(o.label));
-        const no = opts.slice().reverse().find((o) => /^no/i.test(o.label));
-        out.set(k, Object.assign(base, { kind: 'perm', word: 'Permission', cmds, yes, no, text: cmds.length ? '' : (p.title || p.question || ''),
+        const yes = p.cut ? null : opts.find((o) => o.n === 1 && /^yes\b/i.test(o.label)) || opts.find((o) => /^yes\b/i.test(o.label));
+        const no = p.cut ? null : opts.slice().reverse().find((o) => /^no/i.test(o.label));
+        out.set(k, Object.assign(base, { kind: 'perm', word: 'Permission', cmds, yes, no, note: p.cut ? CUT : '', text: cmds.length ? '' : (p.title || p.question || ''),
           title: cmds.length > 1 ? `${name} wants to run ${numWord(cmds.length)} commands` : cmds.length ? `${name} wants to run a command` : `${name} wants your permission` }));
         continue;
       }
@@ -850,11 +858,10 @@
       if (i.kind !== 'event' || i.event !== 'result' || !i.job_id || now - (i.t || 0) * 1000 > RESULT_MS) continue;
       const k = 'w:' + i.job_id, j = jobs.get(i.job_id);
       if (dismissed().has(k) || (j && j.state !== 'done' && j.state !== 'failed')) continue;
-      const name = i.name || (j && j.name) || 'A job', res = (j && j.result) || {};
+      const name = i.name || (j && j.name) || 'A job';
       const sid = j && j.session_id && S.sessions.some((x) => x.id === j.session_id) ? j.session_id : '';
       out.set(k, { key: k, dk: k, kind: 'result', name, dismiss: true, sid, open: !!sid,
-        title: name + (j && j.state === 'failed' ? ' didn’t finish' : ' is done'), text: (j && (j.summary || j.line)) || i.text || '',
-        note: (res.new || []).length || (res.changed || []).length ? 'Copy back at the PC.' : '' });
+        title: name + (j && j.state === 'failed' ? ' didn’t finish' : ' is done'), text: (j && wbLine(j)) || i.text || '', note: j ? wbNote(j) : '' });
     }
     // 3. the account's usage: Claude Code's own line, once for every session that shows it (3 hours)
     const lim = S.feed.slice().reverse().find((i) => i.kind === 'event' && i.event === 'limit' && now - (i.t || 0) * 1000 < USAGE_MS);
@@ -871,7 +878,12 @@
     }
     return out;
   }
-  function cardSig(c) { const pr = S.pressed.get(c.key); return JSON.stringify([c.kind, c.title, c.text, c.note, c.cmds, c.qs, (c.opts || []).map((o) => o.n + o.label), c.sig, c.yesno, !!c.free, pr ? pr.what : '']); }
+  /** (1.3.1) which prompt or question a card is about. An answer, and the mark a press leaves, belong to that one: never
+      to whatever the same project asks next. */
+  function askOf(c) { return c.kind === 'question' ? 'q:' + (c.ask || '') : c.kind === 'perm' || c.kind === 'ask' || c.kind === 'prompt' ? 's:' + (c.sig || '') : ''; }
+  function markOf(c) { const m = S.pressed.get(c.key); return m && (!m.id || m.id === askOf(c)) ? m : null; }
+  const takesWords = (c) => !c.over && ((c.kind === 'question' && !!c.pid) || (c.kind === 'ask' && !!c.sid && !!c.free));
+  function cardSig(c) { const pr = markOf(c); return JSON.stringify([c.kind, c.title, c.text, c.note, c.cmds, c.qs, (c.opts || []).map((o) => o.n + o.label), c.sig, c.ask, c.yesno, !!c.free, !!c.over, pr ? pr.what : '']); }
   /** (2026-12-19) the cards glide to their new places when one resolves or moves (4. filter reflow), and the strip's
       height eases so the conversation below slides instead of jumping */
   function renderCards(noEase) {
@@ -890,17 +902,24 @@
       let el = S.cardEls.get(k);
       if (!el) { el = h('div', { class: 'lcard', 'data-key': k, 'data-flip': k }); S.cardEls.set(k, el); host.append(el);
         if (S.primed && motion()) { el.classList.add('wipe'); el.addEventListener('animationend', () => el.classList.remove('wipe'), { once: true }); } }
+      const m = S.pressed.get(k);
+      if (m && !markOf(c)) { S.pressed.delete(k); if (m.sent) addQuiet(m.line); else m.dropped = true; }     // it asks something new: this one is live
       cardFill(el, c);
     }
     for (const [k, el] of [...S.cardEls]) {
       if (model.has(k)) continue;
+      const box = el._reply;                 // (1.3.1) words you have written are never taken away with the card
+      if (box && (box.sending || box.inp.value.trim())) {
+        if (!box.sending) cardFill(el, Object.assign({}, el._c, { over: true, title: el._c.name + ' isn’t asking that any more', note: 'Your words are still here.' }));
+        continue;
+      }
       const g = S.cardGone.get(k);
       if (g == null) { S.cardGone.set(k, now); clearTimeout(S.timers.cards); S.timers.cards = setTimeout(renderCards, CARD_GONE_MS + 150); continue; }
       if (now - g < CARD_GONE_MS) continue;
       S.cardGone.delete(k); S.cardEls.delete(k); delete S.cardFirst[k];
       const c = el._c, pr = S.pressed.get(k); S.pressed.delete(k); el.remove();
       // (the line's own time sits beside it)
-      if (pr && pr.noLine) { /* its own line (with Undo) is already there */ }
+      if ((pr && pr.noLine) || (c && c.over)) { /* its own line (with Undo) is already there; or its title said it had gone */ }
       else if (c && c.kind === 'reminder') addQuiet(`${c.name} — ${pr && pr.what ? pr.what : c.goneWhat}`);
       else if (c && c.resolves) addQuiet(`${c.name} — ${pr && pr.what ? pr.what : c.kind === 'perm' ? 'permission answered' : 'answered'}`);
       else if (c && c.kind === 'done') addQuiet(`${c.name} — finished`);
@@ -925,9 +944,12 @@
   }
   function cardFill(el, c) {
     el._c = c; const sig = cardSig(c); if (el._sig === sig) return;
-    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;      // not while you type in it
-    el._sig = sig;
-    const pr = S.pressed.get(c.key), wipe = el.classList.contains('wipe');
+    const pr = markOf(c), wipe = el.classList.contains('wipe'), box = el._reply, about = askOf(c) + (c.over ? ' over' : '');
+    // not while you write in it, unless it asks something else by now (1.3.1: the old question used to stay on screen)
+    if (box && el.contains(box.f) && !pr && el._about === about) return;
+    el._sig = sig; el._about = about;
+    const at = box && box.inp === document.activeElement ? [box.inp.selectionStart, box.inp.selectionEnd] : null;
+    const moved = !!box && (c.over || box.id !== askOf(c));
     el.className = 'lcard k-' + c.kind + (wipe ? ' wipe' : '') + (pr ? ' answered' : '');
     el.setAttribute('role', 'group'); el.setAttribute('aria-label', (c.kind === 'reminder' ? 'Reminder: ' : '') + c.title);
     el.replaceChildren();
@@ -937,33 +959,35 @@
       onclick: () => { dismiss(c.dk || c.key); S.cardGone.set(c.key, 0); renderCards(); } }));
     el.append(head);
     if (c.cmds && c.cmds.length) {
-      // the first command shown; the others behind "+n more" (2026-12-19)
-      const ol = h('ol', { class: 'lccmds' }); c.cmds.forEach((cm, i) => { const li = setLong(h('li'), cm, { fit: true }); li.hidden = i > 0; ol.append(li); });
+      // the first command and the last (the one that matters is often at the end); those between behind "+n more"
+      const n = c.cmds.length, mid = (i) => i > 0 && i < n - 1;
+      const ol = h('ol', { class: 'lccmds' }); c.cmds.forEach((cm, i) => { const li = setLong(h('li', { value: i + 1 }), cm, { fit: true }); li.hidden = mid(i); ol.append(li); });
       el.append(ol);
-      if (c.cmds.length > 1) {
-        const more = h('button', { class: 'ltb lcmore', type: 'button', 'aria-expanded': 'false', text: '+' + (c.cmds.length - 1) + ' more' });
+      if (n > 2) {
+        const more = h('button', { class: 'ltb lcmore', type: 'button', 'aria-expanded': 'false', text: '+' + (n - 2) + ' more' });
         more.addEventListener('click', () => {
           const on = more.getAttribute('aria-expanded') !== 'true';
-          glide(ol, (v) => [...ol.children].forEach((li, i) => { if (i) li.hidden = !v; }), on);
-          more.setAttribute('aria-expanded', on ? 'true' : 'false'); more.textContent = on ? 'Less' : '+' + (c.cmds.length - 1) + ' more';
+          glide(ol, (v) => [...ol.querySelectorAll('li[value]')].forEach((li, i) => { if (!mid(i)) return; li.hidden = !v; const t = li.querySelector('.ltx'), b = li.querySelector('.ltb'); if (v && !li.classList.contains('open')) b.hidden = t.scrollWidth <= t.clientWidth + 1; }), on);     // More only where a line is cut: it could not be measured while hidden
+          more.setAttribute('aria-expanded', on ? 'true' : 'false'); more.textContent = on ? 'Less' : '+' + (n - 2) + ' more';
         });
-        el.append(more);
+        ol.insertBefore(h('li', { class: 'lcgap' }, more), ol.lastChild);
       }
     }
     if (c.text) el.append(setLong(h('div', { class: 'lcq' }), c.text, { max: 140 }));
     if (c.qs) { const box = h(c.qs.length > 1 ? 'ol' : 'div', { class: 'lcqs' }); for (const q of c.qs) box.append(setLong(h(c.qs.length > 1 ? 'li' : 'div', { class: 'lcq' }), q, { max: 140 })); el.append(box); }
     if (c.note) el.append(h('div', { class: 'lcnote', text: c.note }));
-    const row = h('div', { class: 'lcacts' });
+    const row = h('div', { class: 'lcacts' }); el._row = row;
     const btn = (label, cls, go, desc) => { const b = h('button', { class: 'btn small' + (cls ? ' ' + cls : ''), type: 'button', text: label, 'aria-label': desc || null }); b.disabled = !!pr; b.addEventListener('click', () => { if (!b.disabled) go(b); }); row.append(b); return b; };
-    if (c.kind === 'perm' && c.sid) {
+    if (c.over) { /* nothing to answer any more */ }
+    else if (c.kind === 'perm' && c.sid) {
       if (c.yes) btn('Allow', 'prominent', () => cardPress(c, c.yes, 'allowed'), `Allow: press ${c.yes.n} (${c.yes.label}) in ${c.name}`);
       if (c.no) btn('Deny', 'danger', () => cardPress(c, c.no, 'denied'), `Deny: press ${c.no.n} (${c.no.label}) in ${c.name}`);
     }
-    if ((c.kind === 'ask' || c.kind === 'prompt') && c.sid) (c.opts || []).forEach((o, i) => btn(o.label || String(o.n), i === 0 && c.kind === 'ask' ? 'prominent' : '', () => cardPress(c, o, 'answered “' + o.label + '”'), `Answer ${c.name}: ${o.label}`));
-    if (c.kind === 'ask' && c.sid && c.free) btn('Reply…', '', () => cardReplyBox(c, el, row));
-    if (c.kind === 'question') {
+    if (!c.over && (c.kind === 'ask' || c.kind === 'prompt') && c.sid) (c.opts || []).forEach((o, i) => btn(o.label || String(o.n), i === 0 && c.kind === 'ask' ? 'prominent' : '', () => cardPress(c, o, 'answered “' + o.label + '”'), `Answer ${c.name}: ${o.label}`));
+    if (c.kind === 'ask' && takesWords(c)) btn('Reply…', 'reply', () => cardReplyBox(c, el));
+    if (c.kind === 'question' && !c.over) {
       if (c.yesno) { btn('Yes', 'prominent', () => cardAnswer(c, 'Yes.')); btn('No', '', () => cardAnswer(c, 'No.')); }
-      btn('Reply…', c.yesno ? '' : 'prominent', () => cardReplyBox(c, el, row));
+      btn('Reply…', 'reply' + (c.yesno ? '' : ' prominent'), () => cardReplyBox(c, el));
     }
     if (c.kind === 'reminder') {
       btn('Done', 'prominent', () => taskPress(c, 'done', {}), `Mark “${c.title}” done`);
@@ -973,45 +997,102 @@
     }
     if (c.open && c.sid) btn(c.kind === 'result' ? 'Open Session' : 'Open', 'plain', () => openSession(c.sid), 'Open ' + c.name + '’s session');
     if ((c.kind === 'window' || (c.kind === 'perm' && !c.sid)) && c.pid) btn('Show', 'plain', () => openProject(c.pid), 'Show ' + c.name + ' in Projects');
+    if (moved && !pr) btn('Close', 'plain', () => { el._reply = null; el._sig = ''; el._about = ''; if (c.over) S.cardGone.set(c.key, 0); renderCards(); }, 'Close your answer to ' + c.name);
     if (row.childNodes.length) el.append(row);
+    if (box && !box.sending && !pr) {                    // the box you had open, with your words in it
+      if (c.over ? box.said() === FRIENDLY.stale : moved && !box.said()) box.say(c.over ? '' : FRIENDLY.stale);
+      box.go.disabled = !takesWords(c);
+      el.insertBefore(box.f, row.parentNode === el ? row : null);
+      if (at) { box.inp.focus({ preventScroll: true }); try { box.inp.setSelectionRange(at[0], at[1]); } catch (_) { /* none */ } }
+    }
   }
   // Optimistic: the card says "· Answered" at once and its buttons go; it corrects itself if the answer did not take.
   function cardMark(c, what) {
-    S.pressed.set(c.key, { what, t: Date.now() });
-    const el = S.cardEls.get(c.key); if (el) { el._sig = ''; cardFill(el, c); pulse(el); }
+    const m = { what, t: Date.now(), id: askOf(c), line: c.name + ' — ' + what };
+    S.pressed.set(c.key, m);
+    const el = S.cardEls.get(c.key); if (el) { el._sig = ''; cardFill(el, el._c); if (markOf(el._c)) pulse(el); }
     if (S.tab === 'board') renderBoard();
-    setTimeout(() => { const p = S.pressed.get(c.key); if (p && Date.now() - p.t >= CARD_PRESS_MS - 50) cardUnmark(c); }, CARD_PRESS_MS);
+    setTimeout(() => { if (S.pressed.get(c.key) === m) cardUnmark(c, m); }, CARD_PRESS_MS);
+    return m;
   }
-  function cardUnmark(c) { S.pressed.delete(c.key); const el = S.cardEls.get(c.key); if (el) el._sig = ''; renderCards(); if (S.tab === 'board') renderBoard(); }
+  /** it went: the mark stands, an unsent answer to the same question is let go */
+  function cardSent(c, m) {
+    m.sent = true; if (m.dropped) addQuiet(m.line);
+    const el = S.cardEls.get(c.key); if (el && el._reply && el._reply.id === m.id) el._reply = null;
+  }
+  /** it did not: only its own mark is taken back (another question's may stand there by now) */
+  function cardUnmark(c, m) {
+    if (S.pressed.get(c.key) === m) S.pressed.delete(c.key);
+    const el = S.cardEls.get(c.key); if (el) el._sig = '';
+    renderCards(); if (S.tab === 'board') renderBoard();
+  }
   async function cardPress(c, o, what) {
-    cardMark(c, what);
-    try { await api('POST', 'session/answer', { id: c.sid, sig: c.sig, n: o.n }); }
-    catch (e) { cardUnmark(c); if (!failed(e, true)) toast(c.name + ': nothing was pressed — ' + (e.message || 'Luke did not answer.'), true); }
+    const m = cardMark(c, what);
+    try { await api('POST', 'session/answer', { id: c.sid, sig: c.sig, n: o.n }); cardSent(c, m); }
+    catch (e) {
+      cardUnmark(c, m);
+      if (!failed(e, true)) toast(c.name + ': ' + (noWord(e) ? 'Luke didn’t answer, so I can’t tell whether that was pressed. Open its session to see.' : 'nothing was pressed — ' + e.message), true);
+    }
     refreshSessions();
   }
-  /** a project's question: Yes / No go to the conversation that asked, as a reply (POST /phone/reply) */
-  async function cardAnswer(c, text) {
-    cardMark(c, 'answered “' + text.replace(/[.]$/, '') + '”');
-    try { const r = await api('POST', 'reply', { project_id: c.pid, text }); if (r && r.text) toast(r.text); }
-    catch (e) { cardUnmark(c); if (!failed(e, true)) toast('I can’t reach ' + c.name + ' from here. Nothing was sent.', true); }
-    setTimeout(refreshBoard, 2500);
+  /** a project's question: your answer goes to the conversation that asked, as a reply (POST /phone/reply), with the
+      question it was given to ('' when it answers none): Luke refuses it (409) when something else is asked by now, or
+      when it went nowhere. boxed: from the Reply box, which says so itself. -> null, or why it did not go {why, moved} */
+  async function cardAnswer(c, text, boxed) {
+    const m = cardMark(c, 'answered “' + text.replace(/[.]$/, '').slice(0, 40) + '”');
+    try {
+      const r = await api('POST', 'reply', { project_id: c.pid, text, ask_id: c.ask || '' });
+      cardSent(c, m); if (r && r.text) toast(r.text);
+      setTimeout(refreshBoard, 2500);
+      return null;
+    } catch (e) {
+      const why = notSent(e, c.name), moved = e.error === 'stale', look = refreshBoard();
+      cardUnmark(c, m); if (!failed(e, true) && !boxed) toast(why, true);
+      if (moved) await look;
+      return { why, moved };
+    }
   }
   async function cardFree(c, text) {
-    cardMark(c, 'answered “' + text.slice(0, 40) + '”');
-    try { await api('POST', 'session/answer', { id: c.sid, sig: c.sig, n: c.free.n, text }); }
-    catch (e) { cardUnmark(c); if (!failed(e, true)) toast(e.message || c.name + ': that didn’t go through.', true); }
-    refreshSessions();
+    const m = cardMark(c, 'answered “' + text.slice(0, 40) + '”');
+    try { await api('POST', 'session/answer', { id: c.sid, sig: c.sig, n: c.free.n, text }); cardSent(c, m); refreshSessions(); return null; }
+    catch (e) {
+      const why = notSent(e, c.name), moved = e.error === 'changed' || e.error === 'gone', look = refreshSessions();
+      cardUnmark(c, m); failed(e, true);
+      if (moved) await look;
+      return { why, moved };
+    }
   }
-  function cardReplyBox(c, el, row) {
-    const had = el.querySelector('.lcin input'); if (had) { had.focus(); return; }
+  /** Your own words to a card. The box belongs to the question it was opened on (1.3.1): when that changes it says so, once,
+      under the box. Words changed after that are for the question on the card; untouched ones go nowhere on the first Send,
+      so you see what is asked now. What you wrote stays until it has gone. */
+  function cardReplyBox(c, el) {
+    if (el._reply) { el._reply.inp.focus(); return; }
     // (2026-12-19) a floating label (7): the words in the box become a small label above what you write
     const inp = h('input', { type: 'text', placeholder: ' ', maxlength: 2000, enterkeyhint: 'send' });
     const go = h('button', { class: 'btn small prominent', type: 'button', text: 'Send' });
-    const f = h('div', { class: 'lcin' }, h('label', { class: 'fl' }, inp, h('span', { class: 'fl-l', text: 'Your answer to ' + c.name })), go);
-    const send = () => { const t = inp.value.trim(); if (!t) return; inp.blur(); f.remove(); if (c.kind === 'ask') cardFree(c, t); else cardAnswer(c, t); };
+    const note = h('div', { class: 'lcnote lcin-note', role: 'status' });
+    const f = h('div', { class: 'lcreply' }, h('div', { class: 'lcin' }, h('label', { class: 'fl' }, inp, h('span', { class: 'fl-l', text: 'Your answer to ' + c.name })), go), note);
+    const r = { id: askOf(c), c, f, inp, go, sending: false, typed: 0, said: () => note.textContent, say: (s) => { if (note.textContent !== s) note.textContent = s; } };
+    // told that it has changed, with the new question on the card: from here on the words are for that one
+    const look = (why) => { if (takesWords(el._c)) { r.id = askOf(el._c); r.c = el._c; } r.say(why); };
+    const send = async () => {
+      const t = inp.value.trim(); if (!t || r.sending || go.disabled) return;
+      if (r.id !== askOf(el._c)) { look(FRIENDLY.stale); pulse(note); return; }
+      inp.blur(); r.sending = true; f.remove();
+      const bad = await (r.c.kind === 'ask' ? cardFree(r.c, t) : cardAnswer(r.c, t, true));
+      r.sending = false;
+      if (!bad) { if (el._reply === r) el._reply = null; return; }
+      if (bad.moved) look(bad.why); else r.say(bad.why);
+      el._sig = ''; renderCards();
+    };
     go.addEventListener('click', send);
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } else if (e.key === 'Escape') f.remove(); });
-    el.insertBefore(f, row); inp.focus();
+    inp.addEventListener('input', () => {
+      // an edit under the note means you have read it, unless you were simply still typing when the question changed
+      const on = Date.now() - r.typed < 1000; r.typed = Date.now();
+      if (!on && r.id !== askOf(el._c) && takesWords(el._c) && r.said() === FRIENDLY.stale) look('');
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } else if (e.key === 'Escape') { f.remove(); el._reply = null; } });
+    el._reply = r; el.insertBefore(f, el._row); inp.focus();
   }
 
   // ---------------------------------------------------------------- one line per session: what it is doing (2026-12-18)
@@ -1039,6 +1120,13 @@
   // The provider and the project in focus were a second line under his name; they went (Settings > More has the model).
   async function refreshStatus() {
     try { S.status = await api('GET', 'status'); statusArea(); if (S.tab === 'settings') renderSettings(); } catch (e) { failed(e, true); }
+  }
+  /** Away mode's line in Settings: the check is promised only while Luke has not said it is missing (guard, 1.3.1) */
+  function awayLine() {
+    const a = (S.status && S.status.away) || {};
+    if (a.guard !== false) return 'Risky commands ask you first.';
+    if (a.on && !a.can_install && a.text) return a.text;                          // the PC's own reason (hooks are off there…)
+    return a.on ? 'On, but risky commands won’t wait for you: its check isn’t in place on your PC.' : 'The check that holds risky commands isn’t set up on your PC.';
   }
   function statusArea() {
     const st = S.status;
@@ -1071,7 +1159,7 @@
     const err = l.state === 'error';
     const card = h('div', { class: 'msg luke live-reply' }, h('div', { class: 'who' }, h('span', { class: 'wn', text: 'Luke' }),
       h('span', { text: err ? 'could not answer' : l.state === 'thinking' ? 'thinking…' : l.state === 'writing' ? 'writing…' : '' })));
-    if (l.text) card.append(h('div', { class: 'text', text: l.text }));
+    if (l.text) card.append(lukeText(l.text));
     if (err) card.append(h('div', { class: 'state-line bad', text: l.error || 'Luke could not answer.' }));
     const row = h('div', { class: 'row' });
     if (S.speaking) row.append(h('button', { class: 'btn plain', type: 'button', text: 'Stop Voice', onclick: stopAudio }));
@@ -1264,7 +1352,7 @@
       S.boardLoaded = true; setConn('on');
       if (S.tab === 'board') renderBoard();
       if (S.tab === 'luke') renderCards();
-      counts();
+      answerChanged(); counts();
     } catch (e) { failed(e, true); }
   }
   function sessionFor(pid) { return S.sessions.find((s) => s.project_id === pid); }
@@ -1311,7 +1399,7 @@
       const qd = h('div', { class: 'q' + (S.qPrimed && !S.seenQ.has(key) ? ' wipe' : '') },
         h('div', { class: 'qtext' }, qs.length > 1 ? h('span', { class: 'qn', text: (i + 1) + '.' }) : null, q));
       S.seenQ.add(key);
-      const card = { key: cardKey(p.id, p.name), name: p.name, pid: p.id, kind: 'question' }, pressed = S.pressed.get(card.key);
+      const card = { key: cardKey(p.id, p.name), name: p.name, pid: p.id, kind: 'question', ask: p.ask_id || '' }, pressed = markOf(card);
       if (pressed) qd.append(h('span', { class: 'status cloud', text: 'Answered' }));
       else if (p.wait !== 'permission' && qs.length === 1 && isYesNo(q) && isQuestion(q)) {
         // Yes / No / Reply… on a yes-or-no question, as on the PC: Yes and No go to the conversation that asked
@@ -1343,6 +1431,20 @@
 
   // two steps: prepare (Luke says exactly what will be sent and where) -> Send. A sheet over a dimmed screen.
   function startAnswer(p, q) { S.answer = { p, q, text: '', step: 'write', prepared: null, error: '' }; renderAnswer(); }
+  /** (1.3.1) the project asks something else by now: the open sheet says so; what you have written is not touched */
+  function answerChanged() {
+    const a = S.answer; if (!a || !a.p.ask_id || (a.step !== 'write' && a.step !== 'review')) return;
+    const p = S.board.find((x) => x.id === a.p.id); if (!p || (p.ask_id || '') === a.p.ask_id) return;
+    a.error = 'This question has changed since you opened your answer.';
+    const er = $('answerPanel').querySelector('.err'); if (er) er.textContent = a.error;
+  }
+  /** Luke refused it because the question has changed: back to writing, your words kept, under what it asks now */
+  async function answerStale(a, why) {
+    await refreshBoard();
+    const p = S.board.find((x) => x.id === a.p.id);
+    if (p) { a.p = p; const qs = p.questions || []; a.q = qs.map((q, i) => qs.length > 1 ? (i + 1) + '. ' + q : q).join(' '); }
+    a.step = 'write'; a.error = why;
+  }
   function closeAnswer() { S.answer = null; clearInterval(S.timers.drain); renderAnswer(); }
   function renderAnswer() {
     const wrap = $('answerPanel'), a = S.answer;
@@ -1423,7 +1525,7 @@
     try {
       a.prepared = await api('POST', 'send/prepare', { project_id: a.p.id, ask_id: a.p.ask_id || '', text: a.text.trim() });
       a.until = Date.now() + (a.prepared.expires_in || 120) * 1000; a.step = 'review';
-    } catch (e) { a.step = 'write'; a.error = e.message; if (e.error === 'stale') refreshBoard(); failed(e, true); }
+    } catch (e) { if (e.error === 'stale') await answerStale(a, e.message); else { a.step = 'write'; a.error = e.message; } failed(e, true); }
     renderAnswer();
   }
   async function confirmSend() {
@@ -1432,7 +1534,7 @@
     try {
       const r = await api('POST', 'send', { confirm_id: a.prepared.confirm_id, text: a.prepared.text });
       clearInterval(S.timers.drain); a.step = 'sent'; a.sentTo = r.name;
-    } catch (e) { a.step = 'write'; a.error = e.message; failed(e, true); }
+    } catch (e) { if (e.error === 'stale') await answerStale(a, e.message); else { a.step = 'write'; a.error = notSent(e, a.p.name); } failed(e, true); }
     renderAnswer();
   }
 
@@ -1696,6 +1798,13 @@
       else failed(e, true);
     }
   }
+  /** (1.3.1) Luke's own line: a list or bold drawn as such (md(), text nodes only, never HTML); anything else as plain text */
+  const LIST_LINE_RE = /^\s*(?:[-*•]|\d{1,2}[.)])\s+\S/m;
+  function lukeText(text) {
+    const t = String(text || '');
+    if (!LIST_LINE_RE.test(t) && !/\*\*[^*\n]+\*\*/.test(t)) return h('div', { class: 'text', text: t });
+    return h('div', { class: 'text md' }, md(t));
+  }
   function md(text) {               // a small, safe reading of the session's markdown: paragraphs, headings, bullets, code
     const out = document.createDocumentFragment(), lines = String(text || '').split('\n');
     let i = 0, list = null;
@@ -1780,12 +1889,13 @@
       } }, h('span', { class: 'n', text: o.n + '.' }), h('span', { class: 'lbl' }, o.label || '', o.desc ? h('span', { class: 'd', text: o.desc }) : null),
       chosen ? h('span', { class: 'done', text: ans.state === 'answered' ? 'Answered' : 'Answering…' }) : null);
       if (o.selected) b.setAttribute('aria-current', 'true');
-      b.disabled = S.sessBusy || !p.sure || !!ans;
+      b.disabled = S.sessBusy || !p.sure || !!ans || (!!p.cut && allows(p, o));
       opts.append(b);
       if (chosen && !ans.pulsed) { ans.pulsed = true; requestAnimationFrame(() => pulse(b)); }
     }
     card.append(opts);
     if (!p.sure) card.append(h('div', { class: 'meta', text: 'Luke cannot read this prompt with certainty. Answer it at the PC.' }));
+    else if (p.cut) card.append(h('div', { class: 'meta', text: CUT }));
     box.append(card);
   }
   async function answerPrompt(sig, n, text) {
@@ -1894,6 +2004,7 @@
     $('setProv').textContent = prov ? prov.label : '—';
     $('setModel').textContent = prov ? (prov.model || 'Its default') : '—';
     const aw = $('awayBtn'); if (aw) aw.setAttribute('aria-checked', S.status && S.status.away && S.status.away.on ? 'true' : 'false');
+    $('awaySub').textContent = awayLine();
     const look = document.documentElement.getAttribute('data-theme') || 'dark';
     for (const b of document.querySelectorAll('[data-appearance]')) b.setAttribute('aria-checked', b.dataset.appearance === look ? 'true' : 'false');
     renderConns(); renderSched();
@@ -2126,7 +2237,11 @@
     return group('While you were away', ps.map((p) => h('div', { class: 'cell td-row' },
       h('span', { class: 'td-main' }, h('span', { class: 't', text: p.name || '' }), p.did ? setLong(h('span', { class: 's' }), p.did, { max: 140 }) : null))));
   }
-  const WB_WORD = { open: ['Starting', ''], working: ['Working', 'run'], done: ['Done', 'run'], copied_back: ['Copied back', ''], failed: ['Failed', 'bad'] };
+  const WB_WORD = { open: ['Starting', ''], working: ['Working', 'run'], done: ['Done', 'run'], copied_back: ['Copied back', ''], failed: ['Failed', 'bad'], stopped: ['Stopped', 'bad'] };
+  const COPY_BACK = 'Copy back at the PC.';
+  /** a job's line: what it made, or for one that did not finish why; and the note while there is something to copy back */
+  const wbLine = (j) => j.state === 'failed' ? cap(j.line || j.summary || '') : j.summary || j.line || '';
+  const wbNote = (j) => { const res = j.result || {}; return (j.state === 'done' || j.state === 'failed') && ((res.new || []).length || (res.changed || []).length) ? COPY_BACK : ''; };
   const RUN_CLS = { running: 'run', needs_you: 'hot', finished: 'run', stopped: 'bad', missed: 'bad', failed: 'bad' };
   function resultRow(o) {
     const open = !!o.sid && S.sessions.some((s) => s.id === o.sid);
@@ -2140,12 +2255,15 @@
     const rows = [], now = Date.now() / 1000;
     if (S.wb) {
       for (const j of (S.wb.jobs || []).filter((x) => x.state === 'working' || x.state === 'open' || now - (x.created || 0) < 3 * 86400).slice(0, 6)) {
-        const [word, cls] = WB_WORD[j.state] || [cap(j.state), ''], res = j.result || {};
-        rows.push(resultRow({ name: j.name || 'A job', word, cls, line: j.summary || j.line || '', sid: j.session_id,
-          note: j.state === 'done' && ((res.new || []).length || (res.changed || []).length) ? 'Copy back at the PC.' : '' }));
+        const [word, cls] = WB_WORD[j.state] || [cap(j.state), ''];
+        rows.push(resultRow({ name: j.name || 'A job', word, cls, line: wbLine(j), sid: j.session_id, note: wbNote(j) }));
       }
     } else {
-      for (const r of (d.results || []).filter((x) => x.kind === 'workbench')) rows.push(resultRow({ name: r.name, word: 'Done', cls: 'run', line: r.line, note: (r.actions || []).includes('copy_back') ? 'Copy back at the PC.' : '' }));
+      for (const r of (d.results || []).filter((x) => x.kind === 'workbench')) {
+        const [word, cls] = WB_WORD[r.state] || [cap(r.state), ''];
+        // the word beside it says Stopped already
+        rows.push(resultRow({ name: r.name, word, cls, line: cap(String(r.line || '').replace(/^stopped:\s*/i, '')), note: (r.actions || []).includes('copy_back') ? COPY_BACK : '' }));
+      }
     }
     for (const r of (d.results || []).filter((x) => x.kind === 'schedule')) {
       rows.push(resultRow({ name: r.name || 'A scheduled run', word: r.state_word || cap(r.state), cls: RUN_CLS[r.state] || '', line: r.line,
@@ -2416,7 +2534,7 @@
         if (!p || !ask || p.ask_id !== ask) { toast('That question has changed. Look again.', true); return; }
         // a link alone never answers (2026-12-19): one tap to confirm what goes, and to whom
         if (!window.confirm(`Answer ${p.name}: “${rep === 'yes' ? 'Yes.' : 'No.'}”?`)) return;
-        await cardAnswer({ key: cardKey(p.id, p.name), name: p.name, pid: p.id, kind: 'question' }, rep === 'yes' ? 'Yes.' : 'No.');
+        await cardAnswer({ key: cardKey(p.id, p.name), name: p.name, pid: p.id, kind: 'question', ask }, rep === 'yes' ? 'Yes.' : 'No.');
         return;
       }
       openProject(pid); return;
@@ -2476,8 +2594,7 @@
       b.setAttribute('aria-checked', on ? 'true' : 'false'); pulse(b);           // live: applies as it changes
       try {
         const r = await api('POST', 'away', { on });
-        S.status = Object.assign({}, S.status || {}, { away: r });
-        toast(r.on ? 'Away mode is on: risky commands will ask you first.' : 'Away mode is off.');
+        S.status = Object.assign({}, S.status || {}, { away: r });               // the switch and the line under it say what is so: no toast as well
       } catch (e) { if (!failed(e, true)) toast(e.message, true); }
       statusArea(); renderSettings();
     });

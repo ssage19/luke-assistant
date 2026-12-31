@@ -36,54 +36,114 @@ def _plain(s, n):
     return "".join(out)
 
 
-def _tokens(s, n=6):
-    """The first few words of a command line; a quoted word is one word."""
-    out, i, L = [], 0, len(s)
-    while i < L and len(out) < n:
-        while i < L and s[i] in " \t\r\n":
+def _close(s, i):
+    """The place just after the bracket, backtick or quote that closes the one at i, whatever is inside; -1: none does."""
+    want, L = [], len(s)
+    while i < L:
+        c = s[i]
+        if want and c == want[-1]:
+            want.pop()
+            if not want:
+                return i + 1
+        elif c == "\\" and want and want[-1] != "'":
             i += 1
-        if i >= L:
-            break
-        if s[i] in "\"'":
-            q = s[i]
-            j = s.find(q, i + 1)
-            j = L if j < 0 else j
-            out.append(s[i + 1:j])
+        elif want and want[-1] == "'":
+            pass
+        elif c in "({" and (not want or want[-1] != '"' or s[i - 1] == "$"):
+            want.append(")" if c == "(" else "}")
+        elif c in "`\"" or c == "'" and (not want or want[-1] != '"'):
+            want.append(c)
+        i += 1
+    return -1
+
+
+def _commands(s):
+    """The commands of a command line, each the first few words as (word, was any of it quoted), split at ; & | and new
+    lines outside quotes. A word may be made of pieces ('a'b"c"); what is in brackets or backticks is one piece, "$()", never
+    looked into. It ends at a quote or bracket that is never closed: that word is None."""
+    out, word, quoted, i, L = [], None, False, 0, len(s)
+    while i < L:
+        c = s[i]
+        if c in " \t\r" or c in ";&|\n":
+            if word is not None and len(out) < 8:
+                out.append((word, quoted))
+            word, quoted = None, False
+            if c in ";&|\n" and out:
+                yield out
+                out = []
+            i += 1
+            continue
+        start, word = word is None and not out, word or ""
+        if c in "`({" and not start or s.startswith("$(", i):
+            i = _close(s, i + (c == "$"))
+            if i < 0:
+                out.append((None, True))
+                yield out
+                return
+            word += "$()"
+        elif c == '"' and _sets(word) and any(x in s[i:] for x in ("$(", "${", "`")):
+            i, quoted = _close(s, i), True                # NAME="$(cat "a b")": the inner quotes do not end it
+            if i < 0:
+                out.append((None, True))
+                yield out
+                return
+        elif c in "\"'":
+            j, quoted = i + 1, True
+            while j < L and s[j] != c:
+                j += 2 if s[j] == "\\" and c == '"' and s[j + 1:j + 2] == '"' else 1
+            if j >= L:
+                out.append((None, True))
+                yield out
+                return
+            word += s[i + 1:j]
             i = j + 1
+        elif c == "\\" and s[i + 1:i + 2] in (" ", '"', "'", "\n"):
+            word += s[i + 1] if s[i + 1] != "\n" else ""
+            i += 2
         else:
-            j = i
-            while j < L and s[j] not in " \t\r\n":
-                j += 1
-            out.append(s[i:j])
-            i = j
-    return out
+            word += c
+            i += 1
+    if word is not None:
+        out.append((word, quoted))
+    if out:
+        yield out
 
 
-def _program(cmd, depth=0):
-    toks = _tokens(cmd[:4000])
-    while toks and "=" in toks[0] and not toks[0].startswith(("/", "\\", ".")) and "\\" not in toks[0] and "/" not in toks[0].split("=", 1)[0]:
-        toks = toks[1:]                                  # NAME=value before the program: the value is not shown
-    if not toks:
-        return ""
-    name = toks[0].replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    if name.lower().endswith(".exe"):
-        name = name[:-4]
-    name = _plain(name, 40)
-    if not name:
-        return ""
-    if name == "cd" and depth == 0:                      # "cd somewhere && npm run build": what it runs is the second part
-        for sep in ("&&", ";"):
-            k = cmd.find(sep)
-            if 0 < k < 2000:
-                rest = _program(cmd[k + len(sep):], 1)
-                if rest:
-                    return rest
-        return "cd"
-    if name.lower() in _TWO and len(toks) > 1:
-        sub = toks[1]
-        if 0 < len(sub) <= 24 and sub[0].isalpha() and all(c in _SUB for c in sub):
-            return name + " " + sub
-    return name
+def _sets(w):
+    """Is this word NAME=value? The value is never shown."""
+    name = (w or "").split("=", 1)[0]
+    return w is not None and "=" in w and name.replace("_", "a").rstrip("+").isalnum() and not name[0].isdigit()
+
+
+def _program(cmd):
+    moved = False
+    for words in _commands(cmd[:4000]):
+        if (words[0][0] or "").startswith("$"):          # PowerShell's $env:X = "...": what it is set to is not shown
+            continue
+        while words and _sets(words[0][0]):
+            words = words[1:]
+        if not words:
+            continue
+        word, quoted = words[0]
+        if word is None:
+            return ""
+        name = word.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        if name.lower().endswith(".exe"):
+            name = name[:-4]
+        if quoted and _plain(name, 40) != name:          # quoted words, not a program's name
+            return ""
+        name = _plain(name, 40)
+        if not name:
+            return ""
+        if name == "cd" and not moved:                   # "cd somewhere && npm run build": what it runs is the second part
+            moved = True
+            continue
+        if name.lower() in _TWO and len(words) > 1:
+            sub = words[1][0] or ""
+            if 0 < len(sub) <= 24 and sub[0].isalpha() and all(c in _SUB for c in sub):
+                return name + " " + sub
+        return name
+    return "cd" if moved else ""
 
 
 def brief(tool, tin):

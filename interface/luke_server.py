@@ -34,6 +34,7 @@ Routes:
 Run with the server venv (has psutil + piper-tts):
   server-venv\Scripts\python.exe luke_server.py
 """
+import errno
 import http.client
 import json
 import os
@@ -53,6 +54,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import luke_claude
+import luke_csp           # the Content-Security-Policy: script-src 'self' plus the page's own inline-script hashes
 import luke_desktop
 import luke_events
 import luke_files
@@ -564,7 +566,8 @@ def apply_provider_config():
     CONFIG["provider"] = prov
     CONFIG["providerLabel"] = {"claude_code": "Claude (your account)", "anthropic_api": "Claude (API key)",
                                "openai_api": "OpenAI (API key)", "gemini_api": "Gemini (API key)",
-                               "openai_compatible": "OpenAI-compatible server", "local": "A model on this PC"}.get(prov, prov)
+                               "openai_compatible": "OpenAI-compatible server", "local": "A model on this PC",
+                               "": "Nobody yet"}.get(prov, prov)
     CONFIG["claudeOnly"] = claude_only()
     CONFIG["modes"] = [] if claude_only() else [m for m in _ALL_MODES if m["key"] != "claude" or prov != "local"]
     if prov == "local":
@@ -729,11 +732,19 @@ def relay_to_model(handler, method):
         conn.close()
 
 
-def withhold_profile(messages, opt):
-    """The profile stays on this PC unless sharing is switched on. The page leaves it out; this is the guarantee.
-    Used for every reply and for warming the next one, so both see the very same instructions."""
+def may_share_profile(share, prov=None):
+    """The switch says "Share my profile with Claude", so that is all it covers (1.3.1): it counts while Claude answers
+    (his account or an Anthropic key), and never for another service. The PC's replies, warming and the record use this;
+    the phone's instructions (luke_phone_chat._persona) are to ask it too."""
+    return bool(share) and (provider() if prov is None else prov) in luke_providers.CLAUDE_PROVIDERS
+
+
+def withhold_profile(messages, opt, prov=None):
+    """The profile stays on this PC unless sharing is switched on and Claude answers (may_share_profile). The page leaves
+    it out; this is the guarantee. Used for every reply and for warming the next one, so both see the very same
+    instructions."""
     prof = CONFIG.get("profile") or {}
-    if prof.get("text") and not opt.get("share"):
+    if prof.get("text") and not may_share_profile(opt.get("share"), prov):
         for m in messages:
             if isinstance(m, dict) and isinstance(m.get("content"), str) and prof["text"] in m["content"]:
                 m["content"] = m["content"].replace(prof["text"], "(The profile is kept on the user's PC and is not shared in this mode.)"
@@ -755,9 +766,11 @@ def claude_warm(system, opt):
 def claude_relay(handler, method, body):
     """The same two requests, answered by Claude through Claude Code, or (2026-12-18) by another provider through
     luke_providers, in the shape the page already reads. The profile is withheld whenever the words leave the PC."""
+    prov = provider()
+    if not prov:                               # his settings could not be read (luke_prefs): nothing is sent to anyone until he chooses
+        return handler._send(502, luke_prefs.unchosen().encode("utf-8"), "text/plain; charset=utf-8")
     if _MODEL["status"] != "ready":
         return handler._send(502, b"Claude mode is not on" if _MODEL["mode"] == "claude" else b"the model is not ready", "text/plain")
-    prov = provider()
     api = _MODEL["mode"] == "api"
     if method == "GET":
         return handler._json({"object": "list", "data": [{"id": "claude" if not api else (luke_providers.model_of(prov) or prov),
@@ -770,7 +783,7 @@ def claude_relay(handler, method, body):
     except (ValueError, KeyError, TypeError, AttributeError):
         return handler._send(400, b"bad request", "text/plain")
     if not api or luke_providers.leaves_pc(prov):
-        withhold_profile(messages, opt)
+        withhold_profile(messages, opt, prov)
     messages, cinfo = luke_connect.augment(messages, prov, chat_once=(lambda m, t: luke_providers.chat_once(prov, m, t)) if api else None)
     try:                                       # what left this PC (1.3): counts, names and ids only (luke_egress)
         import luke_egress
@@ -787,7 +800,7 @@ def claude_relay(handler, method, body):
                            model=(luke_providers.model_of(prov) if api else str(opt.get("model") or "")), origin="pc",
                            chars=luke_egress.chars_of(messages),
                            sources=list(cinfo.get("sources") or []) + b_src + (["memory"] if "# What you know about the user" in sys_text else []),
-                           items=list(cinfo.get("items") or []) + b_items, profile=bool(opt.get("share")), withheld=cinfo.get("withheld") or [])
+                           items=list(cinfo.get("items") or []) + b_items, profile=may_share_profile(opt.get("share"), prov), withheld=cinfo.get("withheld") or [])
     except Exception as e: print(f"egress: not recorded ({type(e).__name__})", file=sys.stderr)  # noqa: BLE001,E701
     holder, done, started, complete = {}, threading.Event(), False, False
     stop_fn = luke_providers.stop if api else luke_claude.stop
@@ -870,7 +883,7 @@ def use_claude(prev):
                                if mode == "claude" else f"{provider()} ({luke_providers.model_of(provider()) or 'no model chosen'})"))
             return
     print("model: the chosen provider is not available:", problem, file=sys.stderr)
-    if not claude_only() and port_open() and model_health():
+    if provider() and not claude_only() and port_open() and model_health():
         adopt_running()                        # a local model is already up: stay with it
     else:
         set_mode_config(mode)
@@ -1033,7 +1046,7 @@ def ensure_model():
                 print("model: released the local model left running from last time")
             except psutil.Error:
                 pass
-        print(f"model: Luke starts with {provider()}; nothing is loaded on this machine")
+        print(f"model: Luke starts with {provider() or 'nobody chosen to answer'}; nothing is loaded on this machine")
     elif port_open() and model_health():
         adopt_running()
         print(f"model: using the server already on :{MODEL_PORT} ({CONFIG['model']})")
@@ -1322,15 +1335,16 @@ class Handler(BaseHTTPRequestHandler):
     def _cors(self):
         pass  # same-origin only: no cross-origin headers are sent
 
-    # Sent on every answer of this server (2026-12-19): no other site may show Luke's pages in a frame (clickjacking),
-    # and the page may not change its base address, embed plugins or submit forms anywhere. A stricter script-src is
-    # future work: the page is one built file with inline scripts (and a small inline theme script in its head).
-    FRAME_HEADERS = (("X-Frame-Options", "DENY"),
-                     ("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"))
+    # Sent on every answer of this server: no other site may show Luke's pages in a frame (clickjacking), and the page
+    # may not change its base address, embed plugins or submit forms anywhere. Scripts (luke_csp.py): a page from ui\
+    # may run only Luke's own files and its own inline scripts (by hash); every other answer runs none.
+    FRAME_HEADERS = (("X-Frame-Options", "DENY"), ("Content-Security-Policy", luke_csp.NOT_A_PAGE))
+    _page_csp = None
 
     def end_headers(self):
+        page, self._page_csp = self._page_csp, None
         for k, v in self.FRAME_HEADERS:
-            self.send_header(k, v)
+            self.send_header(k, page if page and k == "Content-Security-Policy" else v)
         super().end_headers()
 
     def _local(self):
@@ -1365,7 +1379,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local(): return self._send(403, b"forbidden", "text/plain")
         u = urlparse(self.path)
         path, q = u.path, parse_qs(u.query)
-        if path == "/health": return self._send(200, b"ok", "text/plain")
+        if path == "/health":                         # "ok"; with ?parts=1 the watchdog's view of each part (1.3.1)
+            if q.get("parts"):
+                import luke_watchdog
+                return self._json(luke_watchdog.health())
+            return self._send(200, b"ok", "text/plain")
         if path.startswith("/term/"): return luke_term.handle_get(self, path, q)      # sessions inside Luke's window
         if path.startswith("/phonelink/"): return luke_phone.page_get(self, path, q)  # noqa: E701
         if path.startswith("/setup/"): return luke_setup.page_get(self, path, q)      # first-run setup and providers (luke_setup.py)
@@ -1441,7 +1459,10 @@ class Handler(BaseHTTPRequestHandler):
         fp = (UI_DIR / rel).resolve()
         if not fp.is_relative_to(UI_DIR.resolve()) or not fp.is_file():       # not a string prefix: "ui-old" is not "ui"
             return self._send(404, b"not found", "text/plain")
-        self._send(200, fp.read_bytes(), MIME.get(fp.suffix, "application/octet-stream"))
+        body = fp.read_bytes()
+        if fp.suffix == ".html":
+            self._page_csp = luke_csp.for_page(body)        # this page's own inline scripts, and nothing injected
+        self._send(200, body, MIME.get(fp.suffix, "application/octet-stream"))
 
     def _client_error(self):
         """POST /client_error: an error in Luke's own page (00-errors.js), written to this log. Small, local, plain text."""
@@ -1721,10 +1742,34 @@ class Handler(BaseHTTPRequestHandler):
 
 class QuietServer(ThreadingHTTPServer):
     """A window that drops a request (it aborts its /speak requests on every interruption) is not worth a traceback."""
+    request_queue_size = 128             # the default 5 filled when several pages loaded at once: Windows refused the rest
+    # On Windows SO_REUSEADDR lets a second Luke take the port of one that is running (1.3.1 audit, C3). Elsewhere it does
+    # not, and a quick restart needs it.
+    allow_reuse_address = os.name != "nt"
+
     def handle_error(self, request, client_address):
         if isinstance(sys.exc_info()[1], ConnectionError):
             return
         super().handle_error(request, client_address)
+
+
+def take_port():
+    """The page's port, before anything is loaded, opened or started: a second start of Luke must end here, not after its
+    reminders, its copy of the list and its microphone have begun (1.3.1 audit, C3). Connections wait until main() is
+    ready to answer them."""
+    try:
+        return QuietServer(("127.0.0.1", PORT), Handler)
+    except OSError as e:
+        if e.errno not in (errno.EADDRINUSE, errno.EACCES) and getattr(e, "winerror", 0) not in (10048, 10013):
+            raise
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2) as r:
+            up = r.read(20).strip() == b"ok"
+    except Exception:  # noqa: BLE001
+        up = False
+    print(f"{NAME} is already running on port {PORT}; this second start ends here." if up else
+          f"Port {PORT} is already in use: {NAME} may still be starting, or another program holds it. This start ends here.")
+    raise SystemExit(0)
 
 
 def main():
@@ -1735,7 +1780,10 @@ def main():
     if sys.stdout is None or sys.stderr is None or os.environ.get("LUKE_LOG_FILE") == "1":
         LOG_DIR.mkdir(exist_ok=True)
         sys.stdout = sys.stderr = open(LOG_DIR / "luke-server.log", "a", encoding="utf-8", buffering=1)
+        srv = take_port()
         print(f"--- started {time.strftime('%Y-%m-%d %H:%M:%S')}")
+    else:
+        srv = take_port()
     if psutil is None: print("WARNING: psutil missing — run with server-venv.", file=sys.stderr)
     if PiperVoice is None: print("WARNING: piper-tts missing — voice disabled.", file=sys.stderr)
     if psutil: psutil.cpu_percent(interval=None)
@@ -1751,7 +1799,7 @@ def main():
         luke_setup.enable(sys.modules[__name__])
     except Exception as e: print(f"setup: {type(e).__name__}: {e}", file=sys.stderr)  # noqa: BLE001,E701
     apply_provider_config()
-    print(f"provider: {provider()}")
+    print(f"provider: {provider() or 'nobody chosen (the settings file could not be read)'}")
     threading.Thread(target=ensure_model, daemon=True).start()
     threading.Thread(target=model_keeper, daemon=True).start()
     _WAKE["on"] = bool(load_state().get("wake_listen", True))
@@ -1791,6 +1839,10 @@ def main():
         n = luke_events.keep_in(HERE / "luke_events_state.json")
         if n: print(f"session events: {n} sessions taken back from before the restart")
     except Exception as e: print(f"session events: not kept ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
+    try:                                      # 1.3.1: pasted calendar links leave luke_connections.json for the credential store
+        n = luke_connect.migrate_links()
+        if n: print(f"connections: {n} calendar link(s) moved to the credential store")
+    except Exception as e: print(f"connections: calendar links not moved ({type(e).__name__})", file=sys.stderr)  # noqa: BLE001,E701
     luke_term.SRV, luke_term.PORT = sys.modules[__name__], PORT
     luke_term.start_watch()                  # the session host's state, if it is running (it is started when needed)
     try:                                      # always-allow counts; chained instructions still waiting from before a restart
@@ -1809,6 +1861,8 @@ def main():
             luke_tasks.enable(HERE / "luke_tasks.json")
             import luke_today                 # the Today page and the brief at a set time (1.3)
             luke_today.enable(HERE / "luke_today.json")
+            import luke_care                  # 1.3.1: the once-a-day care card's day (unpushed, uncommitted, disk)
+            luke_care.enable(HERE / "luke_care.json")
             import luke_workbench             # workbench jobs (1.3): copies of your files, worked on in a folder of Luke's own
             luke_workbench.enable(HERE / "luke_workbench.json")
         except Exception as e: print(f"reminders: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
@@ -1839,7 +1893,11 @@ def main():
         luke_triggers.catch_up()
         luke_triggers.start()
     except Exception as e: print(f"reminders: catch-up failed ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
-    srv = QuietServer(("127.0.0.1", PORT), Handler)
+    try:                                      # 1.3.1: parts that stop silently are started again (luke_watchdog, /health?parts=1)
+        import luke_watchdog
+        luke_watchdog.standard(sys.modules[__name__])
+        luke_watchdog.start()
+    except Exception as e: print(f"watchdog: off ({type(e).__name__}: {e})", file=sys.stderr)  # noqa: BLE001,E701
     if claude_only():
         print(f"{NAME} HUD:  http://127.0.0.1:{PORT}")
     else:

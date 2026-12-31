@@ -12,6 +12,7 @@ is folder 0.
     read(cfg, secret, id) -> {id, date, from, to, subject, text}
     headers(cfg, secret, since_days=, limit=) -> header fields only, for Today (luke_today); never a body
     sent_addresses(cfg, secret, limit=) -> {addresses the user has written to} (To/Cc of the sent folder)
+    discover(address) -> the server, port, security and user name for an address (luke_mail_discover, 1.3.1)
 """
 import datetime as dt
 import email
@@ -47,8 +48,18 @@ def folders(cfg):
     return out[:MAX_FOLDERS] or ["INBOX"]
 
 
+def _cloud(cfg):
+    """A signed-in Microsoft or Google account (1.3.1): its readers (luke_connect_cloud), else None for IMAP."""
+    if isinstance(cfg, dict) and cfg.get("how") in ("microsoft", "google"):
+        import luke_connect_cloud
+        return luke_connect_cloud
+    return None
+
+
 def problem(cfg):
     cfg = cfg or {}
+    if _cloud(cfg):
+        return _cloud(cfg).problem(cfg)
     if not (cfg.get("host") or "").strip():
         return "Enter the mail server, for example imap.gmail.com."
     if not (cfg.get("user") or "").strip():
@@ -215,6 +226,8 @@ def _too_old(one, cfg):
 
 def search(cfg, secret, text="", sender="", since_days=14, unread=False, limit=10):
     """Every folder the user allowed, newest first across them; blocked senders and mail older than max_age_days left out."""
+    if _cloud(cfg):
+        return _cloud(cfg).mail(cfg["how"])["search"](cfg, text=text, sender=sender, since_days=since_days, unread=unread, limit=limit)
     limit = max(1, min(int(limit or 10), MAX_LIST))
     age = _max_age(cfg)
     if age:
@@ -269,6 +282,8 @@ def parse_id(mid, cfg):
 
 
 def read(cfg, secret, mid, room=8000):
+    if _cloud(cfg):                       # a signed-in account: its headers only, never the message (1.3.1)
+        return _cloud(cfg).mail(cfg["how"])["read"](cfg, mid, room)
     fi, uid = parse_id(mid, cfg)
     m = _connect(cfg, secret, folders(cfg)[fi])
     try:
@@ -332,6 +347,8 @@ def headers(cfg, secret, since_days=2, limit=60):
     list/automatic markers. Blocked senders and mail older than max_age_days are left out. Newest first, at most `limit`.
     -> [{"id": "<folder index>.<uid>", "t", "date", "from", "from_name", "from_addr", "to", "cc", "subject", "unread",
          "list", "auto"}]"""
+    if _cloud(cfg):
+        return _cloud(cfg).mail(cfg["how"])["headers"](cfg, since_days=since_days, limit=limit)
     limit = max(1, min(int(limit or 60), MAX_HEADERS))
     age = _max_age(cfg)
     since_days = int(since_days or 0)
@@ -382,6 +399,8 @@ def headers(cfg, secret, since_days=2, limit=60):
 def sent_addresses(cfg, secret, limit=300):
     """Everyone the user has written to: the lowercase addresses in To and Cc of the newest `limit` messages in the
     `sent` folder (headers only). An empty set when no sent folder is named."""
+    if _cloud(cfg):                       # a signed-in account: its own Sent folder, To and Cc only (1.3.1)
+        return _cloud(cfg).mail(cfg["how"])["sent"](cfg, limit=limit)
     sent = (cfg or {}).get("sent")
     if not isinstance(sent, str) or not sent.strip():
         return set()
@@ -400,7 +419,15 @@ def sent_addresses(cfg, secret, limit=300):
         _logout(m)
 
 
+def discover(address):
+    """The IMAP server for an email address, from the address alone (1.3.1): luke_mail_discover.discover()."""
+    import luke_mail_discover
+    return luke_mail_discover.discover(address)
+
+
 def test(cfg, secret):
+    if _cloud(cfg):
+        return _cloud(cfg).mail_test(cfg)
     why = problem(cfg)
     if why:
         return False, why
@@ -421,7 +448,7 @@ def test(cfg, secret):
     except imaplib.IMAP4.error as e:
         msg = str(e)
         if re.search(r"(?i)auth|login|credential|password|invalid", msg):
-            return False, "The mail server refused the user name or password. Gmail and iCloud need an app password."
+            return False, "The mail server refused the user name or password. Gmail, iCloud and Yahoo need an app password."
         return False, f"The mail server said: {msg[:140]}"
     except (OSError, socket.timeout, ssl.SSLError) as e:
         return False, f"Couldn't reach the mail server ({type(e).__name__})."

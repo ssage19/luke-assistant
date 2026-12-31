@@ -17,7 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SERVICE = "LUKE"
 FILE = HERE / "luke_secrets.json"
-NAMES = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "openrouter_api_key", "compat_api_key", "hf_token")
+NAMES = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "openrouter_api_key", "compat_api_key", "hf_token",
+         "oauth_google_secret")                  # a Google desktop client's secret, if the user pasted one (luke_oauth, 1.3.1)
 _LOCK = threading.Lock()
 _KR = {"mod": None, "tried": False}
 

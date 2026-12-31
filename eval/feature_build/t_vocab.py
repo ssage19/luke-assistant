@@ -59,13 +59,13 @@ check("06 different words that do not sound alike are not learned", got == [] an
 
 # 7 capitalisation: any case matches, the capitals of "meant" are kept
 v, f = fresh("t7")
-v.learn("open oath field", "open Oathfield"); v.learn("open oath field", "open Oathfield")
-out, _ = v.apply("Open OATH Field now, then Oath   field again")
-check("07 case-insensitive match, capitals of meant kept", out == "Open Oathfield now, then Oathfield again", out)
+v.learn("open salt marsh", "open Saltmarsh"); v.learn("open salt marsh", "open Saltmarsh")
+out, _ = v.apply("Open SALT Marsh now, then Oath   field again")
+check("07 case-insensitive match, capitals of meant kept", out == "Open Saltmarsh now, then Saltmarsh again", out)
 
 # 8 whole words only, unrelated text untouched
-out, used = v.apply("He took an oath fieldwork is hard. Nothing else changes here, your panel included.")
-check("08 whole words only; unrelated text untouched", used == [] and out == "He took an oath fieldwork is hard. Nothing else changes here, your panel included.", out)
+out, used = v.apply("He took an salt marshwork is hard. Nothing else changes here, your panel included.")
+check("08 whole words only; unrelated text untouched", used == [] and out == "He took an salt marshwork is hard. Nothing else changes here, your panel included.", out)
 
 # 9 a common word is stored with its neighbour, so "him" elsewhere is safe
 v, f = fresh("t9")
@@ -116,9 +116,9 @@ check("14 at most 120 fixes; used and newest kept", len(fs) == 120 and any(x["he
 
 # 15 persistence across reload, utf-8-sig tolerated
 v, f = fresh("t15")
-v.add_word("Oathfield"); v.learn("open oath field", "open Oathfield")
+v.add_word("Saltmarsh"); v.learn("open salt marsh", "open Saltmarsh")
 v2 = LV.Vocab(f)
-ok = v2.words() == ["Oathfield"] and v2.fixes()[0]["heard"] == "oath field" and v2.apply("go to oath field")[0] == "go to Oathfield"
+ok = v2.words() == ["Saltmarsh"] and v2.fixes()[0]["heard"] == "salt marsh" and v2.apply("go to salt marsh")[0] == "go to Saltmarsh"
 f.write_bytes(b"\xef\xbb\xbf" + json.dumps({"words": ["Orrin", "Orrin", "bad<one>"], "fixes": [{"heard": "hime", "meant": "Orrin"}, {"heard": 3}, "x"]}).encode("utf-8"))
 v3 = LV.Vocab(f)
 check("15 survives reload; BOM file and junk entries tolerated", ok and v3.words() == ["Orrin"] and [x["heard"] for x in v3.fixes()] == ["hime"] and v3.apply("ask hime")[0] == "ask Orrin",
@@ -140,7 +140,7 @@ check("17 changed correction restarts at 1; forget_fix", x[0]["n"] == 1 and x[0]
 # 18 hotwords: words, plus trusted "meant" only; never "Luke"
 v, f = fresh("t18")
 v.add_word("Vantor"); v.add_word("Luke")
-v.learn("open oath field", "open Oathfield")                       # once: not trusted
+v.learn("open salt marsh", "open Saltmarsh")                       # once: not trusted
 v.learn("ask hime now", "ask Orrin now"); v.learn("ask hime now", "ask Orrin now")
 hw = v.hotwords()
 check("18 hotwords = words + trusted meant, no Luke", hw == ["Vantor", "Orrin"], hw)
@@ -153,10 +153,10 @@ check("19 odd input and punctuation", v.apply("") == ("", []) and v.apply(None) 
 
 # 20 several fixes in one sentence, longest first, no chaining of one fix into another
 v, f = fresh("t20")
-f.write_text(json.dumps({"words": [], "fixes": [{"heard": "oath", "meant": "Oat", "n": 2}, {"heard": "oath field", "meant": "Oathfield", "n": 2},
-                                                  {"heard": "oathfield", "meant": "WRONG", "n": 2}, {"heard": "hime", "meant": "Orrin", "n": 2}]}), encoding="utf-8")
-out, used = v.apply("Luke, tell hime the oath field oath is ready")
-check("20 several fixes, longest first, no chaining", out == "Luke, tell Orrin the Oathfield Oat is ready" and len(used) == 3, out)
+f.write_text(json.dumps({"words": [], "fixes": [{"heard": "oath", "meant": "Oat", "n": 2}, {"heard": "salt marsh", "meant": "Saltmarsh", "n": 2},
+                                                  {"heard": "saltmarsh", "meant": "WRONG", "n": 2}, {"heard": "hime", "meant": "Orrin", "n": 2}]}), encoding="utf-8")
+out, used = v.apply("Luke, tell hime the salt marsh oath is ready")
+check("20 several fixes, longest first, no chaining", out == "Luke, tell Orrin the Saltmarsh Oat is ready" and len(used) == 3, out)
 
 # 21 thread safety: concurrent writers lose nothing and leave valid json
 v, f = fresh("t21")
@@ -178,8 +178,8 @@ check("21 six threads writing at once", not errs and len(d["words"]) == 60 and l
 
 # 22 module-level functions use luke_vocab.PATH (pointed at a temp file here), and the real file was never touched
 LV.PATH = TMP / "module.json"
-r = LV.add_word("Oathfield"); LV.learn("open oath field", "open Oathfield")
-ok = r["ok"] and LV.words() == ["Oathfield"] and LV.apply("in oath field")[0] == "in Oathfield" and LV.hotwords() == ["Oathfield"] and LV.forget_fix("oath field") and LV.remove_word("oathfield") and LV.fixes() == []
+r = LV.add_word("Saltmarsh"); LV.learn("open salt marsh", "open Saltmarsh")
+ok = r["ok"] and LV.words() == ["Saltmarsh"] and LV.apply("in salt marsh")[0] == "in Saltmarsh" and LV.hotwords() == ["Saltmarsh"] and LV.forget_fix("salt marsh") and LV.remove_word("saltmarsh") and LV.fixes() == []
 LV.PATH = REAL
 check("22 module functions; real luke_vocab.json untouched", ok and (REAL.read_bytes() if REAL.exists() else None) == REAL_BEFORE)
 

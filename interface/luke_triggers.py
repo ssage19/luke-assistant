@@ -7,8 +7,11 @@ and `[[do: unwhen | Project]]` (or `all`) to cancel. Each instruction runs once.
 POLL_S seconds, only while something is waiting) reads the board and the sessions in Luke's window and fires on the
 change: a session that was working and no longer is (or a new `finished` id from the hooks), a new question or
 permission wait, a stall or a usage-limit stop. A condition is judged by Claude Haiku against the session's latest
-report; when it does not hold, nothing is done and the user is told so. What fired is said on the page (and goes to
+report, only while Claude answers for Luke; when it does not hold, or cannot be judged, nothing is done and the user is told so. What fired is said on the page (and goes to
 the phone's feed), and is in what Claude is shown, so "did you tell Heron Yard?" has an answer.
+
+The project to act on is kept as its folder (and the conversation that was open there) when the instruction is given,
+and that folder is what is used when it fires, on the board or not: a name alone could by then mean another project.
 
 State: `interface\\luke_triggers.json` (git-ignored), so an instruction survives a restart of Luke. Instructions
 older than KEEP_S are dropped unfired, and the user is told.
@@ -25,9 +28,11 @@ follows it to finished / needs you / stopped (no progress for six hours), and th
 phone's feed and push. A project already working at that time is not started twice (the run is "missed"), and a time
 missed while Luke was off is said once ("I was off at 02:00, so Heron Yard's run didn't happen.").
 """
+import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -51,6 +56,7 @@ RUN_STALL_S = 6 * 3600      # a run that shows no progress this long is stopped 
 RUN_GRACE_S = 90            # a session that has not shown up in the host's list by then counts as ended
 RUN_IDLE_S = 600            # a run that never started working within this is over
 ACTIVE = ("running", "needs_you")
+_STARTED = 0.0              # when Luke started (enable()): his session host needs a moment to list what is open
 
 
 def _P():
@@ -91,9 +97,10 @@ _MEM = {"on": False, "d": None}
 
 
 def enable(path=None):
-    global STORE
+    global STORE, _STARTED
     if path:
         STORE = Path(path)
+    _STARTED = time.time()
     _MEM["on"] = True
 
 
@@ -117,14 +124,9 @@ def _save(d):
     if not _MEM["on"]:
         _MEM["d"] = json.loads(json.dumps(d))
         return
-    tmp = STORE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, STORE)
-    try:
-        import luke_persist
-        luke_persist.restrict(STORE)
-    except Exception:  # noqa: BLE001
-        pass
+    import luke_persist
+    luke_persist.write_json(STORE, d, ascii=False)
+    luke_persist.restrict(STORE)                     # never raises
 
 
 def seq():
@@ -265,8 +267,8 @@ def act(verb, args, origin="pc"):
         t_rows = P._find_rows(_rows(), rest[0])
         if len(t_rows) != 1:
             return False, f"I couldn't find one project called {rest[0]}."
-        target = {"name": t_rows[0]["name"], "folder": t_rows[0].get("folder") or "", "id": t_rows[0].get("id")}
-        if then == "session" and not target["folder"]:
+        target = _target(t_rows[0])
+        if not target["folder"]:
             return False, f"I don't know where {target['name']} is on this PC."
         msg = " | ".join(rest[1:]).strip()
         if then == "tell" and not msg:
@@ -304,6 +306,144 @@ def act(verb, args, origin="pc"):
     log(f"waiting: {p['name']} {ev}{' if …' if cond else ''} -> {then}")
     _ledger("when", describe(w, done=True), origin, p["folder"], p["name"], {"kind": "trigger", "ref": w["id"]}, w["id"])
     return True, describe(w, done=False)
+
+
+# ---------------------------------------------------------------- the project an instruction acts on
+def _allowed(folder):
+    try:
+        import luke_files
+        return luke_files.root_of(folder) is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _open_in(folder):
+    """The sessions open in this folder that Luke can reach."""
+    P = _P()
+    return [c for c in P._channels() if P.SRV._same_folder(c.get("cwd") or "", folder)]
+
+
+def _target(row):
+    """What is kept of the project named in an instruction: its folder, the conversation there now, and whether Luke
+    was allowed in that folder (if that is taken back later, the instruction is not carried out)."""
+    folder = row.get("folder") or ""
+    sid = row.get("sid") or ""
+    if folder and not sid:
+        mine = _open_in(folder)
+        sid = (mine[0].get("session") or "") if len(mine) == 1 else ""
+    return {"name": row["name"], "folder": folder, "id": row.get("id"), "sid": sid, "allowed": bool(folder) and _allowed(folder)}
+
+
+def _same_conv(a, b):
+    a, b = str(a or "").lower(), str(b or "").lower()
+    return len(a) >= 8 and len(b) >= 8 and (a.startswith(b) or b.startswith(a))
+
+
+def _target_row(w):
+    """The project an instruction was given for, as a board row. -> (row, "") or (None, why not). Found by its folder;
+    a project that has left the board (it lists the last day's) is used as it was kept. Never another folder that only
+    has the same name. An instruction from before 1.3.1 may hold no folder: then its name counts, exactly, and only
+    when one project has it; the folder found is kept from then on."""
+    P = _P()
+    tgt = w.get("target") or {}
+    name, folder = tgt.get("name") or w.get("name") or "", tgt.get("folder") or ""
+    if not folder:
+        def plain(t):
+            return " ".join(str(t or "").split()).casefold()
+        hits = [r for r in _rows() if r.get("folder") and plain(r.get("name")) == plain(name)]
+        if len({P._fkey(r["folder"]) for r in hits}) > 1:
+            return None, f"I couldn't tell which {name} you meant"
+        if not hits:
+            return None, f"I couldn't find {name} any more"
+        kept = _target(hits[0])
+        with _LOCK:
+            d = _load()
+            for x in d["waiting"]:
+                if x.get("id") == w.get("id"):
+                    x["target"] = kept
+                    _save(d)
+        return dict(hits[0], id=hits[0].get("id") or _id_for(kept["folder"])), ""
+    once = w.get("on") != "every"                    # a repeating one goes to the newest conversation there each time
+    row = next((r for r in _rows() if r.get("folder") and P.SRV._same_folder(r["folder"], folder)), None)
+    if row:
+        asks = row.get("wait") or row.get("questions") or row.get("state") in ("needs_you", "running")
+        if once and tgt.get("sid") and not asks and not _open_in(folder):
+            row = dict(row, sid=tgt["sid"])          # nothing is open there: the conversation it was given for is reopened
+        return dict(row, id=row.get("id") or _id_for(folder)), ""
+    import luke_platform
+    if tgt.get("allowed") and not _allowed(folder):
+        return None, f"I'm no longer allowed in {name}'s folder"
+    if not Path(folder).is_dir() or luke_platform.refuse_session_in(Path(folder)):
+        return None, f"I couldn't find {name} any more"
+    return {"id": tgt.get("id") or _id_for(folder), "name": name, "folder": folder, "sid": (tgt.get("sid") or "") if once else "",
+            "state": "", "wait": ""}, ""
+
+
+def _id_for(folder):
+    return "t" + hashlib.sha256(os.path.normcase(os.path.normpath(folder)).encode("utf-8", "replace")).hexdigest()[:11]
+
+
+def _its_session(w, p, live):
+    """Of several sessions open in the project's folder, the one whose conversation the instruction was given for."""
+    sid = (w.get("target") or {}).get("sid") if w.get("on") != "every" else ""
+    return next((c for c in live if sid and _same_conv(c.get("session"), sid)), None) if len(live) > 1 else None
+
+
+def _tell(w, p):
+    """Pass a fired instruction's message on. -> what became of it ("Done. ..." when it went straight in)."""
+    P = _P()
+    c = _its_session(w, p, _open_in(p["folder"]))
+    if c is None:
+        import luke_phone_chat
+        # confirmed: the instruction passed luke_brain's check (or his yes) when it was set up; "!"/"/command" still refused
+        line, _offer = luke_phone_chat._act("luke", p, w["msg"], False, f"tell {p['name']} {w['msg']}", False, confirmed=True)
+        return line or ""
+    import luke_screen
+    msg = luke_screen.clean_typed(w["msg"]).strip()
+    if luke_screen.command_like(msg):
+        return f"I didn't pass that to {p['name']}: {luke_screen.command_like(msg)} at the PC."
+    dec = P.route(p, answer=False, live=[c])
+    if dec["how"] == "wait":
+        if P._deliver_later("luke", p, dec["hid"], msg) is None:
+            return f"That message is already waiting for {p['name']}."
+        return f"{p['name']} is busy at the moment; I'll pass that along as soon as it finishes."
+    if dec["how"] != "send":
+        return dec["why"][1] if dec.get("why") else f"I couldn't reach {p['name']}."
+    ok, detail = P.SRV.session_send(c["id"], msg)
+    if not ok:
+        return f"I'm sorry, that didn't reach {p['name']}: {detail}."
+    P._after_send("luke", p, c, msg)
+    return f"Done. I've passed that to {p['name']}."
+
+
+def _passed(w, p, line):
+    """The two ways a fired tell is reported: passed on, or what stopped it."""
+    said = _short(w["msg"], 60)
+    if line.startswith("Certainly. I'm opening"):          # nothing was open there: said, for it opens by itself
+        return f"so I'm opening {p['name']} and passing “{said}” along."
+    if re.match(r"(Done|Certainly)\b", line):
+        return f"so I passed “{said}” to {p['name']}. "
+    if "as soon as it" in line or "already waiting" in line:
+        return f"so I'm passing “{said}” to {p['name']}. {line}"
+    return f"but “{said}” wasn't passed on. {line}"
+
+
+def _interrupt(w, p):
+    """Esc in the project's session in Luke's window, found by its folder. -> the line to say."""
+    P = _P()
+    mine = [c for c in _open_in(p["folder"]) if c.get("hosted")]
+    if not mine:
+        return f"{p['name']} isn't running in my window, so I can't stop it from here."
+    c = _its_session(w, p, mine)
+    if c is None:
+        c = P._pick_open(p, mine)[0] if len(mine) > 1 else mine[0]
+    st, pr = P._hosted_now(c) if c else ("", None)
+    if st == "prompt" and (pr or {}).get("kind") in ("trust", "resume"):
+        return f"{p['name']} is asking a start-up question, so I didn't stop it (that would close it). It's in your inbox."
+    if not c or not _term().keys(c["term"], "\x1b"):
+        return f"I'm sorry, I couldn't stop {p['name']}."
+    log(f"interrupted {p['name']}")
+    return f"Stopped. {p['name']} has been interrupted and is waiting for you."
 
 
 def _ledger(action, line, who, folder="", name="", undo=None, ref=""):
@@ -423,19 +563,22 @@ def _row(folder):
 
 
 def _snapshot(folder):
-    """What a project is doing right now: {state, wait, fin, work, prompt}."""
+    """What a project is doing right now: {state, wait, fin, work, prompt, held}. held: not working, but not finished
+    either: it waits at a permission or a prompt on its screen, or nothing at all can be read about it."""
     P = _P()
     r = _row(folder) or {}
     work = r.get("state") == "running"
     prompt = bool(r.get("wait")) or r.get("state") == "needs_you"
+    asks, seen = bool(r.get("wait")), bool(r.get("state"))
     for c in P._channels():
         if c.get("hosted") and P.SRV._same_folder(c.get("cwd") or "", folder):
             st, _pr = P._hosted_now(c)
             work = work or st == "working"
             prompt = prompt or st == "prompt"
+            asks, seen = asks or st == "prompt", seen or st == "input"
     return {"state": r.get("state") or "", "wait": r.get("wait") or "", "fin": (r.get("finished") or {}).get("id") or "",
             "work": bool(work), "prompt": bool(prompt), "stopped": r.get("state") == "stalled" or bool(r.get("stopped_by")),
-            "sid": r.get("sid") or ""}
+            "sid": r.get("sid") or "", "held": asks or not seen}
 
 
 def happened(on, base, prev, cur):
@@ -466,8 +609,9 @@ CHECK_PROMPT = ("You check one condition against the latest report of a Claude C
 
 
 def check(cond, report):
-    """-> 'yes' | 'no' | 'unknown' (Claude Haiku; 'unknown' when it cannot be asked)."""
-    if not report.strip():
+    """-> 'yes' | 'no' | 'unknown' (Claude Haiku; 'unknown' when it cannot be asked). A session's report goes to Claude only
+    while Claude is who answers for Luke: never for a model on this PC, another service, or nobody chosen (1.3.1)."""
+    if not report.strip() or not _claude_answers():
         return "unknown"
     clipped = report if len(report) <= 6000 else report[:1500] + "\n[...]\n" + report[-4000:]
     try:
@@ -495,30 +639,23 @@ def check(cond, report):
 
 def _do(w):
     """Carry out a fired instruction. -> the line to tell the user."""
-    P = _P()
     ev = PAST[w["on"]]
     if w["then"] == "notify":
         return f"{w['name']} {ev}. {w['msg']}" if w["msg"] and w["msg"] != f"{w['name']} {EVENTS[w['on']]}." else f"{w['name']} {ev}."
-    rows = P._find_rows(_rows(), w["target"]["name"])
-    if len(rows) != 1:
-        return f"{w['name']} {ev}, but I couldn't find {w['target']['name']} any more, so I did nothing."
-    p = rows[0]
+    p, why = _target_row(w)
+    if not p:
+        return f"{w['name']} {ev}, but {why}, so I did nothing."
     if w["then"] == "interrupt":
-        import luke_remote
-        return f"{w['name']} {ev}. " + luke_remote.interrupt_project(p["name"])
-    import luke_phone_chat
-    # confirmed: the instruction passed luke_brain's check (or his yes) when it was set up; "!"/"/command" still refused
-    line, _offer = luke_phone_chat._act("luke", p, w["msg"], False, f"tell {p['name']} {w['msg']}", False, confirmed=True)
-    return f"{w['name']} {ev}, so I passed “{_short(w['msg'], 60)}” to {p['name']}. " + \
-        ("" if re.match(r"(Done|Certainly)\b", line or "") else (line or ""))
+        return f"{w['name']} {ev}. " + _interrupt(w, p)
+    return f"{w['name']} {ev}, " + _passed(w, p, _tell(w, p))
 
 
 PAST = {"finished": "has finished", "needs_you": "needs you", "stopped": "has stopped"}
 
 
 def _claim(w, keep_at):
-    """Take a due timed instruction for this tick, saved at once: a repeating one moves on to keep_at, a one-off is
-    taken out. -> False when it is no longer waiting at that time (already claimed, or dropped)."""
+    """Take a due instruction for this tick, saved at once: a repeating one moves on to keep_at, any other is taken
+    out. -> False when it is no longer waiting (already claimed, or the user has just dropped it)."""
     with _LOCK:
         d = _load()
         x = next((x for x in d["waiting"] if x.get("id") == w.get("id")), None)
@@ -578,21 +715,15 @@ def _bump():
 
 def _do_timed(w):
     """Carry out a timed instruction. -> the line to tell the user."""
-    P = _P()
     hm = time.strftime("%H:%M")
     if w["then"] == "notify":
         return f"It's {hm}. " + (w["msg"] or f"You asked me to remind you about {w['name']}.")
-    rows = P._find_rows(_rows(), w["target"]["name"])
-    if len(rows) != 1:
-        return f"It's {hm}, but I couldn't find {w['target']['name']} any more, so I did nothing."
-    p = rows[0]
+    p, why = _target_row(w)
+    if not p:
+        return f"It's {hm}, but {why}, so I did nothing."
     if w["then"] == "interrupt":
-        import luke_remote
-        return f"It's {hm}. " + luke_remote.interrupt_project(p["name"])
-    import luke_phone_chat
-    line, _offer = luke_phone_chat._act("luke", p, w["msg"], False, f"tell {p['name']} {w['msg']}", False, confirmed=True)
-    return f"It's {hm}, so I passed “{_short(w['msg'], 60)}” to {p['name']}. " + \
-        ("" if re.match(r"(Done|Certainly)\b", line or "") else (line or ""))
+        return f"It's {hm}. " + _interrupt(w, p)
+    return f"It's {hm}, " + _passed(w, p, _tell(w, p))
 
 
 def _missed_line(w):
@@ -711,7 +842,8 @@ def _away_on(r):
 
 
 def _away_restore(r):
-    """Put away mode back when Luke turned it on for this run and no other run is still going (else hand it on)."""
+    """Put away mode back when Luke turned it on for this run and no other run is still going (else hand it on). When
+    the user has said "away mode on" himself since, it is his, and stays on."""
     if not r.get("away_set"):
         return
     r["away_set"] = False
@@ -722,35 +854,88 @@ def _away_restore(r):
         return
     try:
         import luke_remote
-        if luke_remote.away_state().get("on"):
+        st = luke_remote.away_state()
+        if st.get("on") and st.get("by") == "schedule":
             luke_remote.set_away(on=False, who="schedule")
     except Exception as e:  # noqa: BLE001
         log(f"away back for {r.get('name')}: {type(e).__name__}")
 
 
 GUARD_SETTINGS = None          # tests point this at a settings file of their own
+GUARD_FIXABLE = ("missing", "gone", "elsewhere", "part")
+
+
+def guard_state(path=None):
+    """Would Claude Code really run this Luke's away guard (luke_guard.py) before a command? "" = yes, else why not:
+    missing (no such hook) | gone (its file or its Python is not there) | elsewhere (it runs another copy of Luke, which
+    has an away switch of its own) | part (not for every shell) | off (hooks are switched off in Claude Code) |
+    unreadable (the settings are not plain JSON). Without the guard, away mode holds nothing. Its installer can put the
+    ones in GUARD_FIXABLE right; the others are his to change."""
+    p = Path(path or GUARD_SETTINGS or Path.home() / ".claude" / "settings.json")
+    try:
+        d = json.loads(p.read_text(encoding="utf-8-sig").strip() or "{}")      # -sig: Windows PowerShell puts a marker in front
+        if not isinstance(d, dict):
+            return "unreadable"
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):
+        return "unreadable"
+    if d.get("disableAllHooks") is True:
+        return "off"
+    hooks = d.get("hooks")
+    groups = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    worst = "missing"
+    for g in groups if isinstance(groups, list) else []:
+        for h in (g.get("hooks") if isinstance(g, dict) and isinstance(g.get("hooks"), list) else []):
+            if not isinstance(h, dict) or "luke_guard.py" not in json.dumps(h):
+                continue
+            st = _guard_hook(h, g.get("matcher"))
+            if not st:
+                return ""
+            worst = st
+    return worst
+
+
+def _guard_hook(h, matcher):
+    """One hook that names luke_guard.py. -> "" when it is this copy's and would run."""
+    words = ["".join(m) for m in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', str(h.get("command") or ""))]
+    if h.get("args"):
+        words = [str(h.get("command") or "")] + [str(a) for a in h["args"]]
+    file = next((x for x in words[1:] if x.replace("\\", "/").endswith("luke_guard.py")), "")
+    try:
+        if not file or not Path(file).is_absolute() or not Path(file).is_file():
+            return "gone"
+        if os.path.normcase(os.path.realpath(file)) != os.path.normcase(os.path.realpath(HERE / "luke_guard.py")):
+            return "elsewhere"
+        prog = words[0]
+        if not (Path(prog).is_file() if Path(prog).is_absolute() else shutil.which(prog)):
+            return "gone"
+    except (OSError, ValueError):
+        return "gone"
+    m = str(matcher or "").strip()
+    try:
+        fits = m in ("", "*") or all(re.fullmatch(m, tool) for tool in (("Bash", "PowerShell") if os.name == "nt" else ("Bash",)))
+    except re.error:
+        fits = False
+    return "" if fits else "part"
 
 
 def guard_installed():
-    """Is the away guard's hook (luke_guard.py) in Claude Code's user settings? Without it away mode holds nothing."""
-    try:
-        from pathlib import Path
-        p = Path(GUARD_SETTINGS) if GUARD_SETTINGS else Path.home() / ".claude" / "settings.json"
-        return "luke_guard.py" in p.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
+    return guard_state() == ""
 
 
 def _start_run(w, now):
     """Fire a timed session / tell instruction as a run. -> the line to tell the user."""
-    P = _P()
     hm = _hm(w.get("at") or now)
     tgt = w.get("target") or {}
-    rows = P._find_rows(_rows(), tgt.get("name") or "")
-    if w["then"] == "tell" and len(rows) != 1:
-        return f"It's {hm}, but I couldn't find {tgt.get('name')} any more, so I did nothing."
-    folder = (rows[0].get("folder") if len(rows) == 1 else "") or tgt.get("folder") or ""
-    name = (rows[0].get("name") if len(rows) == 1 else "") or tgt.get("name") or w.get("name") or ""
+    p, why = _target_row(w)
+    if not p:
+        if w["then"] == "tell":
+            return f"It's {hm}, but {why}, so I did nothing."
+        line = f"I couldn't start {tgt.get('name') or w.get('name')} at {hm}: {why}."
+        _new_run(w, now, state="failed", line=line)
+        return line
+    folder, name = p["folder"], p["name"]
     w = dict(w, target=dict(tgt, name=name, folder=folder))
     busy = _working_here(folder)
     if w["then"] == "tell" and busy:
@@ -792,7 +977,8 @@ def _start_run(w, now):
     try:
         mine = sorted(_term().find_in(folder), key=lambda x: -(x.get("started") or 0))
         if mine:
-            r["term"] = mine[0]["id"]
+            pin = next((x for x in mine if _same_conv(x.get("conv"), tgt.get("sid"))), None) if w.get("on") != "every" else None
+            r["term"] = (pin or mine[0])["id"]
             _put_run(r)
     except Exception:  # noqa: BLE001
         pass
@@ -800,7 +986,8 @@ def _start_run(w, now):
 
 
 def _run_now(r, now):
-    """-> 'working' | 'prompt' | 'input' | 'ended' | 'stopped' | 'waiting' (not known yet)."""
+    """-> 'working' | 'prompt' | 'input' | 'ended' | 'lost' | 'stopped' | 'waiting' (not known yet). lost: the session
+    window went away with the session in it (its host ended, the PC restarted), so how it went is not known."""
     if r.get("term"):
         row = None
         try:
@@ -810,9 +997,9 @@ def _run_now(r, now):
         if row and row.get("conv"):
             r["sid"] = row["conv"]
         if not row:
-            return "waiting" if now - float(r["started"]) < RUN_GRACE_S else "ended"
+            return "waiting" if now - max(float(r["started"]), _STARTED) < RUN_GRACE_S else "lost"
         if not row.get("alive", True):
-            return "ended"
+            return "lost" if row.get("lost") else "ended"
         st = row.get("state") or ""
         return st if st in ("working", "prompt", "input") else "waiting"
     b = _row(r["folder"]) or {}
@@ -840,6 +1027,11 @@ def _runs_tick(now):
             st = _run_now(r, now)
         except Exception as e:  # noqa: BLE001
             log(f"run {r.get('id')}: {type(e).__name__}")
+            continue
+        if st == "lost":
+            how = "while it waited for your yes" if r.get("state") == "needs_you" else \
+                "while it was working" if r.get("seen_work") else "before it got going"
+            out.append(_end_run(r, "stopped", now, why=f"my session window closed {how}"))
             continue
         if st != r.get("last_state") or st == "working":
             r["last_state"] = st
@@ -882,12 +1074,17 @@ SUMMARY_PROMPT = ("You summarise the latest report of a Claude Code session that
                   "passed). No lists, no markdown.")
 
 
-def _claude_ok():
+def _claude_answers():
+    """Did he choose Claude to answer (his account or an Anthropic key)?"""
     try:
         import luke_prefs
-        if luke_prefs.get("provider") not in ("claude_code", "anthropic_api"):
-            return False
+        return luke_prefs.get("provider") in ("claude_code", "anthropic_api")
     except Exception:  # noqa: BLE001
+        return False
+
+
+def _claude_ok():
+    if not _claude_answers():
         return False
     try:
         return bool(_P().SRV.board_may_use_claude())
@@ -962,7 +1159,7 @@ def _run_over_extras(r):
     try:
         import luke_timeline
         luke_timeline.record("schedule", _short(r["line"], 140), who="schedule", folder=r.get("folder") or "",
-                             name=r.get("name") or "", result="failed" if r["state"] == "failed" else "ok", ref=r["id"])
+                             name=r.get("name") or "", result="failed" if r["state"] in ("failed", "stopped") else "ok", ref=r["id"])
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -1006,8 +1203,15 @@ def tick(now=None):
         _STATE["prev"][w["id"]] = cur
         if not happened(w["on"], w["base"], prev, cur):
             continue
+        new_fin = cur["fin"] and cur["fin"] not in (w["base"].get("fin"), prev.get("fin"))
+        if w["on"] == "finished" and cur["held"] and not new_fin:
+            _STATE["prev"][w["id"]] = dict(cur, work=True)      # it waits for a yes, or cannot be seen: still at work
+            continue
+        verdict = check(w["cond"], _report(w["folder"], cur.get("sid"))) if w.get("cond") else "yes"
+        if not _claim(w, None):                                 # dropped by the user while the condition was judged
+            _STATE["prev"].pop(w["id"], None)
+            continue
         if w.get("cond"):
-            verdict = check(w["cond"], _report(w["folder"], cur.get("sid")))
             if verdict == "no":
                 line = f"{w['name']} {PAST[w['on']]}, and it doesn't look like {w['cond']}, so I did nothing."
                 _fire(w, line)

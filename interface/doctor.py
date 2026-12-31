@@ -4,16 +4,24 @@ that is not right (2026-12-17).
     python interface/doctor.py            the report (python3 on Linux and macOS)
     python interface/doctor.py --verify   also compare every model file with its checksum (reads ~1.2 GB)
     python interface/doctor.py --json     the same as JSON (for scripts)
-    python interface/doctor.py --report   Markdown for a bug report: the same checks, the update state and the last log
-                                          lines, with your home folder, user and computer names, the name in your
-                                          profile, project names and folders, emails, IP addresses and tailnet names
-                                          replaced by <…> (Settings > Advanced > Copy Diagnostics runs this)
+    python interface/doctor.py --report   Markdown for a bug report: the same checks, the update state and what is known
+                                          to be safe of the last log lines (which part of Luke, the kind of error, his own
+                                          file and line). Only Luke's own wording, versions and counts are kept; every
+                                          other word, name, folder and address is left out and marked <…>
+                                          (Settings > Advanced > Copy Diagnostics runs this)
+    python interface/doctor.py --fix      offer the fixes it can make safely (luke_fix.py), each only after you type y:
+                                          a port held by an old copy of Luke or a stuck model server (stopped by port),
+                                          missing session hooks (the installer again), the model on this PC not running;
+                                          for an expired GitHub sign-in it says what to type
 
-Read-only: it starts nothing, changes nothing and sends nothing anywhere. It does not ask Luke's server for /stats (that
+Without --fix it is read-only: it starts nothing, changes nothing and sends nothing anywhere. It does not ask Luke's server for /stats (that
 would count as a window in use); it only fetches his page to see that he answers. Standard library only, so it runs
 with any Python 3.9+, including when the server's own environment is broken. Exit status 1 when anything FAILs.
 """
 import argparse
+import ast
+import builtins
+import functools
 import json
 import os
 import re
@@ -59,11 +67,12 @@ class Report:
     def __init__(self):
         self.rows = []
 
-    def add(self, level, what, detail="", fix=""):
-        self.rows.append({"level": level, "what": what, "detail": detail, "fix": fix})
+    def add(self, level, what, detail="", fix="", report=None):
+        """report: what --report says instead of `detail`, for a detail that names something of the user's."""
+        self.rows.append({"level": level, "what": what, "detail": detail, "fix": fix, **({} if report is None else {"report": report})})
 
-    def ok(self, what, detail=""):
-        self.add("ok", what, detail)
+    def ok(self, what, detail="", report=None):
+        self.add("ok", what, detail, report=report)
 
     def warn(self, what, detail="", fix=""):
         self.add("warn", what, detail, fix)
@@ -71,8 +80,8 @@ class Report:
     def fail(self, what, detail="", fix=""):
         self.add("FAIL", what, detail, fix)
 
-    def info(self, what, detail=""):
-        self.add("info", what, detail)
+    def info(self, what, detail="", fix=""):
+        self.add("info", what, detail, fix)
 
 
 def run(cmd, timeout=30):
@@ -138,17 +147,23 @@ def check_profile(r):
     try:
         text = p.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
-        r.fail("your profile", f"{p.name} cannot be read ({type(e).__name__})", "save it as UTF-8 text")
+        why = f"cannot be read ({type(e).__name__})"
+        r.add("FAIL", "your profile", f"{p.name} {why}", "save it as UTF-8 text", report=why)
         return
-    r.ok("your profile", p.name + ("" if re.search(r"(?i)address", text) else " (it says nothing about how to address you)"))
+    more = "" if re.search(r"(?i)address", text) else " (it says nothing about how to address you)"
+    r.ok("your profile", p.name + more, report="found" + more)          # its file name often holds a surname
 
 
 def _provider():
+    """Who answers, as luke_prefs reads it: "" when the settings file is damaged or names a provider this version lacks."""
     try:
-        d = json.loads((HERE / "luke_prefs.json").read_text(encoding="utf-8"))
-        return d.get("provider") or "claude_code"
-    except (OSError, ValueError, AttributeError):
+        d = json.loads((HERE / "luke_prefs.json").read_text(encoding="utf-8-sig"))
+        p = d.get("provider", "claude_code")
+    except FileNotFoundError:
         return "claude_code"
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return p if isinstance(p, str) and p in LABEL else ""
 
 
 CLAUDE_FIX = ("install it with Anthropic's installer (" + ("irm https://claude.ai/install.ps1 | iex" if WIN else
@@ -197,7 +212,9 @@ def check_running(r):
     if up:
         r.ok("Luke is running", "http://127.0.0.1:8750")
     elif _listening(8750):
-        r.fail("port 8750", "another program holds Luke's port", "close it, or find it with: " + who_holds(8750))
+        r.fail("port 8750", "Luke's port is held but nothing answers on it: Luke may still be starting (wait a minute and look "
+               "again), or another program holds it", "close it, or find it with: " + who_holds(8750)
+               + " (doctor.py --fix stops an old copy of Luke that holds it)")
     else:
         r.info("Luke is not running", "start him with " + START)
     for port, what in PORTS.items():
@@ -221,7 +238,7 @@ def check_log(r):
     benign = len(re.findall(r"ConnectionAbortedError|ConnectionResetError|BrokenPipeError", since))
     if tb > benign:
         r.warn("server log", f"{tb} errors since {when} (of which {benign} were a window closing mid-reply)",
-               f"look in {ipath('logs', 'luke-server.log')}, or attach it to a bug report")
+               f"look in {ipath('logs', 'luke-server.log')} (it can name your projects, so don't post it; --report keeps only the safe part)")
     else:
         r.ok("server log", f"no errors since {when}")
 
@@ -273,15 +290,17 @@ def check_hooks(r):
                                   ("luke_guard.py", "the away guard", GUARD_INSTALLER)):
         lines = hook_commands(st, mark)
         if not lines:
-            r.info(f"hooks: {what}", f"not installed ({installer} installs them)")
+            r.info(f"hooks: {what}", f"not installed ({installer} installs them"
+                   + ", or doctor.py --fix)")
             continue
         bad = sorted({p for ln in lines for p in paths_in(ln) if not Path(p).exists()})
         other = sorted({p for ln in lines for p in paths_in(ln) if p.lower().endswith(".py") and Path(p).resolve().parent != HERE})
         if bad:
-            r.fail(f"hooks: {what}", "they run something that is gone: " + ", ".join(bad) + " (they fail silently)",
-                   f"run {installer} again")
+            said = "they run something that is gone: {} (they fail silently)"
+            r.add("FAIL", f"hooks: {what}", said.format(", ".join(bad)), f"run {installer} again", report=said.format(own_names(bad)))
         elif other:
-            r.warn(f"hooks: {what}", "they run a copy of Luke in another folder: " + ", ".join(other), f"run {installer} again from this folder")
+            said = "they run a copy of Luke in another folder: "
+            r.add("warn", f"hooks: {what}", said + ", ".join(other), f"run {installer} again from this folder", report=said + own_names(other))
         else:
             r.ok(f"hooks: {what}", f"{len(lines)} {'entry' if len(lines) == 1 else 'entries'}")
     key = HERE / "luke_events.key"
@@ -365,6 +384,10 @@ def check_provider(r):
     """Who answers for Luke (luke_prefs "provider", 2026-12-18), and whether it can answer now. Read-only: keys are only
     looked up (never shown), and nothing is sent to any provider."""
     prov = _provider()
+    if not prov:
+        r.fail("provider", "nobody answers: Luke's settings file could not be read, or names a service this version doesn't know",
+               "choose who answers in Luke's Settings > Model")
+        return
     try:
         import luke_prefs
         import luke_secrets
@@ -542,12 +565,103 @@ def personal(root=ROOT):
     return paths, words
 
 
+# --report is pasted into a public issue. Looking for what must not be in it always misses something (a project Luke has no
+# record of, a session's own words in a log line), so it works the other way round: it keeps the words Luke himself uses,
+# numbers and versions, and leaves the rest out (1.3.1 audit, D1). redact() below still runs, as a second look.
+MARK = "<…>"
+OWN_SOURCES = ("doctor.py", "setup.py", "luke_platform.py", "luke_update.py", "luke_providers.py", "luke_setup.py", "luke_prefs.py",
+               "luke_claude.py", "luke_egress.py", "luke_record.py", "luke_connect.py")
+OWN_WORDS = ("folder", "name", "email", "ip", "tailnet", "ok", "fail", "warn", "info", "luke", "claude", "code", "windows", "linux",
+             "darwin", "macos", "python", "prep", "amd64", "arm64", "x86", "aarch64")
+MORE_ERRORS = ("HTTPError", "URLError", "JSONDecodeError", "TimeoutExpired", "CalledProcessError", "ParseError", "NoSuchProcess",
+               "AccessDenied", "SSLError", "SSLCertVerificationError", "gaierror", "IncompleteRead", "RemoteDisconnected",
+               "BadStatusLine", "InvalidToken", "UpdateError", "BadZipFile", "WebSocketException", "HTTPException")
+
+
+@functools.lru_cache(maxsize=1)
+def _own():
+    """What Luke's own code says: (words in its texts, the names its log lines start with, its file names, error types)."""
+    words, prefixes, files = set(OWN_WORDS), {"error", "warning"}, {"python.exe", "pythonw.exe", "python3", "python", "luke_hook.py", "luke_guard.py"}
+    errors = {n for n in dir(builtins) if isinstance(getattr(builtins, n), type) and issubclass(getattr(builtins, n), BaseException)}
+    errors.update(MORE_ERRORS)
+    for f in HERE.glob("*.py"):
+        files.add(f.name)
+        try:
+            src = f.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        prefixes.update(m.lower() for m in re.findall(r"""(?:print|log)\(\s*f?["']([A-Za-z][A-Za-z ']{1,40}):""", src))
+        if f.name not in OWN_SOURCES:
+            continue
+        try:
+            tree = ast.parse(src)
+        except (SyntaxError, ValueError):
+            continue
+        docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}          # explanations, not what he says
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                words.update(w.lower() for w in re.findall(r"[^\W_]+", n.value))
+    words.update(w.lower() for w in errors)
+    words.update(w.lower() for f in files for w in re.findall(r"[^\W_]+", f))
+    return words, prefixes, files, errors
+
+
+def known_only(text):
+    """`text` with every word that is not one of Luke's own, nor a short number, replaced by <…>."""
+    words = _own()[0]
+
+    def keep(m):
+        w = m.group(0)
+        return w if w.lower() in words or re.fullmatch(r"v?\d{1,6}[a-zA-Z]{0,2}", w) else MARK
+    out = re.sub(r"[^\W_]+", keep, text)
+    return re.sub(re.escape(MARK) + r"(?:[\s\\/_.,'’&+-]*" + re.escape(MARK) + ")+", MARK, out)
+
+
+def log_line(ln):
+    """One line of the server's log for the report: when, which part of Luke wrote it and the kind of error; for a
+    traceback his own file, line and function. What the line says is left out: it can quote a session, a folder, a name."""
+    _, prefixes, files, errors = _own()
+    m = re.match(r'\s*File "([^"]*)", line (\d{1,6})(?:, in ([\w.<>]+))?\s*$', ln)
+    if m:
+        f = re.split(r"[\\/]", m.group(1))[-1]
+        mine = f in files
+        std = f.endswith(".py") and f[:-3] in getattr(sys, "stdlib_module_names", ())
+        return f'  File "{f if mine or std else MARK}", line {m.group(2)}' + (f", in {m.group(3)}" if mine and m.group(3) else "")
+    if ln.startswith("Traceback (most recent call last):"):
+        return "Traceback (most recent call last):"
+    m = re.match(r"(?:\d{4}-\d\d-\d\d[ T])?\d\d:\d\d:\d\d\s+", ln)
+    when, rest = (m.group(0), ln[m.end():]) if m else ("", ln)
+    m = re.match(r"([A-Za-z][A-Za-z ']{1,40}):\s", rest) or re.match(r"(ERROR|WARNING)\b", rest)
+    part = m.group(1) + ": " if m and m.group(1).lower() in prefixes else ""
+    kinds = list(dict.fromkeys(e for e in re.findall(r"\b[A-Za-z]\w+\b", rest) if e in errors))
+    return " ".join([when + part + MARK, *kinds])
+
+
+_PATH_END = r"(?:[^|\"'<>*?\r\n,;(]|\([^()\r\n:]*\)(?=[\\/]))*"              # "Tools (x86)\\…" is one folder; " (KeyError…)" is not
+_WIN_PATH = r"(?i)(?<![a-z0-9])(?:[a-z]:[\\/]|\\\\[^\s\\|\"'<>]+\\)" + _PATH_END
+_POSIX_PATH = r"(?<![\w.<:/~])/(?:home|Users|root|mnt|media|Volumes|srv|opt|data)/" + _PATH_END
+
+
+def own_names(paths):
+    """The file names of Luke's own among `paths`; <…> for any other."""
+    names = {re.split(r"[\\/]", p)[-1] for p in paths}
+    return ", ".join(sorted(n if n in _own()[2] else MARK for n in names))
+
+
+def _path_mark(m):
+    """A path goes whole, spaces and last part included; only a file name of Luke's own is kept."""
+    parts = re.split(r"[\\/]+", m.group(0).strip())
+    return "<folder>" + (("\\" if "\\" in m.group(0) else "/") + parts[-1] if parts[-1] in _own()[2] else "")
+
+
 def redact(text, paths=(), words=()):
+    for root in sorted({v for p in (HERE, ROOT) for v in (str(p), p.as_posix(), str(p).replace("\\", "\\\\"))}, key=len, reverse=True):
+        text = re.sub(re.escape(root) + r"(?=[\\/\s\"'),;]|$)", "<folder>", text, flags=re.I)      # Luke's own folder: what is in it is his
     for p in sorted(paths, key=len, reverse=True):
         if len(p) >= 3:
-            text = re.sub(re.escape(p), "<folder>", text, flags=re.I)
-    text = re.sub(r"(?i)\b[A-Z]:\\(?:[^\\\s|\"'<>*?]+\\)+", r"<folder>\\", text)       # any other Windows folder
-    text = re.sub(r"(?<![\w.<])/(?:home|Users|root|mnt|media|Volumes)(?:/[^/\s|\"'<>]+)+/", "<folder>/", text)
+            text = re.sub(re.escape(p) + r"(?:[\\/]" + _PATH_END + ")?", "<folder>", text, flags=re.I)
+    text = re.sub(_WIN_PATH, _path_mark, text)
+    text = re.sub(_POSIX_PATH, _path_mark, text)
     text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "<email>", text)
     text = re.sub(r"\b[\w-]+(?:\.[\w-]+)*\.ts\.net\b", "<tailnet>", text, flags=re.I)
     text = re.sub(r"\b(?!127\.0\.0\.1\b)(?!0\.0\.0\.0\b)(?:\d{1,3}\.){3}\d{1,3}\b", "<ip>", text)
@@ -567,22 +681,28 @@ def report_md(r):
     lines = ["## LUKE diagnostics", "",
              f"- LUKE {ver}, {'git checkout' if (ROOT / '.git').exists() else 'release install'}",
              f"- {P.SYSTEM} {platform.release()} ({platform.machine()}), Python {platform.python_version()}",
-             f"- made {time.strftime('%Y-%m-%d %H:%M')} by `doctor.py --report`; personal details are replaced by <…>", "",
+             f"- made {time.strftime('%Y-%m-%d %H:%M')} by `doctor.py --report`; it keeps only Luke's own wording, versions and "
+             "counts: what a log line says, names, folders and addresses are left out (<…>)", "",
              "| | check | detail | fix |", "|---|---|---|---|"]
+    paths, words = personal()
+
+    def safe(s):
+        return known_only(redact(str(s), paths, words))
     for x in r.rows:
-        cell = [x["level"], x["what"], x["detail"], x["fix"]]
+        cell = [x["level"], safe(x["what"]), safe(x.get("report", x["detail"])), safe(x["fix"])]
         lines.append("| " + " | ".join(str(c).replace("|", "\\|").replace("\n", " ") for c in cell) + " |")
-    for name, n in (("update.log", 12), ("luke-server.log", 25)):
+    for name, n in (("update.log", 12), ("luke-server.log", 60)):
         try:
             tail = (HERE / "logs" / name).read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
         except OSError:
             continue
         if name == "luke-server.log":
-            tail = [ln for ln in tail if re.search(r"(?i)error|warn|traceback|fail|exception", ln)][-12:]
+            tail = [log_line(ln) for ln in tail if re.search(r"(?i)error|warn|traceback|fail|exception|^\s*File \"", ln)][-20:]
+        else:
+            tail = [safe(ln) for ln in tail]
         if tail:
             lines += ["", f"<details><summary>{name} (last lines)</summary>", "", "```", *[ln[:300] for ln in tail], "```", "</details>"]
-    lines += record_md()
-    paths, words = personal()
+    lines += [safe(ln) for ln in record_md()]
     return redact("\n".join(lines), paths, words) + "\n"
 
 
@@ -612,11 +732,15 @@ def main():
     ap.add_argument("--verify", action="store_true", help="compare every model file with its checksum (slow)")
     ap.add_argument("--json", action="store_true", help="print JSON")
     ap.add_argument("--report", action="store_true", help="a Markdown report for a bug report, with personal details taken out")
+    ap.add_argument("--fix", action="store_true", help="offer the fixes it can make safely, each only after you type y")
     a = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001
         pass
+    if a.fix:
+        import luke_fix
+        sys.exit(luke_fix.cli())
     r = Report()
     t0 = time.time()
     check_python(r)

@@ -40,6 +40,7 @@ MAX_FILE = 200 * 1024 * 1024
 MAX_TOTAL = 500 * 1024 * 1024
 SLUG_MAX = 40
 INSTR_MAX = 1200
+_STARTED = 0.0                   # when Luke started (enable()): his session host needs a moment to list what is open
 GRACE_S = 90                     # a session that has not shown up in the host's list by then counts as ended
 RESULT_DAYS = 3                  # Today shows a result this long, until it is copied back or forgotten
 SCAN_MAX = 2000
@@ -63,6 +64,8 @@ _STORE = luke_persist.Store("workbench", _snapshot)
 
 def enable(path):
     """Start keeping the jobs in `path` (the server, once, at start)."""
+    global _STARTED
+    _STARTED = time.time()
     data = _STORE.enable(path)
     with _LOCK:
         if isinstance(data, dict):
@@ -207,10 +210,6 @@ def _copy(src, dst):
     return h.hexdigest()
 
 
-def _size_words(n):
-    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{max(1, round(n / 1024))} KB"
-
-
 def _ledger(action, line, who="system", said=None, folder="", name="", result="ok"):
     try:
         import luke_timeline
@@ -309,19 +308,22 @@ def context_lines():
 
 
 def today_results(day0=None, now=None):
-    """Jobs done in the last three days that are not copied back or forgotten (luke_today's Results)."""
+    """Jobs done in the last three days that are not copied back or forgotten (luke_today's Results), and ones that were
+    cut off but left files."""
     now = now or time.time()
     out = []
     with _LOCK:
         for j in _D["jobs"]:
-            if j.get("state") != "done":
+            made = (j.get("result") or {}).get("new") or (j.get("result") or {}).get("changed")
+            if j.get("state") != "done" and not (j.get("state") == "failed" and made):
                 continue
             t = float((j.get("result") or {}).get("t") or j.get("created") or 0)
             if now - t > RESULT_DAYS * 86400:
                 continue
             res = j.get("result") or {}
-            out.append({"kind": "workbench", "id": j["id"], "name": j.get("name") or "A job", "t": t, "state": "done",
-                        "line": _summary(res), "actions": (["copy_back"] if res.get("new") or res.get("changed") else []) + ["open"]})
+            out.append({"kind": "workbench", "id": j["id"], "name": j.get("name") or "A job", "t": t,
+                        "state": "done" if j["state"] == "done" else "stopped",
+                        "line": _summary(res) if j["state"] == "done" else "Stopped: " + _stopped_line(j), "actions": (["copy_back"] if res.get("new") or res.get("changed") else []) + ["open"]})
     return out
 
 
@@ -486,14 +488,18 @@ def tick(now=None):
                         _changed()
             elif st == "input" and j.get("worked"):
                 done.append((j, False))
-        elif (r is not None and not r.get("alive")) or now - float(j.get("created") or now) > GRACE_S:
-            done.append((j, True))
+        elif r is not None and not r.get("alive"):
+            done.append((j, "lost" if r.get("lost") else True))
+        elif r is None and now - max(float(j.get("created") or now), _STARTED) > GRACE_S:
+            done.append((j, "lost"))
     for j, ended in done:
         _finish(j, ended)
     return [j["id"] for j, _ in done]
 
 
 def _finish(j, ended):
+    """ended: False (settled at its input box), True (its session ended), "lost" (the session window went away with it:
+    nobody knows whether it was finished, so it is not called done)."""
     try:
         res = scan(j)
     except OSError as e:
@@ -502,12 +508,14 @@ def _finish(j, ended):
     with _LOCK:
         if ended and not j.get("worked") and not res["new"] and not res["changed"]:
             j["state"], j["line"] = "failed", "its session ended before it did anything"
+        elif ended == "lost":
+            j["state"], j["line"] = "failed", "my session window closed while it was working"
         else:
             j["state"] = "done"
         j["result"] = {"t": round(time.time(), 1), "new": res["new"], "changed": res["changed"]}
         _changed()
     nm = j.get("name") or "A job"
-    text = (f"{nm} is done: {_summary(j['result'])}." if j["state"] == "done" else f"{nm} stopped: {j['line']}.")
+    text = (f"{nm} is done: {_summary(j['result'])}." if j["state"] == "done" else f"{nm} stopped: {_stopped_line(j)}.")
     _ledger("workbench", text, who="system", folder=j["folder"], name=nm, result="ok" if j["state"] == "done" else "failed")
     try:
         import luke_today
@@ -529,6 +537,11 @@ def _finish(j, ended):
         except Exception:  # noqa: BLE001
             pass
     log(f"job {j['id']} {j['state']}: {_summary(j['result'])}")
+
+
+def _stopped_line(j):
+    r = j.get("result") or {}
+    return (j.get("line") or "it stopped") + (f"; {_summary(r)} so far" if r.get("new") or r.get("changed") else "")
 
 
 def _page_awake():

@@ -99,7 +99,7 @@ def public(t, now=None):
             "due_label": luke_when.label(due, now) if due else "",
             "every": t.get("every"), "state": t.get("state") or "open", "overdue": _overdue(t, now),
             "snoozed_until": t.get("snoozed_until"), "created": t.get("created"), "done_t": t.get("done_t"),
-            "origin": t.get("origin") or "pc", "fired_t": t.get("fired_t")}
+            "origin": t.get("origin") or "pc", "fired_t": t.get("fired_t"), "top": t.get("top") or ""}
 
 
 def _overdue(t, now):
@@ -292,11 +292,15 @@ def _after(line, t, op, origin, cid="", record=True):
             pass
 
 
-def add(text, when_text="", origin="pc", said=""):
-    """-> (ok, line, task|None, change id)."""
+def add(text, when_text="", origin="pc", said="", due_at=None, top=""):
+    """-> (ok, line, task|None, change id). due_at: a time the server worked out itself (the wrap-up's top three, 1.3.1);
+    top: "YYYY-MM-DD", the day this is one of his top three for (the brief opens with them, luke_today)."""
     origin = origin if origin in ORIGINS else "pc"
     text, wt, now = _clean(text), " ".join(str(when_text or "").split())[:200], _now()
     due, every = None, None
+    top = top if isinstance(top, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", top) else ""
+    if due_at is not None:
+        due, wt = float(due_at), ""
     if wt:
         r = luke_when.parse(wt, now)
         if not r["ok"]:
@@ -326,6 +330,8 @@ def add(text, when_text="", origin="pc", said=""):
         t = {"id": "t" + secrets.token_hex(4), "text": text, "kind": "reminder" if (due or every) else "task", "due": due,
              "every": every, "state": "open", "snoozed_until": None, "created": round(now, 1), "done_t": None,
              "origin": origin, "fired_t": None, "fired_due": None, "said": str(said or "")[:400]}
+        if top:
+            t["top"] = top
         _D["tasks"].append(t)
         _touch(t, now)
         cid = _record("add", t, None, origin)
@@ -497,6 +503,28 @@ def _fire_item(tid, text, line, now, chk, missed=False):
     return it
 
 
+def top_line(texts):
+    """'Your top three for today: a, b and c.' (one or two when fewer were kept)."""
+    texts = [x for x in texts if x]
+    words = {1: "Your top one", 2: "Your top two", 3: "Your top three"}.get(len(texts), f"Your top {len(texts)}")
+    body = texts[0] if len(texts) == 1 else ", ".join(texts[:-1]) + " and " + texts[-1]
+    return f"{words} for today: {body}."
+
+
+def _top_check(chk, now):
+    """The morning brief already opened with them today: shown, not said again."""
+    if not chk.get("speak"):
+        return chk
+    try:
+        import luke_today
+        day0 = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+        if float(luke_today._D.get("last_brief_t") or 0) >= day0:
+            return {"speak": False, "why": "they were in your brief"}
+    except Exception:  # noqa: BLE001
+        pass
+    return chk
+
+
 def tick(now=None):
     """Reminders that have come due: one fired item each (said, shown, sent to the phone). -> [fired items]."""
     now = _now() if now is None else float(now)
@@ -513,15 +541,24 @@ def tick(now=None):
         due = _due()
         if not due:
             return []
+        tops = []
         for t in sorted(due, key=lambda t: t["due"]):
             when = float(t["due"])
             t["fired_due"], t["fired_t"] = t["due"], round(now, 1)
+            if t.get("top") and not t.get("every"):
+                tops.append((t, when))                # the wrap-up's top three (1.3.1): said once, together
+                continue
             if t.get("every"):
                 t["due"] = luke_when.next_after(t["every"], max(when, now))
             it = _fire_item(t["id"], t["text"], f"Reminder: {t['text']}.", now, chk)
             _touch(t, now)
             out.append(it)
             info.append((it, when, t))
+        if tops:
+            it = _fire_item(tops[0][0]["id"] if len(tops) == 1 else "", ", ".join(t["text"] for t, _w in tops),
+                            top_line([t["text"] for t, _w in tops]), now, _top_check(chk, now))
+            out.append(it)
+            info.append((it, tops[0][1], tops[0][0]))
         _STORE.changed()
     _STORE.flush()
     for it, when, t in info:

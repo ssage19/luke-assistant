@@ -272,13 +272,21 @@ function answerRow(bodyEl,p){ const row=document.createElement('div'); row.class
   return row; }
 // While this is set an answer to that project is expected. chosen: you pressed ANSWER, so the next thing you say
 // or type is the answer, and you may say it without his name. Not chosen: he raised it himself (see localCommand).
-function holdAnswer(p, ms, row, chosen){ clearInterval(paTimer); pendingAnswer={id:p.id, sid:p.sid||p.id||'', name:p.name, folder:p.folder||'', running:!!p.running, row:row||null, ms, until:0, chosen:!!chosen};
+function holdAnswer(p, ms, row, chosen){ clearInterval(paTimer); pendingAnswer={id:p.id, sid:p.sid||p.id||'', name:p.name, folder:p.folder||'', ask:String(p.ask_id||''), running:!!p.running, row:row||null, ms, until:0, chosen:!!chosen};
   paTimer=setInterval(()=>{ const pa=pendingAnswer; if(!pa){ clearInterval(paTimer); return; }
     if(speaking||ttsBusy||busy){ pa.until=0; return; }             // the clock starts when he has finished saying it
     if(!pa.until){ pa.until=Date.now()+pa.ms; if(pa.chosen&&S.barge&&S.micOn){ followUntil=pa.until; setTimeout(updateMic,pa.ms+100); updateMic(); } return; }
     if(Date.now()>pa.until && !(pa.chosen&&$('in').value.trim())) dropAnswer(false); }, 400); }
 function dropAnswer(done){ const pa=pendingAnswer; pendingAnswer=null; clearInterval(paTimer); if(!pa) return;
   if(done && pa.row) pa.row.classList.add('done'); if(followUntil && followUntil===pa.until) followUntil=0; updateMic(); }
+// Is the question an answer was given to still the one standing? (its ask_id, F1.) The board is read afresh; a project
+// that no longer asks, asks something else or is at a prompt now gets nothing. lax: its conversation was reopened for
+// this answer, so only a different question counts against it.
+const ASK_STALE='That question has changed. Look at it again before you answer.';
+async function askStill(w, lax){ if(!w||!w.ask) return true;
+  try{ const d=await (await fetch('/board?hours=24')).json(); if(d&&Array.isArray(d.projects)){ board=d; boardAt=Date.now(); } }catch(e){}
+  const ps=(board&&board.projects)||[], p=ps.find(p=>w.id&&p.id===w.id)||ps.find(p=>w.folder&&p.folder&&sameFolder(p.folder,w.folder)), now=p&&p.state==='needs_you'&&!p.wait?String(p.ask_id||''):'';
+  return now===w.ask || (!!lax && !now); }
 function answerPrompt(p){ if(standby||asleepPage) return;
   if(p&&p.wait){ localReply('',`${p.name} has to be answered in its own window.`); return; }
   if(pendingSend||pendingStart||pendingPick||pendingAccess){ showToast('One thing at a time: the question above is still waiting.','info'); return; }
@@ -289,6 +297,8 @@ function answerPrompt(p){ if(standby||asleepPage) return;
 async function answerProject(pa, text){
   if(TELL_RE.test(text) && await tellCommand(text)) return true;   // you named a session outright
   const words=text.replace(/^(?:please\s+)?(?:tell|answer|reply to|say to|message)\s+(?:it|them|that|the session|the project)\b[\s,:]*(?:to\s+|that\s+)?/i,'').trim()||text;
-  if(!(await tellCommand(text, pa.name, words, true, pa.folder?{folder:pa.folder, running:pa.running, sid:pa.sid||pa.id||''}:null))) localReply(text,`I can’t reach ${pa.name} from here. Nothing was sent.`);
+  const where=pa.folder?{folder:pa.folder, running:pa.running, sid:pa.sid||pa.id||'', id:pa.id, ask:pa.ask||''}:null;
+  if(!(await askStill(where))){ localReply(text, `${ASK_STALE} Nothing was sent.`); refreshBoard(); return true; }
+  if(!(await tellCommand(text, pa.name, words, true, where))) localReply(text,`I can’t reach ${pa.name} from here. Nothing was sent.`);
   return true; }
 

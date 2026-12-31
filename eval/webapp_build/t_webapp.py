@@ -289,7 +289,8 @@ check(body[21:86] != ua_pub and len(body) < 4096, "a fresh server key per messag
 P._queue_push("needs_you", dict(it, seq=8, session_id="host:kf1", sig="sig-abc123", free=3,
                                 options=[{"n": 1, "label": "Amber"}, {"n": 2, "label": "Green"}, {"n": 3, "label": "Type"}]))
 check(wait_sent(2), "prompt push sent")
-d = decrypt(SENT[-1][1])
+# the message with seq 8, not simply the last one sent (another push could land after it: this failed once in a full run)
+d = next((x for x in (decrypt(s[1]) for s in SENT[1:]) if x.get("seq") == 8), {})
 check(d["session_id"] == "host:kf1" and d["sig"] == "sig-abc123" and [o["n"] for o in d["options"]] == [1, 2], "two options for the buttons")
 # ping: no text from the PC
 P._DB["settings"]["push_content"] = "ping"
@@ -377,8 +378,20 @@ pub = luke_workbench.phone_public({"id": "w1", "name": "Budget", "state": "done"
 check(pub["session_id"] == "host:ab12" and pub["files"] == ["in/a.csv"] and "C:/x" not in json.dumps(pub), "a workbench job names its session for the phone, never a path")
 check(luke_workbench.phone_public({"id": "w2", "name": "B", "state": "open"})["session_id"] == "", "no session yet: no session id")
 sw = open(os.path.join(str(standin.IFACE), "phone_web", "sw.js"), encoding="utf-8").read()
-check("'luke-web-13'" in sw and "'#task=' + encodeURIComponent(d.task_id)" in sw and "url = '#today'" in sw,
+check("'luke-web-14'" in sw and "'#task=' + encodeURIComponent(d.task_id)" in sw and "url = '#today'" in sw,
       "the service worker: a new cache, a reminder's Done / Snooze link and Today for briefs and results")
+# (1.3.1, second round) a notification holds 200 characters: what it may have cut off is not answered from its buttons
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+if shutil.which("node"):
+    js = ("const h={},shown=[];globalThis.self={registration:{scope:'https://x/phone/app/',showNotification:(t,o)=>{shown.push(o.actions.length);return Promise.resolve();}},"
+          "location:{origin:'https://x'},addEventListener:(k,f)=>{h[k]=f;},skipWaiting(){},clients:{}};globalThis.caches={};"
+          "new Function('self','caches',require('fs').readFileSync(0,'utf8'))(self,caches);"
+          "for(const d of JSON.parse(process.argv[1]))h.push({data:{json:()=>d},waitUntil(){}});console.log(JSON.stringify(shown));")
+    feed_it = {"session_id": "host:h1", "sig": "s1", "options": [{"n": 1, "label": "Yes"}, {"n": 3, "label": "No"}], "project_id": "p", "name": "Heron Yard"}
+    pays = [W.payload("needs_you", dict(feed_it, text="Heron Yard is waiting for your answer: " + c), "full") for c in ("git push", "echo a && " * 40)]
+    got = subprocess.run(["node", "-e", js, json.dumps(pays)], input=sw, capture_output=True, text=True, encoding="utf-8")
+    check(got.stdout.strip() == "[2,0]", f"a notification answers a short command, not one it shows only the start of ({got.stdout.strip()} {got.stderr[-300:]})")
 rp = W.payload("reminder", {"task_id": "t00000001", "text": "Call the garage", "due": 1}, "full")
 check([a["action"] for a in rp["actions"]] == ["done", "snooze"] and rp["task_id"] == "t00000001", "a reminder's push carries its id and two actions")
 

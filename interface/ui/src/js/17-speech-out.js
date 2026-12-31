@@ -72,8 +72,15 @@ function warmVoice(again){ if(!SPEECH.warm||!S.voiceOn||!throttle.voice||!S.voic
   fetch('/speak_warm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({voice:S.voice})}).catch(()=>{ warmedFor=''; }); }
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) warmVoice(); });
 // Splits the growing reply into sentences and hands each finished one to the speech queue.
+// 1.3.1: a bulleted list is for the screen. What comes before it is said; the list itself (and anything after it) is
+// not read out, and a reply that is only a list says "It’s on the screen."
+function listAt(s){ const re=/(^|\n)[ \t]*[-*•][ \t]+\S/g; let m;
+  while((m=re.exec(s))){ const at=m.index+m[1].length; if(((s.slice(0,at).match(/```/g)||[]).length)%2===0) return at; }
+  return -1; }
 function makeSpeaker(){ let spoken=0, pend='', first=true;
   return { feed(acc,final){ if(!(S.voiceOn&&throttle.voice)) return;
+    const cut=listAt(acc); if(cut>=0){ acc=acc.slice(0,cut); if(spoken>acc.length) spoken=acc.length; }
+    if(final && cut>=0 && first && !(pend+acc.slice(spoken)).trim()){ enqueueTTS('It’s on the screen.'); first=false; return; }
     let rest=acc.slice(spoken);
     while(true){ const m=rest.match(first ? /^[\s\S]*?(?:[.!?…:,;—]["')\]]?(?=\s)|\n+)/ : /^[\s\S]*?(?:[.!?…:]["')\]]?(?=\s)|\n+)/); if(!m) break;
       const piece=m[0]; if(((acc.slice(0,spoken+piece.length).match(/```/g)||[]).length)%2===1) break;   // never split inside a code block

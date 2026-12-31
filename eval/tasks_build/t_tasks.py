@@ -272,7 +272,8 @@ check("YOUR LIST" in ctx and "phone the garage about the tyres" in ctx and gt["i
 
 # ================================================================ 7. timed instructions (luke_triggers)
 TR.enable(TMP / "luke_triggers.json")
-okt, line = TR.act("when", ["Heron Yard", "at 9 tonight", "tell", "Heron Yard", "run the tests"])
+# "tomorrow at 9", not "at 9 tonight": act() reads the real clock and refuses a time already past, so this failed after 21:00
+okt, line = TR.act("when", ["Heron Yard", "tomorrow at 9", "tell", "Heron Yard", "run the tests"])
 check(okt and "I'll pass “run the tests” to Heron Yard" in line and line.startswith("Will do. "), f"timed tell set: {line}")
 w1 = TR.timed()[0]
 check(w1["on"] == "at" and w1["then"] == "tell" and w1["grace_s"] == 900 and TR.stats_part()["timed"] == 1, f"timed entry: {w1}")
@@ -294,7 +295,7 @@ fired = TR.tick(now)
 w2 = TR.timed()
 check(fired and "Back up the drawings." in fired[0] and w2 and w2[0]["at"] > now, f"every fires and moves on: {fired} {w2}")
 n_sent = len(SENT)
-okt, line = TR.act("when", ["Heron Yard", "at 9 tonight", "tell", "Heron Yard", "rebuild"])
+okt, line = TR.act("when", ["Heron Yard", "tomorrow at 9", "tell", "Heron Yard", "rebuild"])
 d = TR._load()
 for x in d["waiting"]:
     if x["on"] == "at":
@@ -307,7 +308,7 @@ fired = TR.tick(now)
 check(len(fired) == 2 and all(f.startswith("I was off at ") for f in fired) and len(SENT) == n_sent, f"missed > grace not carried out: {fired}")
 check([x["on"] for x in TR.timed()] == ["every"] and TR.timed()[0]["at"] > now, "a missed 'every' skips to the next; a missed 'at' is gone")
 # (changed on purpose 1.3, item 15): a scheduled session is offered now (eval/schedule_build/t_schedule.py tests it)
-oks, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "go"])
+oks, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "go"])
 check(oks and TR.drop([x for x in TR.timed() if x["then"] == "session"][0]["id"]), "a scheduled session is offered (and dropped again)")
 check(TR.drop(TR.timed()[0]["id"]) and TR.timed() == [], "drop by id")
 okt, line = TR.act("when", ["Heron Yard", "finished", "notify", "done"])

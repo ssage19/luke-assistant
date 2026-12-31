@@ -1024,9 +1024,7 @@ function useLocal(){ return S.stt!=='browser' && CFG && CFG.stt && CFG.stt.local
 
 // ----- LOCAL engine: capture → find speech → /transcribe
 const VAD={ block:512, rate:16000, startBlocks:3, endBlocks:32, preroll:12, maxBlocks:625, minVoiced:5 };   // one block = 32 ms; 5 blocks lets a lone "Luke" through
-const CAP_WORKLET=`class Cap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(512);this.n=0}
-  process(i){const c=i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===512){this.port.postMessage(this.b.slice(0));this.n=0}}}return true}}
-  registerProcessor('cap',Cap);`;
+const CAP_WORKLET='/cap-worklet.js';      // a file, not a blob: URL (the page's script-src is 'self' plus hashes)
 let vad=null, sttQueue=Promise.resolve(), vadPaused=false;
 function vadReset(){ vad={pre:[], utt:null, voiced:0, run:0, quiet:0, floor:0.004}; }
 // Called every 32 ms. Starts an utterance after ~100 ms of sound above the room's noise level (keeping the
@@ -1095,7 +1093,7 @@ async function localStart(){
   try{
     micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
     micCtx=new AudioContext({sampleRate:VAD.rate});
-    await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAP_WORKLET],{type:'application/javascript'})));
+    await micCtx.audioWorklet.addModule(CAP_WORKLET);
     const src=micCtx.createMediaStreamSource(micStream), node=new AudioWorkletNode(micCtx,'cap'), mute=micCtx.createGain(); mute.gain.value=0;
     micAnalyser=micCtx.createAnalyser(); micAnalyser.fftSize=128; micAnalyser.smoothingTimeConstant=.72; micFreq=new Uint8Array(micAnalyser.frequencyBinCount);
     src.connect(micAnalyser); src.connect(node); node.connect(mute); mute.connect(micCtx.destination);   // muted path keeps the graph running

@@ -75,6 +75,34 @@
   .setnav{display:none}
   .setbody{padding:var(--s4) var(--s4) var(--s8)}
   .scrim{display:none}
-  .toast{left:50%; top:calc(var(--top-h) + var(--s2)); max-width:calc(100vw - 32px)}
+  .toast{left:50%; top:calc(var(--top-h) + var(--s2)); max-width:calc(100vw / var(--zoom,1) - 32px)}
   .alertdrop{right:var(--s2)}
 }
+/* Zoomed in, the page has less room than the window's width says, and media queries do not follow Luke's own zoom:
+   45-zoom.js marks the page when it is short of room (ztight: a wide window under 700 px of page; znarrow: under 340;
+   zpane: three columns no longer fit). */
+.ztight .tbtn .lbl,.ztight .tele{display:none}
+/* the columns share what is left (their usual least widths add up to more than the window, which pushed Settings out) */
+.ztight .app:not(.deskfold){--desk-w:calc(42vw / var(--zoom,1))}
+/* zpane: the side panel makes way for an open session, to its 48 px rail (zrail) or out of sight; asking for anything in it
+   (its rail, "show me today", a card's Show) or folding the session brings it back. This PC's card is placed on the
+   window and stays. */
+.zpane .app.withterm:not(.tfold){grid-template-columns:minmax(0,1fr) minmax(min(280px,56%),1fr); --desk-w:0px}
+.zpane.zrail .app.withterm:not(.tfold){grid-template-columns:minmax(0,1fr) minmax(280px,1fr) 48px; --desk-w:48px}
+.zpane:not(.zrail) .app.withterm:not(.tfold) .desk{position:absolute; width:0; min-width:0; height:0; padding:0; border:0; overflow:visible}
+.zpane .app.withterm:not(.tfold) .desk > :not(#machineCard):not(.deskrail){display:none !important}
+.zpane.zrail .app.withterm:not(.tfold) .desk{padding:var(--s3) 0; align-items:center; overflow:hidden}
+.zpane.zrail .app.withterm:not(.tfold) .desk > .deskrail{display:flex; flex-direction:column; align-items:center; gap:6px; width:36px; padding:8px 0;
+  border-radius:var(--r-md); color:var(--label-2); cursor:pointer}
+.ztight .deskseg{overflow-x:auto; scrollbar-width:none}
+.znarrow .tab{min-width:0}
+.znarrow .wzhead .wzmark{display:none} .znarrow .wzhead #wzTitle{min-width:0}
+.znarrow .tab > span:not(.tabbadge){position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+.znarrow .wzfoot{flex-wrap:wrap; padding-top:var(--s2); padding-bottom:var(--s2)}
+.znarrow .wzfoot .wzprogtxt{order:-1; flex:1 0 100%; margin:0}
+.znarrow .wzbtn{padding:0 12px} .znarrow .wzbtn.go{min-width:0; flex:1 0 auto}
+/* short of room at any width: a session's status line puts its buttons under the words, and the box's hint keeps to one line */
+.tsum{flex-wrap:wrap} .tsum .tstext{flex:1 1 60px}
+@container term (max-width:360px){ .tsum .tstext{flex-basis:calc(100% - 20px)} }      /* its two buttons together, never one alone */
+#in::placeholder{white-space:nowrap}
+.znarrow .voice{min-width:0}

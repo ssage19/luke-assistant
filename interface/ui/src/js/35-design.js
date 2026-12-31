@@ -68,9 +68,11 @@ function drawerChanged(open, was){ if(open===was) return;
   if(open){ drawerFrom=document.activeElement; setTimeout(()=>{ try{ $('closeBtn').focus({preventScroll:true}); }catch(e){} },30); }
   else if(drawerFrom && drawerFrom.isConnected && drawerFrom!==document.body){ try{ drawerFrom.focus({preventScroll:true}); }catch(e){} drawerFrom=null; } }
 (()=>{ const body=$('setBody'), nav=$('setNav'); if(!body||!nav) return;
-  nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const s=$(b.dataset.sec); if(s){ body.scrollTo({top:s.offsetTop-body.offsetTop-8, behavior:quiet()?'auto':'smooth'}); nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); } });
-  body.addEventListener('scroll',()=>{ const y=body.scrollTop+body.offsetTop+40; let cur=null;
-    nav.querySelectorAll('button').forEach(b=>{ const s=$(b.dataset.sec); if(s && s.offsetParent!==null && s.offsetTop<=y) cur=b; });
+  // pressed: that section stays marked until he scrolls himself (the last ones can't reach the top); at the very end, the last
+  let pressed=false; ['wheel','pointerdown','touchmove','keydown'].forEach(k=>$('drawer').addEventListener(k,()=>{ pressed=false; },{passive:true}));
+  nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const s=$(b.dataset.sec); if(s){ pressed=true; body.scrollTo({top:s.offsetTop-body.offsetTop-8, behavior:quiet()?'auto':'smooth'}); nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); } });
+  body.addEventListener('scroll',()=>{ if(pressed) return; const y=body.scrollTop+body.offsetTop+40, end=body.scrollHeight-body.scrollTop-body.clientHeight<2; let cur=null;
+    nav.querySelectorAll('button').forEach(b=>{ const s=$(b.dataset.sec); if(s && s.offsetParent!==null && (end||s.offsetTop<=y)) cur=b; });
     if(cur) nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===cur)); },{passive:true}); })();
 
 // ---------- fields check themselves as each is finished ----------

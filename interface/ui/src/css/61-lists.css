@@ -1,0 +1,5 @@
+/* 1.3.1: lists in replies (mdLite in 04-render.js): a numbered list as well as bullets; the outcome of a request in
+   several parts (53-multi-part.js) is one of these. */
+.msg .body ol{margin:6px 0; padding-left:24px}
+.msg .body ol li{margin:3px 0}
+.msg .body ol li::marker{color:var(--label-2); font-variant-numeric:tabular-nums}

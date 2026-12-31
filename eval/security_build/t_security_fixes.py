@@ -343,7 +343,9 @@ try:
     check(not routed and line.startswith("Tell Kestrel Forge:"), "... and so is a tell", line)
     PC._ASKED.clear()
     rc = (IFACE / "luke_phone_chat.py").read_text(encoding="utf-8")
-    check('untrusted=bool(cinfo.get("sources"))' in rc and 'not close_words(text, " | ".join(a["args"]))' in rc,
+    # either form: passed inline, or set once and passed on (1.3.1 refactor; same behaviour)
+    check(('untrusted=bool(cinfo.get("sources"))' in rc or ('untrusted = bool(cinfo.get("sources"))' in rc and "untrusted=untrusted," in rc))   # changed on purpose (F1): the turn's prompts follow it
+          and 'not close_words(text, " | ".join(a["args"]))' in rc,
           "the phone turn passes the connection flag, and a remember not in his words is asked")
     check("confirm:!S.takeCharge||!namedIt" in js and "a.verb==='remember' && x[0] && !closeWords" in js,
           "the page: an open you did not name, and a note not in your words, are asked first")

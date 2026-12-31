@@ -25,7 +25,7 @@ function attachTo(cur, o){
   if(cur.msg&&cur.confirmed) cur.more.push(cur.msg);
   cur.msg=o.msg; cur.confirmed=!o.ask; cur.straight=!o.ask; cur.saidAt=Date.now(); saveOpening();
   const n=cur.more.length;
-  if(o.ask){ const b=localReply(o.userText||'',`${cur.name} is still opening. To ${cur.name}: “${o.msg}” Send it?`+(n?' The earlier one goes first either way.':'')); pendingSend={opening:cur, name:cur.name, text:o.msg}; sendRow(b); }
+  if(o.ask){ const b=localReply(o.userText||'',`${cur.name} is still opening. To ${cur.name}: “${o.msg}” Send it?`+(n?' The earlier one goes first either way.':'')); pendingSend={opening:cur, name:cur.name, text:o.msg, at:Date.now()}; tagAsk(o.msg); sendRow(b); }
   else localReply(o.userText||'',n?`${cur.name} is still opening. Both go as soon as it’s ready, the earlier one first.`:`${cur.name} is still opening. It goes as soon as it’s ready.`);
   return true; }
 // The conversation is open in a window he cannot reach. Opening a copy puts a second session in that folder, and the
@@ -58,7 +58,7 @@ async function openFor(o){ closeRows();
   const line=d.mode==='fork'?`Opening a linked copy of ${d.name}. Its old window is still open.`
     :d.mode==='resume'?pick([`Reopening ${d.name}.`,`Bringing ${d.name} back up.`])
     :o.fresh?`Opening a new session in ${d.name}.`:`${d.name} has no earlier conversation, so I’m opening a new one.`;
-  if(st.msg && o.ask){ const b=localReply(o.userText||'',`${line} To ${d.name}: “${st.msg}” Send it?`,false,sendSpoken(line+' ',d.name,st.msg)); pendingSend={opening:st, name:d.name, text:st.msg, at:Date.now()}; sendRow(b); }
+  if(st.msg && o.ask){ const b=localReply(o.userText||'',`${line} To ${d.name}: “${st.msg}” Send it?`,false,sendSpoken(line+' ',d.name,st.msg)); pendingSend={opening:st, name:d.name, text:st.msg, at:Date.now()}; tagAsk(st.msg); sendRow(b); }
   else if(o.quiet && d.mode!=='fork' && !st.msg){ showUser(o.userText); showToast(line,'good'); }      // he has just said a few words of his own
   else localReply(o.userText||'',line);
   boardSoon(5000); watchOpening(st); return true; }
@@ -70,7 +70,7 @@ async function watchOpening(st){
     await whenQuiet(); localReply('',line+(had?' I’ve kept your message.':''),true); };
   const asking=()=>!!(pendingSend||pendingPick||pendingStart||pendingAccess||pendingAnswer||pendingDo);
   for(;;){ await nap(1000); if(st.done) return;
-    if(st.msg && !st.confirmed && !(pendingSend&&pendingSend.opening===st) && !(parked&&parked.ps.opening===st)){ st.msg=''; saveOpening(); }      // you said no, or moved on: that one does not wait for the link
+    if(st.msg && !st.confirmed && !(pendingSend&&pendingSend.opening===st)){ st.msg=''; saveOpening(); }      // you said no, or moved on: that one does not wait for the link
     let d=null; try{ d=await (await fetch('/session_started?tag='+encodeURIComponent(st.tag))).json(); }catch(e){}
     const age=Date.now()-st.t; st.waiting=!!(d&&d.waiting&&!d.linked);
     st.auto=!!(d&&d.auto_enter); st.entered=!!(d&&d.entered); st.screen=(d&&d.screen)||'';      // ux8: he presses Enter at the channel warning himself
@@ -84,7 +84,8 @@ async function watchOpening(st){
         else if(st.voice && !asking()){ await whenQuiet(); localReply('',`${st.name} is linked.`,true); }
         else showToast(`${st.name} is linked.`,'good');
         return; }
-      if(!st.confirmed){ if(pendingSend&&pendingSend.opening===st) pendingSend.id=d.linked.id; if(parked&&parked.ps.opening===st) parked.ps.id=d.linked.id; return; }   // "Send it?" is still open: your yes sends it
+      if(!st.confirmed){ const now=Date.now();                     // "Send it?" is still open: your yes sends it, and its two minutes start now
+        if(pendingSend&&pendingSend.opening===st){ pendingSend.id=d.linked.id; pendingSend.qt=now; } return; }
       await whenQuiet(); await deliver({id:d.linked.id, name:st.name, text:st.msg, unasked:true}, '', st.straight); return; }
     if(d&&d.exited){ const ex=d.exited;
       await fail(ex.closed?`${st.name}’s window was closed before it linked.`:(+ex.secs>15?`${st.name} closed again before it linked.`:`${st.name} didn’t open: Claude Code closed again as soon as it started.`)); return; }
@@ -136,11 +137,12 @@ async function tellTo(text, hit, asIs, straight, opt){ opt=opt||{}; const cap=t=
 // same folder. said: your own words this turn, when the model worded the request: with "Ask before sending" off it
 // still asks unless you named the project yourself and every word of the message is one you said.
 // inf: how the words of that turn reached him (send() hands its own copy to the actions that follow a reply).
-async function tellCommand(text, toName, message, asIs, where, said, inf, opt){ const m=toName===undefined?text.match(TELL_RE):[0,toName+' '+message]; if(!m) return false;
+async function tellCommand(text, toName, message, asIs, where, said, inf, opt){ answerFor=where&&where.ask?{where, msg:capFirst(String(message).trim()), t:Date.now()}:null;
+  const m=toName===undefined?text.match(TELL_RE):[0,toName+' '+message]; if(!m) return false;
   const info=inf||turnInfo;                                      // taken before anything is awaited
   try{ channels=(await (await fetch('/channels')).json()).channels||[]; }catch(e){}
   const cap=t=>t.charAt(0).toUpperCase()+t.slice(1), count=n=>n===2?'Two':String(n);
-  const straight=mayGoStraight(info) && (toName===undefined || !!asIs || (namesIt(said||'',toName) && closeWords(said,message)));
+  const straight=!!(opt&&opt.yes) || (mayGoStraight(info) && (toName===undefined || !!asIs || (namesIt(said||'',toName) && closeWords(said,message))));   // opt.yes: his yes to a grouped question (53-multi-part.js)
   if(where&&where.folder){ const msg=cap(String(message).trim()), cands=channels.filter(c=>sameFolder(c.cwd,where.folder));
     if(!msg) return false;
     const asker=String(where.sid||'').toLowerCase(), is=c=>!!asker && !!c.session && (c.session===asker || c.session.startsWith(asker));
@@ -158,6 +160,15 @@ async function tellCommand(text, toName, message, asIs, where, said, inf, opt){ 
   if(hits.length>1){ pickName(text, hits, h=>{ tellTo('', h, false, false).then(ok=>{ if(!ok) localReply('',`What would you like me to tell ${h.name}?`); }); }); return true; }
   return await tellTo(text, hits[0], asIs, straight, opt); }
 
+// An answer names the question it is for (ask: the board's ask_id). "Send it?" can stand for a while, so the board is
+// read again just before the words go: when that question has changed or gone, nothing is sent (askStill, 06).
+var answerFor=null;                           // {where, msg, t}: the answer being offered right now
+function tagAsk(msg){ const a=answerFor; if(a && pendingSend && pendingSend.text===msg && a.msg===msg && Date.now()-a.t<600000) pendingSend.ask=a.where; }
+{ const base=offerSend; offerSend=function(userText, ch, msg){ base.apply(this, arguments); tagAsk(msg); }; }
+{ const base=deliver; deliver=async function(ps, yesText){
+    if(ps && ps.ask && !waitsForLink(ps) && !(await askStill(ps.ask, !!ps.opening))){ closeRows(); localReply(yesText, `${ASK_STALE} Nothing was sent.`); refreshBoard(); return false; }
+    return base.apply(this, arguments); }; }
+
 // ---------- starting a Claude session in a folder, linked to Luke ----------
 // "Luke, open Yarrow Panel." The server finds the real folder (it never guesses one) and a terminal opens there
 // running Claude Code with Luke's channel, on the project's own conversation. A new, empty conversation is opened
@@ -171,11 +182,12 @@ const NEW_RE=/\b(?:new|fresh|another|second|separate|clean|empty|blank|from scra
 // "…and tell it to run the tests": the message that goes with an open, split off the folder's name.
 const START_TAIL=/^(.+?)[\s,]+(?:and\s+)?(?:then\s+)?(?:tell|ask|have|get|let)\s+(?:it|them|that session|the session)\s+(?:to\s+|know\s+(?:that\s+)?|that\s+)?(.+)$/i;
 let pendingStart=null, queuedTell=null;      // queuedTell: a message kept because its window did not open or link
-function startRow(bodyEl, folder, label){ bodyEl.insertAdjacentHTML('beforeend',`<div class="sendtext">${esc(folder)}</div>`);
+function startRow(bodyEl, folder, label){ const where=document.createElement('div'); where.className='sendtext'; where.textContent=folder; addKept(bodyEl,where);
   const row=document.createElement('div'); row.className='askrow'; row.innerHTML=`<span class="askbtn yes">${esc(label||'Start')}</span><span class="askbtn">Cancel</span>`;
-  const [y,n]=row.children; bodyEl.appendChild(row);
-  y.onclick=()=>{ const ps=pendingStart; if(!ps) return; pendingStart=null; row.classList.add('done'); openSession(ps,ps.msg?'Go ahead.':'Start it.'); };
-  n.onclick=()=>{ const ps=pendingStart; if(!ps) return; pendingStart=null; row.classList.add('done'); localReply('Cancel.',ps.nothing||'Understood. Nothing was started.'); }; }
+  const [y,n]=row.children; addKept(bodyEl,row);
+  const mine=pendingStart;                                        // this row's own question, never a newer one
+  y.onclick=()=>{ const ps=pendingStart; row.classList.add('done'); if(!ps||ps!==mine) return; pendingStart=null; openSession(ps,ps.msg?'Go ahead.':'Start it.'); };
+  n.onclick=()=>{ const ps=pendingStart; row.classList.add('done'); if(!ps||ps!==mine) return; pendingStart=null; localReply('Cancel.',ps.nothing||'Understood. Nothing was started.'); }; }
 // Your yes to one of his questions about opening. A message that was read out in that question is confirmed by the
 // same yes (askMsg: it was not read out, so "Send it?" still follows).
 async function openSession(ps, yesText, quiet){ return await openFor({folder:ps.folder, name:ps.name, session:ps.session||'', fresh:!!ps.fresh, forkOk:!!ps.forkOk, msg:ps.msg||'', ask:!!(ps.msg&&ps.askMsg), needsContext:!!ps.needsContext, askAfter:!!ps.askAfter, userText:yesText, quiet}); }

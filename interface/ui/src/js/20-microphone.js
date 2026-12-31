@@ -1,7 +1,7 @@
 // ---------- microphone ----------
 // Two engines. LOCAL (default): the page captures audio, cuts it into utterances, and Whisper running on
 // this machine turns each one into text — nothing leaves the PC. BROWSER: the browser's own speech
-// service, which sends audio to the browser vendor; kept only as a fallback.
+// service, which sends audio to the browser vendor; used only when the user chose it (S.stt), never instead of the other.
 let armed=false, armTimer=null, micActive=false, micEngine='', hintTimer=null;
 let micStream=null, micCtx=null, micAnalyser=null, micFreq=null;
 function useLocal(){ return S.stt!=='browser' && CFG && CFG.stt && CFG.stt.local && navigator.mediaDevices && window.AudioWorkletNode; }
@@ -19,9 +19,7 @@ const VAD={ block:512, rate:16000, startBlocks:3, maxBlocks:625, minVoiced:5,
   get bar(){ return TUNE_OK.bars.includes(S.micBar)?S.micBar:0.008; },
   get talkBar(){ return TUNE_OK.talks.includes(S.talkBar)?S.talkBar:0.03; },
   get endBlocks(){ if(compose) return COMPOSE_END_BLOCKS; return S.endWait==='patient'?32:S.endWait==='slow'?44:24; } };      // ux8: 2.5 s while he takes something down
-const CAP_WORKLET=`class Cap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(512);this.n=0}
-  process(i){const c=i[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===512){this.port.postMessage(this.b.slice(0));this.n=0}}}return true}}
-  registerProcessor('cap',Cap);`;
+const CAP_WORKLET='/cap-worklet.js';      // a file, not a blob: URL, so the page's script-src stays 'self' (luke_csp.py)
 let vad=null, sttQueue=Promise.resolve(), vadPaused=false, sttPending=0;
 const BARGE_LEAD=10;        // blocks kept before a sound that starts over his voice (0.32 s), so the first word of an interruption is not cut
 function vadReset(){ vad={pre:[], utt:null, voiced:0, run:0, quiet:0, floor:0.004}; }
@@ -90,6 +88,15 @@ const NOISE_RE=/^(?:(?:h+m+|m+h*m+|u+h+|u+m+|e+r+m*|a+h+|o+h+|oo+h*|huh|eh|ha+|a
 const ENDS_ASKING=/\?["”’')\]]*\s*$/;
 const askedNow=()=>ENDS_ASKING.test(nowSaying.text||'') || ENDS_ASKING.test(echoText||'');     // he is asking something, or has just asked it
 const QUIET_RE=/^(?:wait|hold on|hang on|stop)\b/i;                 // over him these still mean "be quiet and listen", even with a question open
+// The same with nothing else in it ("Luke, hold on a second"): however long it took to say, and with his name too.
+const HUSH_RE=/^(?:(?:ok(?:ay)?|please|just)[\s,.]+)*(?:wait|hold on|hang on|stop)(?:[\s,.]+(?:there|it|up|for|a|one|just|second|sec|moment|minute|bit|please|luke|now))*[\s.!]*$/i;
+// "Cancel", "never mind" are among the words that silence him, and also a no to what he has asked (B1): with something
+// waiting on you they go on to it. Returns those words, or '' when they only silence him.
+function noToHim(rest, over){ const t=rest.replace(/^(?:(?:ok(?:ay)?|please)[\s,.]+)+/i,'').replace(/’/g,"'").trim(); if(!t) return '';
+  if((over && QUIET_RE.test(t)) || /^stop (?:it|talking|speaking)\b/i.test(t)) return '';
+  if(compose) return COMPOSE_CANCEL_RE.test(t)?t:'';
+  if(openQ()||pendingFor) return CANCEL_RE.test(t)?t:'';
+  return pendingAnswer && LATER_RE.test(t)?t:''; }
 function orderOverHim(said, body){
   if(said!==null && squash(body).length>=2) return true;
   if(QUIET_RE.test(body)) return false;
@@ -148,12 +155,13 @@ async function transcribeUtterance(utt, barge, voicedBlocks, talk, began){
       const said=afterName(text,true); const body=(said!==null?said:text).trim().replace(/’/g,"'");
       const order=orderOverHim(said, body), v=voicedBlocks||0;
       if(v<8 && said===null && !order){ ttsRelease(); return; }   // under a quarter of a second: only his name or an answer to his question is taken from so little
-      const yes=said===null && !CANCEL_RE.test(body) && !!((pendingSend&&sendYes(body,pendingSend))||(pendingStart&&says(START_YES,body))||(pendingAccess&&says(YES_RE,body))||(pendingPick&&pickIndex(body,pendingPick.cands)>=0)||(pendingDo&&says(YES_RE,body))||(!!TERM.perm&&says(YES_RE,body))||(!!TERM.copy&&says(YES_RE,body)));
+      const yes=said===null && !CANCEL_RE.test(body) && !!((pendingSend&&wideYes(body,pendingSend))||(pendingStart&&says(START_YES,body))||(pendingAccess&&says(YES_RE,body))||(pendingPick&&pickIndex(body,pendingPick.cands)>=0)||(pendingDo&&says(YES_RE,body))||(!!TERM.perm&&says(YES_RE,body))||(!!TERM.copy&&says(YES_RE,body)));
       const guarded=yes || (said===null && !!(CFG&&CFG.modes&&CFG.modes.length) && MODE_RE.test(body));      // never carried out without his name over his voice
       const spoke=utt.length-VAD.endBlocks-BARGE_LEAD, W=heardWords(body).length;
       const sentence=!guarded && !QUIET_RE.test(body) && !NOISE_RE.test(body) && !(audible && soundsLikeHim(body))
         && ((W>=3 && spoke>=16) || (W===2 && spoke>=19 && /^(?:what|which|who|where|when|why|how|and|no|not|but)\b/i.test(body)));
-      if(guarded || (v<25 && !STOP_RE.test(body) && !order && !sentence)){
+      const hush=audible && !compose && HUSH_RE.test(body) && !STOP_RE.test(body);      // "hold on a second", said slowly or with his name: he stops and listens, his question stands
+      if(guarded || hush || (v<25 && !STOP_RE.test(body) && !order && !sentence)){
         if(!guarded && said===null && NOISE_RE.test(body)){ ttsRelease(); return; }
         if(!guarded && said===null && !audible && busy && !greeting && lastTurn && lastTurn.voice && Date.now()-lastTurn.t<12000 && squash(body).length>=2 && !CANCEL_RE.test(body)){ handleHeard(text,true); return; }
         // A question he raised unasked never opens listening without his name, and being interrupted does not change that.
@@ -186,9 +194,10 @@ function openCapture(){ if(micCtx) return Promise.resolve();
   return capOpening; }
 async function capOpen(){ const gen=capGen; let stream=null, cx=null;
   try{
+    if(!navigator.mediaDevices||!window.AudioWorkletNode) throw new Error('this browser can’t reach a microphone');
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
     cx=new AudioContext({sampleRate:VAD.rate});
-    await cx.audioWorklet.addModule(URL.createObjectURL(new Blob([CAP_WORKLET],{type:'application/javascript'})));
+    await cx.audioWorklet.addModule(CAP_WORKLET);
     if(gen!==capGen){ const e=new Error('closed while opening'); e.name='AbortError'; throw e; }
     const src=cx.createMediaStreamSource(stream), node=new AudioWorkletNode(cx,'cap'), mute=cx.createGain(), an=cx.createAnalyser(); mute.gain.value=0;
     an.fftSize=128; an.smoothingTimeConstant=.72;
@@ -196,25 +205,52 @@ async function capOpen(){ const gen=capGen; let stream=null, cx=null;
     node.port.onmessage=e=>capFeed(e.data);
     if(micEngine==='browser') capPrev=[micAnalyser,micFreq];     // the browser engine's own meter comes back when this closes
     micStream=stream; micCtx=cx; micAnalyser=an; micFreq=new Uint8Array(an.frequencyBinCount); capRing=[];
+    stream.getAudioTracks().forEach(t=>{ t.onended=()=>{ if(micStream===stream) micGone(); }; });      // unplugged (Luke's own stop() does not fire this)
     if(cx.state==='suspended') cx.resume().catch(()=>{});
-  }catch(e){ try{ stream&&stream.getTracks().forEach(t=>t.stop()); }catch(_){} try{ cx&&cx.close(); }catch(_){} throw e; } }
+  }catch(e){ try{ stream&&stream.getTracks().forEach(t=>t.stop()); }catch(_){} try{ cx&&cx.close(); }catch(_){}
+    // AbortError means one thing to the callers: it was switched off while it was opening. A browser that gives the same
+    // name to a real failure (the capture file did not load) must not pass for that.
+    const e2=gen!==capGen?new Error('closed while opening'):(e&&e.name==='AbortError')?new Error('the browser stopped it while it was opening'):e;
+    if(gen!==capGen) e2.name='AbortError'; else if(e2!==e) e2.name='CaptureError';
+    throw e2; } }
+// The microphone he wants is not there (S.micOn is on, micActive off): why, for the line, the button and Settings.
+// It is tried again when a device is connected, and when the window comes to the front (another program has let go of it).
+let micWait='', micRetryT=0;
+// micSay is the one alert about it, for hands-free, hold-to-talk and the talk key alike; it promises to try again by itself
+// only while hands-free is on (micRetry).
+function micFailed(e, quietly){ micActive=false; if(micEngine) micEngine=''; micSay(e, quietly); updateMic(); }
+function micSay(e, quietly){ const n=(e&&e.name)||'', on=S.micOn&&!micActive;
+  const why=/^(?:NotFoundError|DevicesNotFoundError)$/.test(n)?'missing':/^(?:NotReadableError|TrackStartError)$/.test(n)?'busy':'failed';
+  if(on) micWait=why;
+  notify((why==='missing'?'I can’t find a microphone, so I’m not listening. '+(on?'I’ll try again when one is connected.':'Connect one and try again.')
+    :why==='busy'?'Something else is using the microphone, so I’m not listening. '+(on?'I’ll try again when you come back to this window.':'Close it there and try again.')
+    :'The microphone didn’t open, so I’m not listening'+(e&&e.message?' ('+String(e.message).replace(/\.$/,'')+')':'')+'. '+(on?'I’ll try again when you come back to this window.':'Try again in a moment.'))
+    +(quietly?'':' Nothing was sent anywhere.'),'warn','mic'); }
+function micGone(){ const was=micActive&&micEngine==='local', held=!!(vad&&vad.barge), used=(hold.on&&!hold.ending)||!!talkUntil;
+  if(used){ holdEnd('gone'); talkEnd(); }                        // a held key or the talk key had it: that ends too
+  localStop(); if(held) try{ ttsRelease(); }catch(e){}
+  if(was) micFailed({name:'NotFoundError'}); else { if(used) micSay({name:'NotFoundError'}); updateMic(); } }
+function micRetry(){ clearTimeout(micRetryT); micRetryT=setTimeout(()=>{      // several events come for one plug
+  if(!S.micOn||micActive||!micWait||micWait==='noprivate'||asleepPage||standby||hold.on||hold.opening||talkUntil||tune.on||WIZ.mic) return; micStart(); },600); }
+try{ navigator.mediaDevices.addEventListener('devicechange', micRetry); }catch(e){}
+addEventListener('focus', micRetry);
 async function localStart(){
   try{
     clearTimeout(holdCloseTimer); await openCapture();
     if(!micActive){ holdClose(); return; }                       // switched off again while it was opening
     vadReset(); vadPaused=false;
-    micEngine='local'; resolveAlert('mic'); resolveAlert('stt');
+    micEngine='local'; micWait=''; resolveAlert('mic'); resolveAlert('stt');
   }catch(e){ if(e&&e.name==='AbortError') return;
     localStop();
     if(e && (e.name==='NotAllowedError'||e.name==='SecurityError')){ micActive=false; S.micOn=false; saveSettings(); notify('Microphone blocked. Allow it via the address-bar icon, then toggle MIC again.','warn','mic'); }
-    else { notify('Private voice input could not start, so the browser’s speech service is being used instead.','warn','stt'); browserStart(); } }
+    else micFailed(e); }                                         // never the browser's service instead: that sends what he says out
   updateMic();
 }
 function localStop(){ capGen++; clearTimeout(holdCloseTimer); try{ micStream&&micStream.getTracks().forEach(t=>t.stop()); }catch(_){} try{ micCtx&&micCtx.close(); }catch(_){}
   micStream=null; micCtx=null; vad=null; capRing=[];
   if(capPrev){ micAnalyser=capPrev[0]; micFreq=capPrev[1]; capPrev=null; } else if(micEngine!=='browser') micAnalyser=null; }
 
-// ----- BROWSER engine (fallback)
+// ----- BROWSER engine (only when the user chose it)
 let recog=null, netErrs=0, recogStart=0, meterStream=null;
 function micSupported(){ return 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window; }
 function canListen(){ return micActive && micEngine==='browser' && (!speaking || S.barge); }
@@ -229,6 +265,7 @@ function initRecog(){ if(recog)return; const SR=window.SpeechRecognition||window
     if(!canListen()) return; const wait=netErrs?Math.min(30000,2000*netErrs):300;
     setTimeout(()=>{ if(canListen()){ try{recog.start()}catch(_){} } },wait); };
   recog.onerror=ev=>{ if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){ micActive=false; S.micOn=false; saveSettings(); updateMic(); notify('Microphone blocked. Allow it via the address-bar icon, then toggle MIC again.','warn','mic'); }
+    else if(ev.error==='audio-capture'){ if(micEngine!=='browser') return; micActive=false; browserStop(); micFailed({name:'NotFoundError'}, true); }
     else if(ev.error==='network'){ netErrs++; if(netErrs>=4) notify('Voice input can’t reach the browser’s speech service. Still retrying quietly — typing works meanwhile.','warn','stt'); } };
 }
 async function meterStart(){ if(meterStream||!navigator.mediaDevices) return;
@@ -236,12 +273,18 @@ async function meterStart(){ if(meterStream||!navigator.mediaDevices) return;
     micAnalyser=actx.createAnalyser(); micAnalyser.fftSize=128; micAnalyser.smoothingTimeConstant=.72;
     actx.createMediaStreamSource(meterStream).connect(micAnalyser); micFreq=new Uint8Array(micAnalyser.frequencyBinCount); }catch(e){ meterStream=null; } }
 function browserStart(){ if(!micSupported()){ notify('This browser has no speech recognition. Use Chrome or Edge for hands-free mic.','warn','mic'); micActive=false; S.micOn=false; updateMic(); return; }
-  initRecog(); micEngine='browser'; netErrs=0; resolveAlert('mic'); meterStart();
+  initRecog(); micEngine='browser'; micWait=''; netErrs=0; resolveAlert('mic'); meterStart();
   try{ recog.start(); }catch(e){ try{recog.stop()}catch(_){} setTimeout(()=>{ if(canListen()){ try{recog.start()}catch(_){} } },350); } }
 function browserStop(){ try{ recog&&recog.stop(); }catch(_){} if(meterStream){ meterStream.getTracks().forEach(t=>t.stop()); meterStream=null; } }
 
 // ----- shared controls
-function micStart(){ micActive=true; if(useLocal()) localStart(); else browserStart(); updateMic(); }
+function micStart(pressed){ micActive=true; if(useLocal()) localStart(); else if(S.stt==='browser') browserStart(); else micNoPrivate(pressed); updateMic(); }
+// Private voice input was chosen (it is the default) and is not there: the line above the message box says so for as long
+// as it is so, a notice once when he presses for it, and he listens to nothing. How to add it is in Settings › Listening.
+function micNoPrivate(pressed){ micActive=false; if(!CFG) return; micWait='noprivate'; resolveAlert('mic');
+  const t=CFG.stt&&CFG.stt.local?'This browser can’t reach the microphone, so I’m not listening. Open Luke in Edge or Chrome.'
+    :'Private voice input isn’t installed, so I’m not listening.';
+  if(pressed) showToast(t,'warn',{text:'Voice Settings', go:()=>{ openDrawer(true); setTimeout(()=>{ const b=document.querySelector('#setNav button[data-sec="secListen"]'); if(b) b.click(); },80); }}); }
 function micStop(){ micActive=false; armed=false; talkUntil=0; localStop(); browserStop(); micEngine=''; micAnalyser=null; app.classList.remove('listening'); $('heard').textContent=''; updateMic(); }
 function micPause(){ if(S.barge) return; if(micEngine==='local') vadPaused=true; else if(recog&&micActive){ try{recog.stop()}catch(_){} } }   // with voice-interrupt on, he keeps listening while he talks
 function micResume(){ if(micEngine==='local') vadPaused=false; else if(recog&&micActive){ setTimeout(()=>{ if(canListen()){ try{recog.start()}catch(_){} } },250); } }
@@ -273,9 +316,11 @@ function handleHeard(t, open, fresh, carried){ if(!t) return; const talking=spea
   if(rest===null) return;                                  // not addressed to him
   if(talking && !open && rest && soundsLikeHim(rest)) return;   // browser engine: his own voice coming back
   armed=false; clearTimeout(armTimer);
-  if(STOP_RE.test(rest)){ stop(); $('heard').textContent='▸ stopped'; return; }
+  const no=STOP_RE.test(rest)?noToHim(rest, talking||overHim):'';
+  if(!no && (STOP_RE.test(rest) || ((talking||overHim) && !compose && HUSH_RE.test(rest)))){ stop(); $('heard').textContent='▸ stopped'; return; }
+  if(no) rest=no;                                          // a no is taken at once, by whatever is waiting on you
   // He was still thinking about what you said a moment ago and you carried on: it is one request, not two.
-  const more = !fresh && rest && (busy||talking) && lastTurn && lastTurn.voice && Date.now()-lastTurn.t<(talking?7000:12000)   // …or he had only just begun to answer
+  const more = !fresh && !no && rest && (busy||talking) && lastTurn && lastTurn.voice && Date.now()-lastTurn.t<(talking?7000:12000)   // …or he had only just begun to answer
     && (carried || DANGLING_RE.test(lastTurn.text) || JOINS_RE.test(rest.replace(/’/g,"'")) || !STANDS_ALONE_RE.test(rest.replace(/’/g,"'")));
   if(more){ const prev=lastTurn; stop(); retract(prev); rest=prev.text.replace(/[\s.]+$/,'')+' '+rest; }
   else if(talking||busy) stop();                           // he yields to you

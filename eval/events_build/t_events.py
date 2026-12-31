@@ -400,7 +400,7 @@ port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
-def post(body, headers=None, path="/session_event"):
+def post(body, headers=None, path="/session_event", again=2):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     h = {"Content-Type": "application/json", "X-Luke-Key": TEST_KEY}
     h.update(headers or {})
@@ -410,7 +410,8 @@ def post(body, headers=None, path="/session_event"):
         r = c.getresponse()
         return r.status, r.read()
     except OSError as e:
-        return -1, repr(e).encode()
+        # refused before its body was read: Windows now and then resets the connection before the 403 can be read
+        return post(body, headers, path, again - 1) if again else (-1, repr(e).encode())
     finally:
         c.close()
 
@@ -455,6 +456,57 @@ try:
 finally:
     srv.shutdown()
     srv.server_close()
+
+# ---------------------------------------------------------------- 1.3.1 (security.6 G6): a value set before the program is never its name
+import luke_hook as HK  # noqa: E402
+for cmd, want in ((r"PW=ab\S3cretTail psql -h x", "psql …"), ("PW='two S3cret words' psql", "psql …"), ("PW=\"S3cret a\" git push", "git push …"),
+                  ("A='S3cret' B=S3cret\\ x npm run build", "npm run …"), ("PW='S3cret word'; psql", "psql …"), ("PW='S3cret word' && psql", "psql …"),
+                  ("$env:PW='S3cret'; psql", "psql …"), ("$env:PW = 'S3cret word'; psql", "psql …"), ("$env:PW=S3cret", ""), ("PW='S3cret", ""),
+                  ("'S3cret word' x", ""), ("PW='a'S3cret psql", "psql …"), ("PW=\"a\\\"b S3cret\" psql", "psql …"),
+                  ("env NAME='x S3cret' psql", "env …"), ("export NAME='S3cret'", "export …"),
+                  ("cd 'a && S3cret' && npm run build", "npm run …"), ("cd \"a; S3cret b\"; git status", "git status …"),
+                  ("& \"C:\\Program Files\\Git\\bin\\git.exe\" push S3cret", "git push …"), ("python -c \"" + "x" * 5000 + "\"", "python …"),
+                  ("npm test; echo S3cret", "npm test …"), ("git 'S3cret x'", "git …"), ("cd /x", "cd …"),
+                  # round 2 (B11): a value that is itself a command, or a list
+                  ("A=$(cat S3cret.txt) make", "make …"), ("KEY=$(echo S3cret) psql -h x", "psql …"), ("FOO=(a S3cret) npm test", "npm test …"),
+                  ("A=`cat S3cret` make", "make …"), ("A=\"$(cat \"x S3cret z\")\" make", "make …"), ("A=$(cat 'x)' S3cret) make", "make …"),
+                  ("A=$(echo $(cat S3cret x) y) make", "make …"), ("A=$((1 + 2)) B=x make", "make …"), ("A=pre$(cat S3cret x)post make", "make …"),
+                  ("A=${B:-a S3cret} make", "make …"), ("A=\"${B:-\"a S3cret\"}\" make", "make …"),
+                  ("$h = @{ a = 1; S3cret = 2 }; npm test", "npm test …"), ("A=$(cat S3cret", ""), ("A=(a S3cret", ""), ("A=`cat S3cret x", ""), ("export K=$(cat S3cret x) && npm test", "export …"),
+                  ("$a = @(S3cret; b S3cret); npm test", "npm test …"), ("$a = (Get-Item S3cret; S3cret); npm test", "npm test …"),
+                  ("$(which npm) S3cret", ""), ("git push $(git branch --show-current)", "git push …"), ("git push `\n --force", "git push …"),
+                  ("if [ -f x ]; then npm test; fi", "if …")):
+    got = HK.brief("Bash", {"command": cmd})
+    check(f"brief({cmd[:60]!r})", got == want and "S3cret" not in got, "" if got == want else f"{got!r}, not {want!r}")
+
+# ---------------------------------------------------------------- 1.3.1 round 2: a settings file that is a link stays one
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import install_session_events as SE  # noqa: E402
+LK = HERE / "scratch" / f"link-{os.getpid()}"
+(LK / "dotfiles").mkdir(parents=True)
+real_file, link = LK / "dotfiles" / "claude.json", LK / "settings.json"
+real_file.write_text('{"model": "opus"}\n', encoding="utf-8")
+patched = None
+try:
+    link.symlink_to(real_file)
+except OSError:                                        # no right to make links here: a stand-in that says it is one
+    link.write_text("the link itself", encoding="utf-8")
+    patched = Path.is_symlink, Path.resolve
+    Path.is_symlink = lambda self: self == link or patched[0](self)
+    Path.resolve = lambda self, *a, **k: real_file if self == link else patched[1](self, *a, **k)
+out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = SE.main(["--settings-path", str(link), "--python", sys.executable])
+finally:
+    if patched:
+        Path.is_symlink, Path.resolve = patched
+still = link.read_text(encoding="utf-8") == "the link itself" if patched else link.is_symlink()
+check("a settings file that is a link: the file it points at is changed, the link stays",
+      code == 0 and still and SE.MARK in real_file.read_text(encoding="utf-8"), out.getvalue()[-300:])
+check("its backup lies beside the real file", list((LK / "dotfiles").glob("claude.json.luke-backup-*")) and not list(LK.glob("settings.json.luke-*")))
+shutil.rmtree(LK, ignore_errors=True)
 
 bad = [n for n, ok in RESULTS if not ok]
 print(f"\n{len(RESULTS) - len(bad)} of {len(RESULTS)} passed" + ("" if not bad else "   FAILED: " + "; ".join(bad)))

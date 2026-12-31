@@ -65,5 +65,48 @@ trust = [" Accessing workspace:", "", " D:\\LUKE\\eval\\sessions_build\\scratch\
 t = S.classify(trust)
 check("trust: prompt sure", t["state"] == "prompt" and t["prompt"]["sure"])
 check("trust: kind", t["prompt"]["kind"] == "trust")
+
+# --- what a permission prompt runs is read whole (2026-12-21, N1): a row of hyphens or box-drawing dashes inside the
+# command was taken for the prompt's own closing rule, so the card showed "npm test" and Yes ran what came after it
+
+
+def perm(rows, title="Bash command", tail=(" Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel · Tab to amend")):
+    return S.classify(["● Bash(…)", "", RULE, " " + title, " Tidy", DASH] + [" │ " + r for r in rows] + [DASH] + list(tail))["prompt"]
+
+
+p = perm(["echo npm test", "-" * 30, "echo rm -rf build", "echo git push --force"])
+check("hyphen row: the whole command", p["sure"] and p["command"].endswith("echo rm -rf build echo git push --force") and p["title"] == "Bash command")
+p = perm(["cat <<'X'", "─" * 30, "body", "X", "echo rm -rf dist"])
+check("box-drawing row: the whole command", p["sure"] and p["command"].startswith("cat <<'X'") and p["command"].endswith("echo rm -rf dist"))
+check("two commands that differ after a hyphen row: two sigs",
+      perm(["npm test", "-" * 30, "echo done"])["sig"] != perm(["npm test", "-" * 30, "git push --force"])["sig"])
+p = perm(["python - <<'X'", "a = 1", "", "", "b = 2", "X", "echo rm -rf dist"])
+check("two empty rows in a command: the whole command", p["sure"] and p["command"].startswith("python") and p["command"].endswith("dist"))
+p = perm([f"echo step {i}" for i in range(1, 46)])
+check("45 rows: the whole command", p["sure"] and p["command"].startswith("echo step 1 ") and p["command"].endswith("echo step 45"))
+check("45 rows: not cut", p["cut"] is False)
+p = perm([f"echo step {i} " + "x" * 60 for i in range(1, 46)])
+check("over 2000 characters: what is kept, and that there was more", p["cut"] is True and len(p["command"]) == 2000)
+q = perm([f"echo step {i} " + "x" * 60 for i in range(1, 45)] + ["rm -rf dist"])
+check("...and two that differ after them are two sigs", q["cut"] and q["sig"] != p["sig"])
+cut = [" │ echo step 40", " │ echo step 41", DASH, " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel · Tab to amend"]
+p = S.classify(cut)["prompt"]
+check("the start of the command is off the screen: not sure", p and not p["sure"])
+
+# --- the session host's own screen keeps the text after a mark that takes no room (a Hindi or Thai vowel sign): pyte
+# stops drawing at one and drops the rest of the word
+import pyte  # noqa: E402
+import luke_host  # noqa: E402
+
+
+def drawn(text):
+    s = luke_host.new_screen(60, 5)
+    pyte.Stream(s).feed(text)
+    return s.display[0].rstrip()
+
+
+check("host screen: text after a vowel sign is kept", drawn("rm -r dist/\u0939\u093f/../../secret").endswith("/../../secret"))
+check("host screen: text after an emoji's selector is kept", drawn("echo \u26a0\ufe0f; rm -rf dist").endswith("; rm -rf dist"))
+check("host screen: ordinary text, accents and wide characters as before", drawn("caf\u0065\u0301 \u4e2d\u6587 ok") == "caf\u00e9 \u4e2d\u6587 ok")
 print(f"{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

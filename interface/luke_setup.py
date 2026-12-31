@@ -18,6 +18,7 @@ Routes (Luke's page only: luke_term.check = loopback, his Origin, the per-start 
     POST /setup/local/server          llama.cpp's llama-server for this system, from its official GitHub release
     POST /setup/local/scan            {path} -> the GGUF models in that folder (luke_gguf), with what fits
     POST /setup/done | /setup/reset   the wizard finished | "Run setup again"
+    GET|POST /setup/tailscale/*       "Connect my phone": handed to luke_tailscale (state, install, login, serve, open)
 
 Jobs run in threads, one of each kind at a time (a second request gets the running job's id). Keys live in luke_secrets
 and are never logged or returned. Everything that reaches the network has its address in one place (ENDPOINTS in
@@ -651,9 +652,21 @@ def switch(d):
     if why:
         return False, why
     old = p.get("provider")
-    luke_prefs.put(**new)
+    why = _keep(**new)
+    if why:
+        return False, why
     _changed(old, prov)
     return True, ""
+
+
+def _keep(**kw):
+    """luke_prefs.put() for a route -> "" when saved, else the sentence to show (1.3.1: nothing is called saved that is not)."""
+    try:
+        luke_prefs.put(**kw)
+    except OSError as e:
+        log(f"settings not saved ({type(e).__name__})")
+        return "I couldn't save that: my settings file can't be written just now. Try again in a moment."
+    return ""
 
 
 def _looks_gguf(p):
@@ -677,6 +690,11 @@ def _changed(old, new):
     try:
         import luke_claude
         luke_claude.drop()                           # a waiting process was started for the other provider
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import luke_learn
+        luke_learn.provider_changed(old, new)        # what another service was told is never learned from afterwards
     except Exception:  # noqa: BLE001
         pass
     if SRV is not None and hasattr(SRV, "provider_changed"):
@@ -892,7 +910,10 @@ def is_done():
 
 
 def decide():
-    """Once, for an install from before the wizard: done when the profile has a name and the provider works."""
+    """Once, for an install from before the wizard: done when the profile has a name and the provider works. Never while
+    nobody is chosen to answer (luke_prefs.unchosen: a settings file that could not be read)."""
+    if luke_prefs.unchosen():
+        return
     if _DECIDE["done"] or "setup" in luke_prefs.raw() and luke_prefs.raw().get("setup") in ("done", "open"):
         return
     _DECIDE["done"] = True
@@ -902,7 +923,8 @@ def decide():
         prof = {}
     p = luke_prefs.load()
     ok = bool(prof.get("address")) and not provider_ready(p.get("provider"), p)
-    luke_prefs.put(setup="done" if ok else "open")
+    if _keep(setup="done" if ok else "open"):
+        return
     log("an existing install: " + ("set up already, the wizard is not shown" if ok else "the wizard will be shown"))
 
 
@@ -911,8 +933,14 @@ def page_get(h, path, q):
     import luke_term
     if not luke_term.check(h, path):
         return luke_term._deny(h)
+    if path.startswith("/setup/tailscale/"):                 # "Connect my phone" (1.3.1, luke_tailscale.py)
+        import luke_tailscale
+        return luke_tailscale.page_get(h, path, q)
     if path == "/setup/state":
         return luke_term._json(h, state())
+    if path == "/setup/fixes":                   # what the doctor can fix after a yes (luke_fix.py, 1.3.1)
+        import luke_fix
+        return luke_term._json(h, luke_fix.page_fixes())
     if path == "/setup/job":
         with _JOBS_LOCK:
             j = _JOBS.get((q.get("id") or [""])[0][:20])
@@ -953,6 +981,9 @@ def page_post(h, path):
 
 def post(path, d):
     """The POST routes, without HTTP (the tests call this too). -> the JSON answer."""
+    if path.startswith("/setup/tailscale/"):                 # "Connect my phone" (1.3.1, luke_tailscale.py)
+        import luke_tailscale
+        return luke_tailscale.post(path, d)
     if path == "/setup/provider":
         ok, why = switch(d)
         return {"ok": ok, "error": why}
@@ -1048,19 +1079,22 @@ def post(path, d):
         return {"ok": True, "job": j["id"]}
     if path == "/setup/local/scan":
         return scan(d.get("path"))
+    if path == "/setup/fix":                     # one fix the user pressed (luke_fix.py checks again first)
+        import luke_fix
+        return luke_fix.page_fix(d, SRV)
     if path == "/setup/done":
-        luke_prefs.put(setup="done")
-        return {"ok": True}
+        why = _keep(setup="done")
+        return {"ok": False, "error": why} if why else {"ok": True}
     if path == "/setup/reset":
-        luke_prefs.put(setup="open")
-        return {"ok": True}
+        why = _keep(setup="open")
+        return {"ok": False, "error": why} if why else {"ok": True}
     return {"ok": False, "error": "not_found"}
 
 
 def compat_key(d):
     """POST /setup/key {provider: openai_compatible, base_url, key?}: OpenRouter's key is checked and kept; for Ollama,
     LM Studio or a custom address the server is asked for its models (a custom key, if given, is kept after it works).
-    The address is remembered for /setup/provider; the provider in use is not changed."""
+    Who answers is not changed: while one of these is in use its address stays, and /setup/provider brings the new one."""
     base = str(d.get("base_url") or "").strip().rstrip("/")
     key = str(d.get("key") or "").strip()
     kind = kind_of(base) if base else (luke_prefs.get("compat_kind") or "")
@@ -1090,7 +1124,9 @@ def compat_key(d):
         if kind == "custom" and key:
             luke_secrets.forget("compat_api_key")
         return {"ok": False, "error": err}
-    luke_prefs.put(compat_kind=kind, compat_base=trial["compat_base"])
+    why = "" if trial.get("provider") == "openai_compatible" else _keep(compat_kind=kind, compat_base=trial["compat_base"])
+    if why:
+        return {"ok": False, "error": why}
     _MODEL_CACHE["openai_compatible:" + luke_providers.compat_target(trial)[1]] = (time.time(), ms)
     return {"ok": True, "error": "", "models": ms, "kind": kind}
 

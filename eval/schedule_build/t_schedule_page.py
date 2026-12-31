@@ -193,6 +193,8 @@ with sync_playwright() as pw:
     check(until(lambda: page.evaluate("document.querySelectorAll('#schedList .schedrow').length") == 2, 6), "two scheduled lines")
     txt = page.text_content("#schedList")
     check(LINE1 in txt and "Next: Tomorrow 02:00" in txt and "Next: Today 21:00" in txt, f"each line with its next time ({txt})")
+    size = "Math.min(...[...document.querySelectorAll('#schedList .schedx')].map(b=>b.getBoundingClientRect().width))"
+    until(lambda: page.evaluate(size) >= 44, 3)          # the sheet grows into place as it opens
     xb = page.evaluate("[...document.querySelectorAll('#schedList .schedx')].map(b=>[b.getAttribute('aria-label'), b.getBoundingClientRect().width, b.getBoundingClientRect().height])")
     check(xb and xb[0][0] == "Cancel: " + LINE1 and all(w >= 44 and h >= 44 for _l, w, h in xb), f"✕ is named and 44 px ({xb})")
     page.click("#schedList .schedrow[data-id='a1b2c3d4e5'] .schedx")

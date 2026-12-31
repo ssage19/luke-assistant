@@ -77,7 +77,7 @@ function recActRow(x, when){ const r=recEl('div','recrow'+(x.undone?' undone':''
   const meta=[]; if(REC_WHO[x.who]) meta.push(REC_WHO[x.who]); if(x.name && !(x.line||'').includes(x.name)) meta.push(x.name);
   if(REC_RESULT[x.result]) meta.push(REC_RESULT[x.result]);
   if(meta.length) r.append(recEl('div','recmeta',meta.join(' · ')));
-  if(x.said){ const s=recEl('div','recsaid'); s.textContent=`your words: “${x.said}”`; r.append(s); }
+  if(x.said){ const s=recEl('div','recsaid'); s.textContent=`Your words: “${x.said}”`; r.append(s); }
   if(x.undone) r.append(recEl('div','recstate','Undone'));
   else if(x.can_undo) r.append(recUndoBtn(x.id, null, '', r, x.line));
   return r; }

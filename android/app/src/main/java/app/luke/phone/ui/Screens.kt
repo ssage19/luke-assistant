@@ -116,6 +116,7 @@ import app.luke.phone.LukeViewModel
 import app.luke.phone.Mic
 import app.luke.phone.Screen
 import app.luke.phone.api.FeedItem
+import app.luke.phone.cards.Answers
 import app.luke.phone.cards.Cards
 import app.luke.phone.cards.PairLink
 import app.luke.phone.api.LukeApi
@@ -949,8 +950,7 @@ private fun ProjectRow(p: Project, vm: LukeViewModel, focused: Boolean) {
                             if (p.questions.size > 1) { Text("${i + 1}.", style = T.body, color = C.orangeText); Spacer(Modifier.width(8.dp)) }
                             Text(q, style = T.body, color = C.label, modifier = Modifier.weight(1f))
                         }
-                        val answered = vm.pressed[Cards.key(p.id, p.name)]
-                        if (answered != null) StatusWord("Answered", C.purple, C.purpleText)
+                        if (vm.answered(p)) StatusWord("Answered", C.purple, C.purpleText)
                         else if (p.questions.size == 1 && Cards.isYesNo(q) && Cards.isQuestion(q)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             // Yes / No / Reply… on a yes-or-no question (2026-12-18): Yes and No go to the conversation that asked
                             LButton("Yes", style = Btn.FILLED, description = "Yes to ${p.name}") { vm.answerProject(p, "Yes.") }
@@ -1055,9 +1055,10 @@ private fun Draft(vm: LukeViewModel, p: Project, question: String, text: String,
     if (error.isNotBlank()) Row(Modifier.fillMaxWidth().clip(GroupShape).background(C.wash(C.red)).padding(14.dp)) {
         Text("Not sent", style = T.caption, color = C.redText); Spacer(Modifier.width(10.dp)); Text(error, style = T.subhead, color = C.label)
     }
+    if (error.isBlank() && SendFlow.changed(p, vm.board)) Note(Answers.CHANGED, C.orangeText)       // 1.3.1
     Note("Next you see exactly what will be sent, and to which session. Nothing is sent before you choose Send there.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        LButton(if (busy) "Checking…" else "Review", Modifier.weight(1f), Btn.FILLED, height = 50.dp, enabled = !busy && text.isNotBlank()) { vm.review() }
+        LButton(if (busy) "Checking…" else "Review", Modifier.weight(1f), Btn.FILLED, height = 50.dp, enabled = !busy && text.isNotBlank() && p.answerable) { vm.review() }
         LButton("Cancel", style = Btn.PLAIN) { vm.closeAnswer() }
     }
 }
@@ -1093,6 +1094,7 @@ private fun ConfirmView(vm: LukeViewModel, st: SendFlow.State.Confirm) {
                 style = T.footnote, color = if (left > 15) C.label2 else C.redText)
         }
     }
+    if (SendFlow.changed(st.project, vm.board)) Note(Answers.CHANGED, C.orangeText)       // 1.3.1 (and Luke refuses it)
     LButton(if (tapped) "Sending…" else "Send to ${target.name}", Modifier.fillMaxWidth(), Btn.FILLED, enabled = left > 0 && !tapped, height = 50.dp,
         description = "Send exactly this text to ${target.name}") {
         tapped = true
@@ -1140,7 +1142,7 @@ fun SettingsScreen(vm: LukeViewModel) {
             }
             Hairline()
             val st = vm.status
-            SwitchRow("Away mode", st?.away?.on == true, "Risky commands ask you first.", enabled = st != null && vm.working.isEmpty()) { vm.setAway(it) }
+            SwitchRow("Away mode", st?.away?.on == true, st?.away?.line ?: "Risky commands ask you first.", enabled = st != null && vm.working.isEmpty()) { vm.setAway(it) }
         }
 
         // More: closed until asked

@@ -430,17 +430,18 @@ private fun PromptBlock(p: PromptCard, busy: Boolean, chosen: Int, modifier: Mod
         Column(Modifier.fillMaxWidth().clip(GroupShape).background(C.cell2)) {
             p.options.forEachIndexed { i, o ->
                 if (i > 0) Hairline(48.dp)
-                OptionRow(o, enabled = p.sure && !busy && chosen == 0, answered = chosen == o.n) { onPick(o) }
+                OptionRow(o, enabled = p.sure && !p.blocked(o) && !busy && chosen == 0, answered = chosen == o.n, dim = p.blocked(o)) { onPick(o) }
             }
         }
         if (!p.sure) Note("I can't read this one with certainty, so it is answered at the PC.", C.orangeText)
         else if (chosen != 0) Note("Answered. Waiting for the session…")
+        else if (p.cut) Note(Cards.CUT, C.orangeText)                      // 1.3.1: No can still be chosen
         else if (p.freeOption != null) Note("Tap an answer, or type your own below.")
     }
 }
 
 @Composable
-private fun OptionRow(o: PromptOption, enabled: Boolean, answered: Boolean, onClick: () -> Unit) {
+private fun OptionRow(o: PromptOption, enabled: Boolean, answered: Boolean, dim: Boolean = false, onClick: () -> Unit) {
     val lit = o.selected
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).pulse(answered)
@@ -457,7 +458,7 @@ private fun OptionRow(o: PromptOption, enabled: Boolean, answered: Boolean, onCl
         Text(if (lit) "❯" else " ", style = T.mono, color = C.accentText, modifier = Modifier.width(16.dp))
         Text("${o.n}.", style = T.mono, color = if (lit) C.accentText else C.label2, modifier = Modifier.width(28.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(o.label, style = T.body.copy(fontWeight = FontWeight.Medium), color = if (o.chat) C.label2 else C.label)
+            Text(o.label, style = T.body.copy(fontWeight = FontWeight.Medium), color = if (o.chat || dim) C.label2 else C.label)
             if (o.desc.isNotBlank()) Text(o.desc, style = T.footnote, color = C.label2)
         }
         if (answered) { Spacer(Modifier.width(8.dp)); Icon(Lucide.check, "Answered", tint = C.accentText, modifier = Modifier.size(20.dp)) }

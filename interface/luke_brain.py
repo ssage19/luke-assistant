@@ -50,9 +50,8 @@ def _load():
 
 
 def _save(d):
-    tmp = MEM_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, MEM_FILE)
+    import luke_persist
+    luke_persist.write_json(MEM_FILE, d, ascii=False)
 
 
 def aliases():
@@ -143,7 +142,23 @@ def _prompt_text(pr):
     return s
 
 
-def _sessions_block(live):
+def prompt_now(name, pr):
+    """The line for an answer meant for a prompt that is no longer the one up: nothing pressed, and what it asks now."""
+    q, cmd = " ".join(str(pr.get("question") or pr.get("title") or "").split())[:300], " ".join(str(pr.get("command") or "").split())[:300]
+    now = (f"“{q}”" if q else "something else") + (f" about “{cmd}”" if cmd else "")
+    return f"{name}'s prompt has changed, so I haven't answered it. Now it asks {now}."
+
+
+def seen_sig(project, prompts):
+    """The sig of `project`'s prompt among those a turn's context described (context(..., prompts)): "" when it described
+    none there, None when no session of that name is open (act() then says so)."""
+    c, _why = _find_hosted(project)
+    if not c:
+        return None
+    return next((str(x.get("sig") or "") for x in prompts or [] if x.get("session_id") == c.get("id")), "")
+
+
+def _sessions_block(live, rows=(), prompts=None):
     P = _P()
     lines = []
     for c in live:
@@ -153,6 +168,10 @@ def _sessions_block(live):
         st, pr = P._hosted_now(c)
         if st == "prompt" and pr and pr.get("sure"):
             lines.append(f"- {c.get('name')}: {_prompt_text(pr)}.")
+            if prompts is not None:
+                board = next((r.get("name") for r in rows if r.get("folder") and P.SRV._same_folder(c.get("cwd"), r["folder"])), "")
+                prompts.append({"project": board or c.get("name") or "", "name": c.get("name") or "", "session_id": c.get("id") or "",
+                                "sig": str(pr.get("sig") or "")})
         elif st == "prompt":
             lines.append(f"- {c.get('name')}: showing a prompt I cannot read with certainty; the user has to answer it in its tab.")
         elif st == "working":
@@ -183,9 +202,11 @@ def _sounds_like(said, rows, al):
     return "SOUNDS LIKE (their words come through a speech recogniser): " + "; ".join(parts) + ".\n"
 
 
-def context(origin="pc", said=""):
+def context(origin="pc", said="", prompts=None):
     """The shared part of what Claude is shown each turn. The page adds the machine readings, what it opened and sent,
-    the focus and any question of its own that is waiting; the phone adds its own note."""
+    the focus and any question of its own that is waiting; the phone adds its own note.
+    prompts: a list that gets {project, name, session_id, sig} for each prompt described, so that an answer decided on
+    from this text presses that prompt and no other (act's sig)."""
     import luke_projects
     P = _P()
     now = time.localtime()
@@ -213,7 +234,7 @@ def context(origin="pc", said=""):
             c += line + "\n"
     else:
         c += "No Claude Code project has been active in the last day.\n"
-    ses = _sessions_block(live)
+    ses = _sessions_block(live, rows, prompts)
     c += ("SESSIONS OPEN IN YOUR WINDOW (what each shows on its screen right now):\n" + "\n".join(ses) + "\n") if ses else \
         "No session is open in your window right now.\n"
     al = aliases()
@@ -228,8 +249,11 @@ def context(origin="pc", said=""):
             log(f"context {mod}: {type(e).__name__}: {e}")
     try:
         import luke_remote
-        if luke_remote.away_state().get("on"):
+        away = luke_remote.away_state()
+        if away.get("on") and away.get("guard"):
             c += "AWAY MODE IS ON: risky commands in every session (pushes, deletes, resets) stop at a permission prompt for the user.\n"
+        elif away.get("on"):
+            c += "AWAY MODE IS ON, but its check is NOT working in Claude Code: risky commands are NOT held. " + str(away.get("text") or "") + "\n"
     except Exception:  # noqa: BLE001
         pass
     return c
@@ -309,7 +333,24 @@ def _pick_option(opts, choice):
 # chained tell, the message is mostly his words: close_words, the page's closeWords), or he said yes to the question.
 # Otherwise the one-line question below is asked instead. The page checks first (namesIt, closeWords) and passes
 # confirmed:true when its own rule is met or he said yes; this is the backstop, and the phone's only check.
-GATED = ("answer", "end", "interrupt", "rule", "when", "task", "remind", "job")
+# Switching away mode off and dropping what waits (2026-12-21): asked unless his words that turn asked for it. Away mode
+# on only tightens safety and is never asked.
+GATED = ("answer", "end", "interrupt", "rule", "when", "unwhen", "away", "task", "remind", "job")
+AWAY_ON = ("on", "yes", "true", "1")
+AWAY_OFF_OWN = re.compile(
+    r"\b(?:off|out of|stop|end|exit|quit|disable|cancel|drop|undo|not|no longer|isn['’]?t|finished with|done with)\s+"
+    r"(?:(?:the|my|being|of|from)\s+){0,2}away\b"
+    r"|\baway(?:\s+mode)?\s+(?:is\s+|to\s+|can\s+(?:be|go)\s+|should\s+(?:be|go)\s+)?(?:off|over|done)\b"
+    r"|\baway mode\b[^.?!]{0,30}\b(?:off|any ?more|disabled|cancelled|stopped)\b"
+    r"|\b(?:i|we)(?:['’]?m|['’]?re| am| are)\s+(?:(?:now|just|already|finally)\s+)?(?:back|home|at my desk)\b"
+    r"|\b(?:i|we)(?:['’]?ve)?\s+(?:(?:just|now)\s+)?(?:got|come|came|returned|arrived)\s*(?:back|home)\b"
+    r"|^\W*(?:(?:hi|hey|hello|ok(?:ay)?|right|well|luke)\W+)*back\s*(?:$|[.,!]|(?:at|in|home|now|again|from)\b)", re.I)
+UNWHEN_OWN = re.compile(
+    r"(?<!don.t )(?<!dont )(?<!not )\b(?:drop|cancel|scrap|scratch|forget|undo|never ?mind|call (?:it |that |them |this )?off|skip|no longer)\b"
+    r"|\b(?:don['’]?t|do not)\s+(?:\w+\s+)?(?:tell|send|do|bother|start|run|pass|message|remind|notify|ask|interrupt|let|wait)\b"
+    r"|\bstop\s+(?:that|it|them|those|this|waiting|the|all|every\w*)\b"
+    r"|\b(?:remove|delete|clear)\b[^.?!]{0,30}\b(?:instructions?|schedules?|runs?|waiting|that|them|those|all|it|everything)\b", re.I)
+UNWHEN_ALL = re.compile(r"\b(?:all|every\w*|any(?:thing)?|them|those|both|the lot|whatever)\b", re.I)
 
 
 def _msg_words(s):
@@ -451,6 +492,23 @@ def _job_ask(a, said):
                                       if names else "") + "?"
 
 
+def _unwhen_ask(a, said, origin, did):
+    """unwhen | <project> or all: his words name the project, or say to drop what waits; for everything they must also
+    mean all of it, unless only one thing waits. An id is Settings' own remove button (the model is never shown one)."""
+    what = a[0] if a else "all"
+    if re.fullmatch(r"[0-9a-f]{10}", what):
+        return ""
+    drop = bool(UNWHEN_OWN.search(str(said or "")))
+    if what.lower() not in ("all", "everything"):
+        return "" if drop or _said_names(said, what, origin, did) else f"Drop what I'm waiting to do for {what}?"
+    try:
+        import luke_triggers
+        n = len(luke_triggers.waiting())
+    except Exception:  # noqa: BLE001
+        n = 2
+    return "" if drop and (n < 2 or UNWHEN_ALL.search(str(said or ""))) else "Drop every instruction I'm waiting to carry out?"
+
+
 def ask_first(verb, args, said, origin="pc", did="pc"):
     """-> the question to ask when the user's own words this turn did not ask for this action, else ""."""
     if verb not in GATED:
@@ -460,10 +518,17 @@ def ask_first(verb, args, said, origin="pc", did="pc"):
         return _task_ask(verb, a, said)
     if verb == "job":
         return _job_ask(a, said)
+    if verb == "away":
+        return "" if (a and a[0].lower() in AWAY_ON) or AWAY_OFF_OWN.search(str(said or "")) else "Switch away mode off?"
+    if verb == "unwhen":
+        return _unwhen_ask(a, said, origin, did)
     proj = a[0] if a else ""
     named = _said_names(said, proj, origin, did)
     if verb == "answer":
-        return "" if named else f"Answer {proj or 'its'} prompt with “{a[1] if len(a) > 1 else ''}”?"
+        choice = a[1] if len(a) > 1 else ""
+        if re.fullmatch(r"\W*(?:n|no|deny|refuse|reject|decline|don['’]?t)\W*", choice, re.I):       # so that a yes to it reads as one
+            return "" if named else f"Refuse {proj}'s request?" if proj else "Refuse that request?"
+        return "" if named else f"Answer {proj or 'its'} prompt with “{choice}”?"
     if verb == "end":
         return "" if named else f"Close {proj or 'that'} session?"
     if verb == "interrupt":
@@ -501,12 +566,13 @@ def ask_first(verb, args, said, origin="pc", did="pc"):
     return ""
 
 
-def act(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes=False):
+def act(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes=False, sig=None):
     """-> (ok, line to say). Only the actions that are carried out on this PC by the server; the page does its own
     (go to a tab, sleep, voice, length…), and tells go through each side's own sending. A GATED action that the user's
     words `said` did not ask for (and that he did not confirm) is not carried out: the question is returned instead.
-    asked_yes: the user said yes to that question (a rule given in full is then his, as when he says "always allow")."""
-    r = act_ex(verb, args, origin, did, said, confirmed, asked_yes)
+    asked_yes: the user said yes to that question (a rule given in full is then his, as when he says "always allow").
+    sig: for answer, the prompt he was asked about or was shown ("" = none was up); another one up now is not answered."""
+    r = act_ex(verb, args, origin, did, said, confirmed, asked_yes, sig)
     return r["ok"], r["text"]
 
 
@@ -540,7 +606,7 @@ def _task_act(verb, args, origin, said):
     return {"ok": False, "text": "I can add, tick off, snooze or drop things on your list."}
 
 
-def act_ex(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes=False):
+def act_ex(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_yes=False, sig=None):
     """act(), with what a task change carries for the page (the task and the change id for Undo)."""
     args = [str(a).strip() for a in (args or []) if str(a).strip()]
     if verb in GATED and not confirmed:
@@ -554,7 +620,7 @@ def act_ex(verb, args, origin="pc", did="pc", said=None, confirmed=False, asked_
             except Exception as e:  # noqa: BLE001
                 log(f"act {verb}: {type(e).__name__}: {e}")
                 return {"ok": False, "text": "I'm sorry, that didn't go through on my side."}
-        ok, line = _act(verb, args, origin, did, said, asked_yes)
+        ok, line = _act(verb, args, origin, did, said, asked_yes, sig)
         if verb in ("end", "interrupt", "alias"):     # the others are written by the module that carries them out
             _ledger(verb, args, ok and (verb != "interrupt" or str(line).startswith("Stopped")), line)
         return {"ok": ok, "text": line}
@@ -585,7 +651,7 @@ def _ledger(verb, args, ok, line):
         pass
 
 
-def _act(verb, args, origin, did, said, asked_yes):
+def _act(verb, args, origin, did, said, asked_yes, sig=None):
     P = _P()
     try:
         if verb == "answer":
@@ -599,6 +665,8 @@ def _act(verb, args, origin, did, said, asked_yes):
                 return False, f"{c.get('name')} isn't asking anything right now."
             if not pr.get("sure"):
                 return False, f"I can't read {c.get('name')}'s prompt with certainty; it needs answering in its tab."
+            if sig is not None and sig != pr.get("sig"):
+                return False, prompt_now(c.get("name"), pr)
             opts = [o for o in pr.get("options") or [] if not o.get("chat")]
             o = _pick_option(opts, args[1])
             text = " | ".join(args[2:]) if len(args) > 2 else ""
@@ -661,9 +729,8 @@ def _act(verb, args, origin, did, said, asked_yes):
             return True, luke_remote.interrupt_project(args[0] if args else "")
         if verb == "away":
             import luke_remote
-            on = bool(args) and args[0].lower() in ("on", "yes", "true", "1")
-            luke_remote.set_away(on=on, who=origin if origin in ("pc", "phone") else "pc")
-            return True, ("Away mode is on: risky commands will wait for you." if on else "Away mode is off.")
+            on = bool(args) and args[0].lower() in AWAY_ON
+            return True, luke_remote.set_away(on=on, who=origin if origin in ("pc", "phone") else "pc")["text"]
         if verb == "alias":
             if len(args) < 2:
                 return False, ""
@@ -810,7 +877,8 @@ def page_get(h, path, q):
     if not luke_term.check(h, path):
         return luke_term._deny(h)
     if path == "/brain/context":
-        return luke_term._json(h, {"text": context("pc", (q.get("said") or [""])[0][:600])})
+        seen = []                                  # the prompts it described: the page passes a prompt's sig with an answer to it
+        return luke_term._json(h, {"text": context("pc", (q.get("said") or [""])[0][:600], seen), "prompts": seen})
     if path == "/brain/memory":
         return luke_term._json(h, {**memory(), "friction": {k: v for k, v in friction(7).items() if k != "flagged"}})
     if path == "/brain/friction":
@@ -830,6 +898,9 @@ def page_get(h, path, q):
     if path == "/brain/today":                     # 1.3: the Today document (?fresh=1 rebuild, ?brief=1 adds the brief's facts)
         import luke_today
         return luke_term._json(h, luke_today.page_get(q))
+    if path in ("/brain/wrapup", "/brain/care"):   # 1.3.1: the wrap-up's facts; the care checks (luke_wrapup, luke_care)
+        import luke_wrapup
+        return luke_term._json(h, luke_wrapup.page_get(path, q))
     if path == "/brain/record":                    # 1.3: the action ledger and what left this PC (luke_record)
         import luke_record
         return luke_term._json(h, luke_record.page_get(q))
@@ -865,15 +936,16 @@ def page_post(h, path):
         d = {}
     d = d if isinstance(d, dict) else {}
     if path == "/brain/act":
-        # {verb, args, said?, confirmed?, yes?}: said = the user's own words that turn; confirmed = the page's own check
-        # (namesIt / closeWords) passed or he answered yes (yes); without either, a GATED action comes back as a question
+        # {verb, args, said?, confirmed?, yes?, sig?}: said = the user's own words that turn; confirmed = the page's own check
+        # (namesIt / closeWords) passed or he answered yes (yes); without either, a GATED action comes back as a question.
+        # sig (answer): the prompt the question was about; when another one is up now, nothing is pressed
         verb, args, said = str(d.get("verb") or ""), d.get("args") or [], str(d.get("said") or "")[:4000]
         confirmed, yes = d.get("confirmed") is True, d.get("yes") is True
         if verb in GATED and not (confirmed or yes):
             q = ask_first(verb, args if isinstance(args, list) else [], said, "pc", "pc")
             if q:
                 return luke_term._json(h, {"ok": False, "ask": True, "text": q})
-        r = act_ex(verb, args, "pc", "pc", said, True, yes)
+        r = act_ex(verb, args, "pc", "pc", said, True, yes, str(d.get("sig") or "")[:40] or None)
         return luke_term._json(h, {k: v for k, v in r.items() if k != "ask"})
     if path == "/brain/task":
         # {op, id?, text?, when?, minutes?, seq?, said?, confirmed?, yes?}: the same gate as /brain/act (a card's
@@ -894,6 +966,11 @@ def page_post(h, path):
     if path == "/brain/record/undo":               # 1.3: {id} -> {ok, text}; the button is the user's own press
         import luke_record
         return luke_term._json(h, luke_record.page_post(path, d))
+    if path in ("/brain/wrapup/check", "/brain/wrapup/top", "/brain/care/claim"):
+        # 1.3.1: a model's wording of the wrap-up checked; his top three kept (his own answer to the wrap-up's question,
+        # which the page sends only from his own turn); the once-a-day care card claimed
+        import luke_wrapup
+        return luke_term._json(h, luke_wrapup.page_post(path, d, "pc"))
     if path in ("/brain/today/check", "/brain/today/briefed"):     # 1.3: a model's brief checked; the brief was given
         import luke_today
         return luke_term._json(h, luke_today.page_post(path, d))
@@ -914,6 +991,9 @@ def page_post(h, path):
         return luke_term._json(h, {"ok": True, "started": bool(srv.claude_warm(d.get("system"), d.get("claude") or {}))})
     if path == "/brain/prefs":                     # {key, value}: a server-side setting (the page asks first when it loosens safety)
         import luke_prefs
+        if d.get("check") is True:                 # 1.3.1: {key, value, check: true} -> would it be taken? nothing saved
+            ok, why = luke_prefs.check(str(d.get("key") or ""), d.get("value"))
+            return luke_term._json(h, {"ok": ok, "error": why})
         ok, why = luke_prefs.set(str(d.get("key") or ""), d.get("value"))
         return luke_term._json(h, {"ok": ok, "error": why, **luke_prefs.public()})
     return luke_term._json(h, {"error": "not_found"}, 404)

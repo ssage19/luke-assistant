@@ -158,7 +158,7 @@ function schedRender(list){ const el=$('schedList'); if(!el) return; el.textCont
     const tx=tdEl('span','',w.line||''); const nx=tdEl('i','schednext',w.next_label?'Next: '+w.next_label:'');
     const x=document.createElement('button'); x.type='button'; x.className='schedx'; x.textContent='✕';
     x.setAttribute('aria-label','Cancel: '+(w.line||'this instruction')); x.title='Cancel this';
-    x.onclick=async()=>{ x.disabled=true; let a=null; try{ a=await termApi('/brain/act',{verb:'unwhen', args:[w.id], said:''}); }catch(e){}
+    x.onclick=async()=>{ x.disabled=true; let a=null; try{ a=await termApi('/brain/act',{verb:'unwhen', args:[w.id], said:'', confirmed:true}); }catch(e){}
       if(!(a&&a.ok)){ x.disabled=false; showToast((a&&a.text)||'I couldn’t cancel that just now.','warn'); return; }
       showToast(a.text||'Done.','good'); schedLoad(); };
     r.append(tx, nx, x); el.append(r); } }

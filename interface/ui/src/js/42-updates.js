@@ -12,8 +12,10 @@ function updText(st){
   if(st.error && !st.available) return st.error;
   if(st.available){ const v=st.latest.version;
     if(st.blocked) return `Luke ${v} is out. ${st.blocked[0].toUpperCase()+st.blocked.slice(1)}.`;
-    if(st.staged) return st.auto?`Luke ${v} is downloaded and checked; it installs the next time you leave me alone for five minutes.`:`Luke ${v} is downloaded and checked.`;
-    return `Luke ${v} is out.`+(st.auto?' It downloads in the background.':''); }
+    if(!st.staged || st.staged.version!==v){                    // nothing of this version is here (an older one, that did not install, may be)
+      if(st.error) return `Luke ${v} is out. ${st.error}`;
+      return `Luke ${v} is out.`+(st.auto&&v!==st.failed&&v!==st.skip?' It downloads in the background.':''); }
+    return st.auto?`Luke ${v} is downloaded and checked; it installs the next time you leave me alone for five minutes.`:`Luke ${v} is downloaded and checked.`; }
   return 'Up to date. Last checked '+updWhen(st.last_check)+'.'; }
 function updRender(){ const st=UPD.st; if(!st) return;
   $('secUpdates').hidden=false; const nav=$('navUpdates'); if(nav) nav.hidden=false;
@@ -54,7 +56,7 @@ function updJust(){ const j=UPD.st&&UPD.st.just_updated; if(!j||j.seen||UPD.said
 // Copy Diagnostics: doctor.py --report from the server, with personal details already taken out there.
 async function copyDiagnostics(){ showToast('Gathering diagnostics…','info');
   const r=await updApi('/update/diagnostics'); if(!r||!r.text){ showToast((r&&r.error)||'Diagnostics need a newer Luke server.','warn'); return; }
-  try{ await navigator.clipboard.writeText(r.text); showToast('Diagnostics copied. Paste them into your bug report; names, folders and addresses are already taken out.','good'); }
+  try{ await navigator.clipboard.writeText(r.text); showToast('Diagnostics copied: only versions, counts and Luke’s own messages. Paste them into your bug report, and please don’t attach the log.','good'); }
   catch(e){ const w=window.open('','_blank'); if(w){ w.document.title='LUKE diagnostics'; const pre=w.document.createElement('pre'); pre.textContent=r.text; w.document.body.appendChild(pre); } else showToast('I couldn’t copy them; the browser refused.','warn'); } }
 // Only a server that says so in /config (CFG.updates) is asked: an older one would answer 404, which the console logs.
 function updInit(tries){ tries=tries||0; if(typeof CFG==='undefined'||!CFG){ if(tries<60) setTimeout(()=>updInit(tries+1),500); return; }

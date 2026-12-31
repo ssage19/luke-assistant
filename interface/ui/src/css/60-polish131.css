@@ -1,0 +1,46 @@
+/* -----------------------------------------------------------------------------------------------------
+   POLISH 1.3.1 (eval/polish131_build). Small fixes found on screenshots of the 1.3 and 1.3.1 screens, kept
+   in one late file so they sit after the rules they adjust.
+   ----------------------------------------------------------------------------------------------------- */
+
+/* the side panel's segments: each as wide as its word, so "Work in progress" stays on one line */
+.deskseg button{flex:1 1 auto; padding:0 10px; white-space:nowrap}
+
+/* Getting set up: in the side panel the button goes under its words (they were cut to "Talk to Lu…"), the
+   words wrap, and only the first thing still to do has the filled button (one primary button per view) */
+.tdsetrow{grid-template-columns:32px minmax(0,1fr)}
+.tdsetrow > .tdsetgo{grid-column:2; grid-row:auto; justify-self:start; margin-top:var(--s1)}
+.tdsetrow > .tdsub{white-space:normal}
+.tdsetrow > .tdmain .tdtitle{white-space:normal}
+.tdlist > .tdsetrow:not(.done) ~ .tdsetrow > .tdsetgo.go{background:var(--fill-2); color:var(--accent-text); font-weight:500}
+.tdlist > .tdsetrow:not(.done) ~ .tdsetrow > .tdsetgo.go:hover{background:var(--fill); filter:none}
+
+/* Today: a project or job named in a row is a title like the rest (the overnight and workbench rows were plain) */
+#td-proj .tdmain:not(:has(.tdtitle)),#td-res .tdmain:not(:has(.tdtitle)){font:600 var(--t-subhead)/20px var(--font); color:var(--label);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+/* Today when it could not be read: the words and Try Again */
+.tdfail{display:flex; flex-direction:column; align-items:flex-start; gap:var(--s2); padding:12px var(--s4);
+  background:var(--bg-cell); border-radius:var(--r-md); font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
+.tdfail .cbtn{min-height:44px; padding:6px 16px}
+
+/* a result card's dot matches its word (it was the default orange beside a green "Result") */
+.k-result .lcw::before{background:var(--green-text)}
+
+/* Copy back: a size is not a path, so it is in the system font */
+.wbsize{font:400 var(--t-caption)/20px var(--font); font-variant-numeric:tabular-nums}
+
+/* narrow: Today and the Record grow with their content and the view scrolls, so the footer never sits on
+   top of the list (the card kept the window's height while its list overflowed it) */
+@media (max-width:899px){
+  .app[data-view="today"] .desk > #todayCard,.app[data-view="record"] .desk > #recordCard{flex:none}
+}
+
+/* Settings › General › Away mode: Install beside the switch while its check is missing (57-pc-fixes.js) */
+.sw.awayrow{grid-template-columns:minmax(0,1fr) auto auto}
+.sw.awayrow > .awayfix{grid-column:2; grid-row:1} .sw.awayrow > .awayfix[hidden]{display:none}
+.sw.awayrow > .toggle{grid-column:3}
+.sw.awayrow > .foot{grid-column:1 / -1}
+.sw.awayrow > .fieldnote{grid-column:1 / -1; margin:4px 0 0} .sw.awayrow > .fieldnote:empty{display:none}
+/* what Reset to Defaults changed, under its button */
+.list.btnlist > .resetnote{margin:0; padding:var(--s1) var(--s4) var(--s3)} .list.btnlist > .resetnote:empty{display:none}

@@ -263,6 +263,33 @@ ROWS[job2["term"]]["alive"] = False
 WB.tick(now)
 check(WB._get(job2["id"])["state"] == "failed", "ended before working with nothing made: failed")
 check(not WB.active(), "nothing active any more")
+# (1.3.1, K4) the session window went away while the job worked: stopped, never "done", and what it made is still listed
+for how in ("lost", "gone"):
+    okj, _l, jl = WB.create(f"Cut {how}", "add up the amounts", ["statement-dec.csv"])
+    lh = jl["term"]
+    ROWS[lh]["state"] = "working"
+    WB.tick(now)
+    (Path(jl["folder"]) / "out" / "part.csv").write_text("half\n", encoding="utf-8")
+    FEED.clear()
+    if how == "lost":
+        ROWS[lh].update(alive=False, lost=True)
+        WB.tick(now)
+    else:
+        row = ROWS.pop(lh)
+        WB._STARTED = now + 500                         # Luke has just started: the session host has not answered him yet
+        WB.tick(now + 501)
+        check(WB._get(jl["id"])["state"] == "working", "right after Luke's own start a session not listed yet is not lost")
+        WB.tick(now + 500 + WB.GRACE_S + 5)
+        WB._STARTED = 0.0
+    g = WB._get(jl["id"])
+    check(g["state"] == "failed" and g["result"]["new"] == ["out/part.csv"], f"{how}: not done, its files listed: {g['state']} {g['result']}")
+    check(FEED and "stopped: my session window closed while it was working" in FEED[-1]["text"] and "1 new file" in FEED[-1]["text"], f"{how}: said: {FEED}")
+    e = next(e for e in luke_timeline.actions() if e["action"] == "workbench")
+    check(e["result"] == "failed" and "is done" not in e["line"], f"{how}: the record: {e}")
+    tr = [r for r in WB.today_results() if r["id"] == jl["id"]]
+    check(tr and tr[0]["state"] == "stopped" and "window closed" in tr[0]["line"] and tr[0]["actions"] == ["copy_back", "open"], f"{how}: Today: {tr}")
+    check(WB.plan(jl["id"])["ok"], f"{how}: what it made can still be copied back")
+    WB.page_post("/brain/workbench/forget", {"id": jl["id"]})
 
 # ---------------------------------------------------------------- plan and copy back
 w(DL / "budget (2).csv", "taken\n")             # a name already there besides budget.csv

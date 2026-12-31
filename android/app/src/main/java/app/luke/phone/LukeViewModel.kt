@@ -5,10 +5,12 @@ import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import app.luke.phone.cards.Answers
 import app.luke.phone.cards.Cards
 import app.luke.phone.cards.Kind
 import app.luke.phone.cards.LiveCard
 import app.luke.phone.cards.PairLink
+import app.luke.phone.cards.ReplyBox
 import app.luke.phone.api.PromptOption
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -133,8 +135,8 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
 
     // Live cards, answers, quiet lines, a pairing link (2026-12-18)
     var cards by mutableStateOf<List<LiveCard>>(emptyList()); private set
-    val pressed = mutableStateMapOf<String, String>()          // card key -> what was done ("allowed"), shown at once
-    private val pressedAt = HashMap<String, Long>()
+    private val pressed = mutableStateMapOf<String, Answers.Mark>()          // card key -> what was done ("allowed"), shown at once
+    val replies = mutableStateMapOf<String, ReplyBox>()                      // card key -> your own words, until they have gone (1.3.1)
     val quiet = mutableStateListOf<Pair<Long, String>>().also { it.addAll(settings.quietLines) }
     var dismissed by mutableStateOf(settings.dismissedCards); private set
     var pairPrefill by mutableStateOf<PairLink.Parsed?>(null)
@@ -241,7 +243,12 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
      *  leaves one quiet line. */
     fun recomputeCards() {
         val now = System.currentTimeMillis()
-        val list = runCatching { Cards.model(sessions, board, feed.toList(), now, dismissed, tasks?.tasks.orEmpty(), jobs.orEmpty()) }.getOrDefault(emptyList())
+        val live = runCatching { Cards.model(sessions, board, feed.toList(), now, dismissed, tasks?.tasks.orEmpty(), jobs.orEmpty()) }.getOrDefault(emptyList())
+        // 1.3.1: a mark belongs to the question it answered; a card that asks something new is live at once
+        for (c in live) pressed[c.key]?.let { m ->
+            if (!m.standsFor(Answers.about(c))) { pressed.remove(c.key); if (m.sent) addQuiet(m.line) else m.dropped = true }
+        }
+        val list = live + Answers.kept(lastCards, live.map { it.key }.toSet(), replies)
         val byKey = list.associateBy { it.key }
         for ((k, c) in lastCards) if (k !in byKey && k !in cardGone) {
             cardGone[k] = now
@@ -250,8 +257,9 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
                 if (k !in modelKeys && cardGone.remove(k) != null) {
                     lastCards = lastCards - k
                     cards = cards.filter { it.key != k }
-                    val what = pressed.remove(k); pressedAt.remove(k)
+                    val what = pressed.remove(k)?.what
                     when {
+                        c.over -> {}                                             // its title said it had gone
                         c.kind == Kind.REMINDER -> if (what != "snoozed") addQuiet("${c.name} — ${what ?: "cleared"}")
                         c.resolves -> addQuiet("${c.name} — ${what ?: if (c.kind == Kind.PERM) "permission answered" else "answered"}")
                         c.kind == Kind.DONE -> addQuiet("${c.name} — finished")
@@ -274,39 +282,89 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
         settings.quietLines = quiet.toList()
     }
 
-    private fun mark(c: LiveCard, what: String) {
-        pressed[c.key] = what; val t = System.currentTimeMillis(); pressedAt[c.key] = t
-        viewModelScope.launch { delay(60_000); if (pressedAt[c.key] == t) { pressed.remove(c.key); pressedAt.remove(c.key) } }
+    private fun mark(c: LiveCard, what: String): Answers.Mark {
+        val m = Answers.Mark(what, Answers.about(c), "${c.name} — $what")
+        pressed[c.key] = m
+        viewModelScope.launch { delay(60_000); unmark(c, m) }
+        return m
     }
 
-    private fun unmark(c: LiveCard) { pressed.remove(c.key); pressedAt.remove(c.key) }
+    /** Only its own mark: another question's may stand there by now. */
+    private fun unmark(c: LiveCard, m: Answers.Mark) { if (pressed[c.key] === m) pressed.remove(c.key) }
+
+    private fun sent(c: LiveCard, m: Answers.Mark) {
+        m.sent = true
+        if (m.dropped) addQuiet(m.line)
+        if (replies[c.key]?.about == m.about) replies.remove(c.key)
+    }
+
+    /** What was done with this card ("allowed"), while it still asks the same thing; null: it can be answered. */
+    fun done(c: LiveCard): String? = pressed[c.key]?.takeIf { it.standsFor(Answers.about(c)) }?.what
+    fun answered(p: Project): Boolean = pressed[Cards.key(p.id, p.name)]?.standsFor(Answers.question(p.askId)) == true
+
+    // Your own words to a card (1.3.1). The box belongs to the question it was opened on: when that changes it says so, once,
+    // under the box; words not touched since go nowhere on the first Send. What you wrote stays until it has gone.
+    fun openReply(c: LiveCard) { if (c.key !in replies) replies[c.key] = ReplyBox(Answers.about(c)) }
+    fun editReply(c: LiveCard, text: String) { replies[c.key]?.let { replies[c.key] = it.edited(c, text, System.currentTimeMillis()) } }
+    fun closeReply(c: LiveCard) {
+        replies.remove(c.key); if (c.over) { pressed.remove(c.key); lastCards = lastCards - c.key }      // over already: it goes at once
+        recomputeCards()
+    }
+    fun sendReply(c: LiveCard) {
+        val r = replies[c.key] ?: return
+        val t = r.text.trim()
+        if (t.isEmpty() || r.sending || !Answers.takesWords(c) || done(c) != null) return
+        if (r.moved(c)) { replies[c.key] = r.refused(c); return }
+        replies[c.key] = r.copy(sending = true)
+        if (c.kind == Kind.ASK && c.free != null) pressCard(c, c.free, "answered “${t.take(40)}”", t) else answerCard(c, t, boxed = true)
+    }
+
+    /** It did not go: the words are back in their box with why under it, and nowhere else unless the box has gone. */
+    private fun replyBack(key: String, e: Exception, why: String) {
+        val now = cards.firstOrNull { it.key == key } ?: inbox.map { Answers.card(it) }.firstOrNull { it.key == key }
+        replies[key]?.let { if (it.sending) replies[key] = it.back(now, why, Answers.moved(e)) }
+        if (now == null) toast(why)
+        recomputeCards()
+    }
 
     /** Allow / Deny / an option: pressed in that session, only while its screen shows the same prompt (sig). */
     fun pressCard(c: LiveCard, o: PromptOption, what: String, text: String = "") {
-        if (c.sessionId.isBlank() || c.key in pressed) return
-        mark(c, what)
+        if (c.sessionId.isBlank() || c.over || done(c) != null) return
+        val m = mark(c, what)
         viewModelScope.launch(Dispatchers.IO) {
             val err = try { api().sessionAnswer(c.sessionId, c.sig, o.n, text); null }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { errorText(e) }
-            withContext(Dispatchers.Main) { if (err != null) { unmark(c); toast("${c.name}: nothing was pressed — $err") } }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { e }
+            val boxed = text.isNotEmpty()
+            val why = err?.let { if (boxed) Answers.why(it, c.name) else Answers.whyPress(it, c.name) }.orEmpty()
+            val wait = err != null && Answers.moved(err)               // what it asks now comes first, then why
+            withContext(Dispatchers.Main) { if (err == null) sent(c, m) else { unmark(c, m); if (!boxed) toast(why) else if (!wait) replyBack(c.key, err, why) } }
             refreshSessionsNow(); refreshInbox()
+            if (err != null && boxed && wait) withContext(Dispatchers.Main) { replyBack(c.key, err, why) }
         }
     }
 
-    /** Yes / No / your own words to a project's question: to the conversation that asked, as a reply. */
-    fun answerCard(c: LiveCard, text: String) {
-        if (c.projectId.isBlank() || text.isBlank() || c.key in pressed) return
-        mark(c, "answered “${text.trim().removeSuffix(".").take(40)}”")
+    /** Yes / No / your own words to a project's question: to the conversation that asked, as a reply, with the question it
+     *  was given to ([LiveCard.askId]). A refusal shows Luke's words (under the box when [boxed]) and looks at the board again. */
+    fun answerCard(c: LiveCard, text: String, boxed: Boolean = false) {
+        if (c.projectId.isBlank() || text.isBlank() || c.over || done(c) != null) return
+        val m = mark(c, "answered “${text.trim().removeSuffix(".").take(40)}”")
         viewModelScope.launch(Dispatchers.IO) {
-            val r = try { api().reply(c.projectId, text.trim()).text.ifBlank { null } ?: "" }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { withContext(Dispatchers.Main) { unmark(c); toast("I can't reach ${c.name} from here. Nothing was sent.") }; null }
-            if (r != null && r.isNotBlank()) withContext(Dispatchers.Main) { toast(r) }
+            val r = try { api().reply(c.projectId, text.trim(), c.askId).text }
+                catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    val why = Answers.why(e, c.name)
+                    val wait = Answers.moved(e)
+                    withContext(Dispatchers.Main) { unmark(c, m); if (!boxed) toast(why) else if (!wait) replyBack(c.key, e, why) }
+                    refreshBoardNow(); refreshInbox()
+                    if (boxed && wait) withContext(Dispatchers.Main) { replyBack(c.key, e, why) }
+                    return@launch
+                }
+            withContext(Dispatchers.Main) { sent(c, m); if (r.isNotBlank()) toast(r) }
             delay(2_500); refreshBoardNow(); refreshInbox()
         }
     }
 
     fun answerProject(p: Project, text: String) =
-        answerCard(LiveCard(key = Cards.key(p.id, p.name), kind = Kind.QUESTION, word = "", name = p.name, title = "", projectId = p.id), text)
+        answerCard(LiveCard(key = Cards.key(p.id, p.name), kind = Kind.QUESTION, word = "", name = p.name, title = "", projectId = p.id, askId = p.askId), text)
 
     fun dismissCard(c: LiveCard) {
         dismissed = dismissed + c.dismissKey.ifBlank { c.key }
@@ -416,7 +474,7 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
         settings.clearPairing()
         PollWorker.cancel(ctx)
         feed.clear(); board = emptyList(); live = null; seq = 0; status = null; cards = emptyList(); lastCards = emptyMap()
-        tasks = null; today = null; jobs = null; schedule = null; connections = null; ledger = null; taskLine = null; taskBusy.clear(); pressed.clear()
+        tasks = null; today = null; jobs = null; schedule = null; connections = null; ledger = null; taskLine = null; taskBusy.clear(); pressed.clear(); replies.clear()
         flow.cancel(); send = flow.state
         pairError = why
         screen = Screen.PAIR
@@ -647,20 +705,17 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** An option of a prompt shown in the inbox (no session view open). */
-    fun answerInbox(item: InboxItem, n: Int, text: String = "") {
+    fun answerInbox(item: InboxItem, n: Int) {
         val p = item.prompt ?: return
         act("Answering…") {
-            val r = api().sessionAnswer(item.sessionId, p.sig, n, text)
+            val r = api().sessionAnswer(item.sessionId, p.sig, n)
             refreshInbox()
             "Answered ${item.name}: ${r.chose}"
         }
     }
 
-    /** A reply to a project's question (from the inbox): carried out like anything you tell Luke. */
-    fun replyProject(projectId: String, text: String) {
-        if (text.isBlank()) return
-        act("Sending…") { val r = api().reply(projectId, text); refreshInbox(); r.text }
-    }
+    /** What you wrote to a question or a prompt in the inbox: the same way as on its card. */
+    fun replyInbox(item: InboxItem) = sendReply(Answers.card(item))
 
     fun interruptSession() {
         val id = sessionId ?: return
@@ -776,7 +831,9 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAway(on: Boolean) = act(if (on) "Turning away mode on…" else "Turning away mode off…") {
-        api().setAway(on = on); refreshStatus(); if (on) "Away mode is on: risky commands will ask you first." else "Away mode is off."
+        val r = api().setAway(on = on); refreshStatus()
+        withContext(Dispatchers.Main) { status = status?.copy(away = r) }        // 1.3.1: the switch and the line under it say it: no toast as well
+        null
     }
 
     fun setStayAwake(on: Boolean) = act("Saving…") {
@@ -844,14 +901,24 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) { (flow.state as? SendFlow.State.Draft)?.let { send = SendFlow.State.Preparing(it.project, it.question, it.text) } }
             flow.prepare()
+            staleAnswer()
             withContext(Dispatchers.Main) { send = flow.state }
         }
+    }
+
+    /** Refused because the question has changed: the sheet shows what is asked now, with your words kept (1.3.1). */
+    private suspend fun staleAnswer() {
+        val f = flow.state as? SendFlow.State.Failed ?: return
+        if (!f.stale) return
+        refreshBoardNow()
+        withContext(Dispatchers.Main) { flow.refresh(board.firstOrNull { it.id == f.project?.id }) }
     }
 
     /** Only the SEND button of the confirm view calls this, with the text that view shows. */
     fun confirmSend(shownText: String) {
         viewModelScope.launch(Dispatchers.IO) {
             val ok = flow.confirm(shownText)
+            staleAnswer()
             withContext(Dispatchers.Main) {
                 send = flow.state
                 if (ok && live?.offer != null) live = null      // the offer has been dealt with
@@ -910,14 +977,14 @@ class LukeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A reminder card's Done / Snooze 10 min / a later time ([whenText]). */
     fun pressTask(c: LiveCard, op: String, minutes: Int = 0, whenText: String = "") {
-        if (c.taskId.isBlank() || c.key in pressed) return
-        mark(c, if (op == "done") "done" else "snoozed")
+        if (c.taskId.isBlank() || done(c) != null) return
+        val m = mark(c, if (op == "done") "done" else "snoozed")
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val r = api().task(op, c.taskId, whenText = whenText, minutes = minutes)
                 if (op == "snooze") withContext(Dispatchers.Main) { addQuiet(r.text.ifBlank { "Snoozed." }) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                withContext(Dispatchers.Main) { unmark(c); toast(errorText(e)) }
+                withContext(Dispatchers.Main) { unmark(c, m); toast(errorText(e)) }
             }
             refreshTasksNow()
         }

@@ -136,6 +136,77 @@ check(not okk and "isn't asking" in line, "no prompt: nothing pressed")
 okk, line = B.act("answer", ["Heron Yard", "1"], confirmed=True)
 check(not okk and "isn't open" in line, "a project not open in his window")
 
+# the prompt he was asked about (2026-12-21, F1b): another one has come up since -> nothing pressed, and what it asks now
+FakeP.screen["aa"] = ("prompt", PERM)
+seen = []
+c = B.context("pc", "", seen)
+check("AT A PERMISSION PROMPT" in c and seen == [{"project": "The Anchored", "name": "The Anchored", "session_id": "host:aa", "sig": "s1"}],
+      "the context names the prompts it described", seen)
+check(B.seen_sig("The Anchored", seen) == "s1" and B.seen_sig("Yarrow Panel", seen) == "" and B.seen_sig("Heron Yard", seen) is None,
+      "the sig of a project's prompt as it was described")
+FakeP.pressed.clear()
+okk, line = B.act("answer", ["The Anchored", "yes"], confirmed=True, sig="s1")
+check(okk and len(FakeP.pressed) == 1, "the same prompt still up: pressed", line)
+RM = dict(PERM, sig="s9", command="rm -r build")
+FakeP.screen["aa"] = ("prompt", RM)
+FakeP.pressed.clear()
+okk, line = B.act("answer", ["The Anchored", "yes"], confirmed=True, sig="s1")
+check(not okk and not FakeP.pressed and "has changed" in line and "rm -r build" in line and "Do you want to proceed?" in line,
+      "another prompt since: nothing pressed, and it says what is asked now", line)
+okk, line = B.act("answer", ["The Anchored", "yes"], confirmed=True, sig="")
+check(not okk and not FakeP.pressed, "no prompt was up when he was asked: nothing pressed", line)
+okk, line = B.act("answer", ["The Anchored", "yes"], confirmed=True)
+check(okk and len(FakeP.pressed) == 1, "no sig given (an older page): as before", line)
+
+# the routes: /brain/context gives the prompts, /brain/act takes the sig
+import luke_term  # noqa: E402
+_chk, _js = luke_term.check, luke_term._json
+luke_term.check, luke_term._json = (lambda h, p: True), (lambda h, o, code=200: o)
+
+
+class Req:
+    def __init__(self, d):
+        import io
+        b = json.dumps(d).encode()
+        self.headers, self.rfile = {"Content-Type": "application/json", "Content-Length": str(len(b))}, io.BytesIO(b)
+
+
+FakeP.screen["aa"] = ("prompt", PERM)
+r = B.page_get(None, "/brain/context", {"said": ["hello"]})
+check(r["prompts"][0]["sig"] == "s1" and r["prompts"][0]["session_id"] == "host:aa" and "PROJECTS" in r["text"], "GET /brain/context: text and prompts", r.get("prompts"))
+FakeP.screen["aa"] = ("prompt", RM)
+FakeP.pressed.clear()
+r = B.page_post(Req({"verb": "answer", "args": ["The Anchored", "yes"], "yes": True, "sig": "s1"}), "/brain/act")
+check(not r["ok"] and not FakeP.pressed and "rm -r build" in r["text"], "POST /brain/act with an old sig: nothing pressed", r)
+r = B.page_post(Req({"verb": "answer", "args": ["The Anchored", "yes"], "yes": True, "sig": "s9"}), "/brain/act")
+check(r["ok"] and len(FakeP.pressed) == 1, "POST /brain/act with the sig of the prompt up now: pressed", r)
+
+# whose idea it was: away off and unwhen (2026-12-21, B12)
+import luke_triggers  # noqa: E402
+_wait = luke_triggers.waiting
+luke_triggers.waiting = lambda: [{"id": "a"}, {"id": "b"}]
+_named = B._said_names
+B._said_names = lambda said, project, origin="pc", did="pc": project.lower() in said.lower()
+for said in ("I'm back", "ok I’m home now", "turn off away mode", "switch away mode off", "away mode off please", "take me off away mode",
+             "Hey Luke, I'm back, anything new?", "stop away mode", "I got back early", "away mode can go off", "back at my desk"):
+    check(B.ask_first("away", ["off"], said) == "", f"away off, his words: {said!r}")
+for said in ("what did heron yard say", "what happened while I was away", "did anything stop while I was away", "is away mode on?", "leave away mode on", "push the backup", ""):
+    check(B.ask_first("away", ["off"], said) == "Switch away mode off?", f"away off, not his words, asked: {said!r}")
+check(B.ask_first("away", ["on"], "what did heron yard say") == "", "away on only tightens: never asked")
+check(B.ask_first("away", [], "hello") != "", "away with nothing after it is off: asked")
+for a, said in ((["Yarrow Panel"], "actually forget that, don't tell yarrow panel anything"), (["all"], "drop everything you're waiting to do"),
+                (["all"], "forget all of that"), (["Heron Yard"], "cancel that"), (["Heron Yard"], "never mind the nightly run"),
+                (["Heron Yard"], "don't tell them after all"), (["all"], "cancel them all"), (["0123456789"], "")):
+    check(B.ask_first("unwhen", a, said) == "", f"unwhen {a}: {said!r}")
+check(B.ask_first("unwhen", ["all"], "how is heron yard doing").startswith("Drop every"), "unwhen all, not his words: asked")
+check(B.ask_first("unwhen", ["Heron Yard"], "don't forget to run the tests") != "", "'don't forget' does not mean drop it")
+check(B.ask_first("unwhen", ["all"], "cancel that") != "", "unwhen all when two are waiting and he said only 'that': asked")
+check(B.ask_first("unwhen", ["Heron Yard"], "I don't know, how is it doing").startswith("Drop what") , "unwhen, not his words: asked")
+luke_triggers.waiting = lambda: [{"id": "a"}]
+check(B.ask_first("unwhen", ["all"], "cancel that") == "", "unwhen all with one waiting: 'cancel that' is enough")
+luke_triggers.waiting, B._said_names = _wait, _named
+luke_term.check, luke_term._json = _chk, _js
+
 # alias and memory
 check(B.act("alias", ["the controller", "Yarrow Panel"])[0] and B.aliases().get("the controller") == "Yarrow Panel", "alias learned")
 check("THE USER'S OWN NAMES FOR PROJECTS: \"the controller\" = Yarrow Panel" in B.context("pc"), "alias in the context")

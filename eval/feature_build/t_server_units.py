@@ -52,15 +52,15 @@ def t_names(tmp):
         mine = [n for n in names if n == "Vantor" or n.startswith("Word")]
         check("vocabulary takes at most 30 of the 48 names, leaving room for projects", len(mine) == L.VOCAB_NAMES and len(names) <= 48 and names.count("Luke") == 1,
               f"{len(mine)} vocabulary names of {len(names)}; other names kept: {len(names) - 8 - len(mine)}")
-        L.vocab_change({"learn": {"heard": "open oath field", "meant": "open Oathfield"}})
-        L.vocab_change({"learn": {"heard": "open oath field", "meant": "open Oathfield"}})
-        res = L.vocab_fixed({"text": "Luke, open oath field.", "engine": "x"})
-        check("vocab_fixed corrects and reports", res["text"] == "Luke, open Oathfield." and res["raw"] == "Luke, open oath field."
-              and res["fixed"] == [{"heard": "oath field", "meant": "Oathfield"}], res)
+        L.vocab_change({"learn": {"heard": "open salt marsh", "meant": "open Saltmarsh"}})
+        L.vocab_change({"learn": {"heard": "open salt marsh", "meant": "open Saltmarsh"}})
+        res = L.vocab_fixed({"text": "Luke, open salt marsh.", "engine": "x"})
+        check("vocab_fixed corrects and reports", res["text"] == "Luke, open Saltmarsh." and res["raw"] == "Luke, open salt marsh."
+              and res["fixed"] == [{"heard": "salt marsh", "meant": "Saltmarsh"}], res)
         res = L.vocab_fixed({"text": "Luke, what time is it?", "engine": "x"})
         check("vocab_fixed leaves other text alone, no 'fixed' key", res == {"text": "Luke, what time is it?", "engine": "x"}, res)
         check("vocab_fixed on empty text", L.vocab_fixed({"text": ""}) == {"text": ""}, "")
-        r = L.vocab_change({"forget": "oath field"})
+        r = L.vocab_change({"forget": "salt marsh"})
         check("'forget' is accepted as well as 'forget_fix'", r["ok"] and r["removed"] is True, "")
         r = L.vocab_change({"remove": "vantor"})
         check("remove resets the cache and the word leaves the names", r["removed"] and L._NAMES["t"] == 0.0 and "Vantor" not in L.stt_names(), "")

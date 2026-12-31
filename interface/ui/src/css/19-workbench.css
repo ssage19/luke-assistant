@@ -6,7 +6,7 @@
 .tdacts .cbtn{min-height:44px; padding:6px 16px}
 
 .wbback{position:fixed; inset:0; z-index:90; background:var(--scrim); display:flex; align-items:center; justify-content:center; padding:var(--s4)}
-.wbsheet{width:min(640px, 100%); max-height:min(80vh, 720px); display:flex; flex-direction:column; gap:var(--s3); padding:var(--s5);
+.wbsheet{width:min(640px, 100%); max-height:min(calc(80vh / var(--zoom,1)), 720px); display:flex; flex-direction:column; gap:var(--s3); padding:var(--s5);
   border-radius:var(--r-lg); background:var(--sheet); color:var(--label); box-shadow:var(--shadow-sheet); animation:wbin var(--dur) var(--ease) both}
 .wbsheet h2{margin:0; font:600 var(--t-headline)/22px var(--font)}
 .wblead{margin:0; font:400 var(--t-footnote)/18px var(--font); color:var(--label-2)}
@@ -24,5 +24,5 @@
 .wbfoot{display:flex; justify-content:flex-end; gap:var(--s2); flex-wrap:wrap}
 .wbfoot .cbtn{min-height:44px; padding:6px 18px; font-size:var(--t-subhead)}
 @keyframes wbin{from{opacity:0; transform:translateY(12px)}to{opacity:1; transform:none}}
-@media (max-width:600px){ .wbback{align-items:flex-end; padding:0} .wbsheet{width:100%; max-height:88vh; border-radius:var(--r-lg) var(--r-lg) 0 0} }
+@media (max-width:600px){ .wbback{align-items:flex-end; padding:0} .wbsheet{width:100%; max-height:calc(88vh / var(--zoom,1)); border-radius:var(--r-lg) var(--r-lg) 0 0} }
 @media (prefers-reduced-motion: reduce){ .wbsheet{animation:none} .k-result.new{animation:none} }

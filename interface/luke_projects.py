@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import luke_files
+import luke_persist
 
 HERE = Path(__file__).resolve().parent
 CACHE_FILE = HERE / "luke_board_cache.json"
@@ -398,9 +399,7 @@ def _save_cache():
         for k in sorted(_CACHE, key=lambda k: _CACHE[k].get("t", 0))[:len(_CACHE) - CACHE_MAX]:
             del _CACHE[k]
     try:
-        tmp = CACHE_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"entries": _CACHE}, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, CACHE_FILE)
+        luke_persist.write_json(CACHE_FILE, {"entries": _CACHE}, ascii=False)
     except OSError:
         pass
 
@@ -469,7 +468,13 @@ def ask_claude(system, prompt, model=SUMMARY_MODEL, max_out=SUMMARY_MAX_OUT, tim
     luke_claude keeps one process waiting so that Luke's next spoken reply starts quickly. A summary must not cost
     the conversation that: the waiting process is set aside while ours is started and put back straight after, and
     ours leaves no waiting process behind. `purpose` names it in what left this PC (luke_egress, 1.3).
+
+    Nobody is asked while his settings could not be read (luke_prefs.unchosen, 1.3.1): he may have chosen a model on
+    this PC, and Claude would then be a guess.
     """
+    import luke_prefs
+    if luke_prefs.unchosen():
+        return "", "nobody is chosen to answer yet"
     import luke_claude as C
     try:
         import luke_egress
@@ -1108,6 +1113,12 @@ _GIT_SAFE = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", 
              "-c", "log.showSignature=false", "-c", "core.pager=cat", "-c", "status.submoduleSummary=false",
              "-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false",
              "-c", "core.quotePath=false", "-c", "color.ui=false"]
+# A partial clone fetches a missing object by itself, through whatever its config names (core.sshCommand, uploadpack, an
+# ext:: address). Every command here only reads what is on this PC, so git may not fetch, and no transport is allowed for
+# a git too old to know the first. In the environment on purpose: a repository's own protocol.<name>.allow outranks
+# `-c protocol.allow=never` (1.3.1 audit, G5). luke_update's git does fetch, and never uses this.
+_GIT_LOCAL = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"}
+FILTERS_MAX = 200                     # content filters of one repository switched off by name; more, and it is not read
 
 
 def _git(folder, args, deadline, more_env=None):
@@ -1125,6 +1136,7 @@ def _git_rc(folder, args, deadline, more_env=None):
     for k in ("GIT_EXTERNAL_DIFF", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"):
         env.pop(k, None)
     env.update(more_env or {})
+    env.update(_GIT_LOCAL)                                        # last, so nothing inherited or handed in wins
     argv = ["git", "-C", str(folder), *_GIT_SAFE, *args]
     try:
         r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
@@ -1137,19 +1149,28 @@ def _git_rc(folder, args, deadline, more_env=None):
 
 def _filters_off(folder, deadline):
     """Environment that switches off the content filters this repository defines (filter.<name>.clean and the like:
-    programs `git status` would run on changed files). None if they could not be listed; status is then not run.
+    programs `git status` would run on changed files). None when that cannot be done: they could not be listed, there
+    are too many, one has a name that cannot be passed on, or the repository gives Git LFS a program to run. Commands that
+    read the working tree are then not run, and what changed is unknown (never "nothing").
 
     Filters from the user's own global or system config (Git LFS, say) are his, and are left alone.
     """
-    code, out = _git_rc(folder, ["config", "--show-scope", "-z", "--get-regexp", r"^filter\..*\.(clean|smudge|process|required)$"], deadline)
-    if code not in (0, 1):                                        # 1: there are none
+    # all of it, sorted out here: git's own pattern matching can pass over a name that is not valid text
+    code, out = _git_rc(folder, ["config", "--show-scope", "-z", "--list"], deadline)
+    if code != 0:
         return None
     env, n = {}, 0
     parts = out.split("\0") if out else []
     for scope, entry in zip(parts[0::2], parts[1::2]):
         key = entry.split("\n", 1)[0].strip()
-        if scope.strip() in ("system", "global") or not key or n >= 200:
+        if scope.strip() in ("system", "global"):
             continue
+        if key.lower().startswith("lfs.extension."):              # run by his own git-lfs for every file it cleans
+            return None
+        if not re.match(r"filter\..+\.(clean|smudge|process|required)$", key, re.I | re.S):
+            continue
+        if n >= FILTERS_MAX or "\ufffd" in key:
+            return None
         env[f"GIT_CONFIG_KEY_{n}"] = key
         env[f"GIT_CONFIG_VALUE_{n}"] = "false" if key.lower().endswith(".required") else ""
         n += 1
@@ -1233,6 +1254,8 @@ def look(folder):
             for line in log.splitlines()[:8]:
                 when, _, subject = line.partition("\t")
                 snap["last_commits"].append(f"{when.strip()} — {_clip_chars(subject, 120)}")
+        elif not ok and _git_rc(p, ["rev-parse", "--verify", "--quiet", "HEAD"], deadline)[0] != 1:
+            snap["commits_known"] = False                         # there is a commit (or git gave no answer): not "none"
         quiet = _filters_off(p, deadline)
         ok, st = _git(p, ["status", "--short", "--no-renames", "--ignore-submodules=all", *scope], deadline, quiet) if quiet is not None else (False, "")
         snap["changed_known"] = bool(ok)
@@ -1244,6 +1267,8 @@ def look(folder):
         m = re.match(r"\s*(\d+)\s+(\d+)\s*$", ab or "") if ok else None
         if m:
             snap["ahead_behind"] = f"{m.group(1)} ahead, {m.group(2)} behind"
+        elif _git(p, ["rev-parse", "--verify", "--quiet", "@{upstream}"], deadline)[0]:
+            snap["ahead_behind_known"] = False                    # it has an upstream, but the commits between are not here
     snap["recent_files"] = _recent_files(p)
     return snap
 
@@ -1261,9 +1286,13 @@ def look_text(snapshot):
         if s.get("ahead_behind"):
             head += f" ({s['ahead_behind']} its upstream)"
         lines.append(head)
+        if s.get("ahead_behind_known") is False:
+            lines.append("How it compares with its upstream could not be read: say so rather than guess.")
         if s.get("last_commits"):
             lines.append("Last commits, newest first:")
             lines += [f"- {c}" for c in s["last_commits"]]
+        elif s.get("commits_known") is False:
+            lines.append("Its commits could not be read just now: say so rather than guess.")
         else:
             lines.append("No commits yet.")
         if s.get("changed"):

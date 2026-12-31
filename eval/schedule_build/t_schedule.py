@@ -106,7 +106,9 @@ import luke_today as D  # noqa: E402
 import luke_power  # noqa: E402
 
 luke_remote.AWAY_FILE = TMP / "luke_away.json"
-(TMP / "settings.json").write_text('{"hooks": {"PreToolUse": [{"command": "python luke_guard.py"}]}}', encoding="utf-8")
+# CHANGED ON PURPOSE (1.3.1, G4): only an entry that really runs this copy's guard counts as installed
+(TMP / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [
+    {"type": "command", "command": sys.executable, "args": ["-I", "-S", "-B", str(IFACE / "luke_guard.py")]}]}]}}), encoding="utf-8")
 TR.GUARD_SETTINGS = TMP / "settings.json"     # the away guard counts as installed (never the user's own settings)
 check(not luke_prefs._MEM["on"] and not TR._MEM["on"], "prefs and triggers start in memory only")
 TR.enable(TMP / "luke_triggers.json")
@@ -144,9 +146,9 @@ check(lt.tm_hour == 2 and lt.tm_min == 0 and now < w["at"] <= now + 86400, "ever
 check(line == "Will do. Every day at 02:00 I'll start a new session in Heron Yard: “run the tests and report the result”, "
       "with away mode's checks on.", f"describe: {line}")
 check(not TR.act("when", ["Heron Yard", "finished", "session", "Heron Yard", "go on"])[0], "a session on an event is not offered")
-okc, why = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "!rm -rf build"])
+okc, why = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "!rm -rf build"])
 check(not okc and "won't pass that" in why, f"a command-like first message is refused: {why}")
-check(not TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard"])[0], "a session needs an instruction")
+check(not TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard"])[0], "a session needs an instruction")
 check(TR.stats_part()["timed"] == 1, "one timed entry")
 pg = TR.page_get("/brain/triggers", {})
 check(pg["timed"] and pg["timed"][0]["id"] == w["id"] and pg["timed"][0]["next_label"].endswith("02:00"), f"page list: {pg['timed']}")
@@ -224,7 +226,7 @@ check(not luke_power._wanted()[0] or "scheduled" not in luke_power._wanted()[1],
 
 # ================================================================ 5. away mode already on (his) is left on; two runs keep Luke's on until both end
 luke_remote.set_away(on=True, who="pc")
-okw, _l = TR.act("when", ["Kestrel Forge", "at 9 tonight", "session", "Kestrel Forge", "update the dependencies"])
+okw, _l = TR.act("when", ["Kestrel Forge", "tomorrow at 9", "session", "Kestrel Forge", "update the dependencies"])
 wk = [x for x in TR.timed() if x["name"] == "Kestrel Forge"][0]
 fire_now(wk["id"], now + 40)
 rk = [x for x in TR.active_runs() if x["name"] == "Kestrel Forge"][0]
@@ -235,8 +237,8 @@ set_host(rk["term"], alive=False)
 TR._runs_tick(now + 42)
 check(run_of(rk["id"])["state"] == "finished" and away(), "an ended session finishes the run; his away mode stays on")
 luke_remote.set_away(on=False, who="pc")
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "run the tests"])
-okw, _l = TR.act("when", ["Kestrel Forge", "at 9 tonight", "session", "Kestrel Forge", "run the linter"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
+okw, _l = TR.act("when", ["Kestrel Forge", "tomorrow at 9", "session", "Kestrel Forge", "run the linter"])
 for x in [x for x in TR.timed() if x["on"] == "at"]:
     fire_now(x["id"], now + 50)
 two = TR.active_runs()
@@ -251,8 +253,76 @@ set_host(second["term"], alive=False)
 TR._runs_tick(now + 52)
 check(run_of(second["id"])["state"] == "finished" and not away(), "both ended: away mode back off")
 
+# (1.3.1, G9) he says "away mode on" himself while the run has it on: it stays on when the run ends
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
+fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 53)
+rs9 = TR.active_runs()[0]
+check(rs9["away_set"] and away(), "a run turned away mode on")
+set_host(rs9["term"], state="working")
+TR._runs_tick(now + 54)
+luke_remote.set_away(on=True, who="pc")
+set_host(rs9["term"], state="input")
+TR._runs_tick(now + 55)
+check(run_of(rs9["id"])["state"] == "finished" and away(), "his own yes to away mode outlives the run")
+set_host(rs9["term"], alive=False)
+luke_remote.set_away(on=False, who="pc")
+
+# (1.3.1, K4) the session window went away while it worked: stopped, never "finished"
+for how in ("lost", "gone"):
+    okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
+    fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 56)
+    rl4 = TR.active_runs()[0]
+    set_host(rl4["term"], state="working")
+    TR._runs_tick(now + 57)
+    n_led = len(LEDGER)
+    if how == "lost":
+        set_host(rl4["term"], alive=False, lost=True)
+        out = TR._runs_tick(now + 58)
+    else:
+        HOST.pop(rl4["term"])
+        TR._runs_tick(now + 58)
+        check(run_of(rl4["id"])["state"] == "running", "no row for a moment: still followed")
+        out = TR._runs_tick(now + 58 + TR.RUN_GRACE_S + 5)
+    r4 = run_of(rl4["id"])
+    check(r4["state"] == "stopped" and out and "run stopped: my session window closed while it was working" in out[0], f"{how}: {out}")
+    check(not away(), f"{how}: away mode put back")
+    led = [e for e in LEDGER[n_led:] if e["action"] == "schedule"]
+    check(led and led[-1].get("result") == "failed", f"{how}: the record does not call it ok ({led})")
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
+fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 59)
+rl5 = TR.active_runs()[0]
+set_host(rl5["term"], state="prompt")
+TR._runs_tick(now + 59.5)
+kept = HOST.pop(rl5["term"])
+TR._STARTED = now + 500                               # Luke has just started: the session host has not answered him yet
+TR._runs_tick(now + 501)
+check(run_of(rl5["id"])["state"] in TR.ACTIVE, "right after Luke's own start a session not listed yet is not lost")
+out = TR._runs_tick(now + 500 + TR.RUN_GRACE_S + 5)
+check(run_of(rl5["id"])["state"] == "stopped" and "while it waited for your yes" in out[0], f"lost at a prompt: {out}")
+TR._STARTED = 0.0
+
+# (1.3.1, G2) the project left the board: its own folder, never another of the same name
+(TMP / "Wren Mill" / "frontend").mkdir(parents=True)
+(TMP / "Tern Quay" / "frontend").mkdir(parents=True)
+ROWS.append({"id": "p3", "name": "frontend", "folder": str(TMP / "Wren Mill" / "frontend"), "state": "done"})
+okw, _l = TR.act("when", ["frontend", "tomorrow at 9", "session", "frontend", "tidy the exports"])
+ROWS[2] = {"id": "p4", "name": "frontend", "folder": str(TMP / "Tern Quay" / "frontend"), "state": "done"}
+fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 59.8)
+check(OPENED[-1]["folder"] == str(TMP / "Wren Mill" / "frontend"), f"a scheduled session opens in the folder it was given for: {OPENED[-1]}")
+set_host(OPENED[-1]["id"], state="working")
+TR._runs_tick(now + 59.9)
+set_host(OPENED[-1]["id"], alive=False)
+TR._runs_tick(now + 60)
+okw, _l = TR.act("when", ["frontend", "tomorrow at 9", "session", "frontend", "tidy the exports"])
+shutil.rmtree(TMP / "Tern Quay")
+ROWS.pop()
+n_open = len(OPENED)
+fired = fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 60)
+check(len(OPENED) == n_open and "couldn't find frontend" in fired[0] and TR.runs()[-1]["state"] == "failed" and not away(),
+      f"its folder is gone: not started, and said: {fired}")
+
 # ================================================================ 6. six hours without progress
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "tidy the docs"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "tidy the docs"])
 fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 60)
 rs6 = [x for x in TR.active_runs()][0]
 set_host(rs6["term"], state="working")
@@ -267,7 +337,7 @@ set_host(rs6["term"], alive=False)
 # ================================================================ 7. already working -> missed; host unavailable -> failed
 HOST["busy"] = {"id": "busy", "folder": HY, "alive": True, "state": "working", "conv": "b", "started": now}
 n_open = len(OPENED)
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "run the tests"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
 fired = fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 70)
 hm70 = time.strftime("%H:%M", time.localtime(now + 60))
 check(fired == [f"Heron Yard was already working at {hm70}, so I didn't start another session."], f"already working: {fired}")
@@ -275,7 +345,7 @@ check(len(OPENED) == n_open and not away(), "nothing opened, away untouched")
 check(TR.runs()[-1]["state"] == "missed", "the run is missed")
 HOST["busy"]["alive"] = False
 CFG["sessionsHosted"] = 0
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "run the tests"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
 fired = fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 80)
 check(fired == [f"I couldn't start Heron Yard at {time.strftime('%H:%M', time.localtime(now + 70))}: my session window isn't available."],
       f"host unavailable: {fired}")
@@ -285,7 +355,7 @@ check(sch[-1].get("result") == "failed" and "isn't available" in sch[-1]["line"]
 CFG["sessionsHosted"] = 1
 
 # ================================================================ 8. missed while Luke was off: said once
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "run the tests"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
 wm = [x for x in TR.timed() if x["on"] == "at"][0]
 d = TR._load()
 for x in d["waiting"]:
@@ -306,7 +376,7 @@ check(today_missed and today_missed[0]["state_word"] == "Missed", "Today shows t
 # ================================================================ 9. no Haiku with another provider, or while summaries are not allowed
 luke_prefs.set("provider", "local")
 n_ask = len(ASKED)
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "run the tests"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
 fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 100)
 rl = TR.active_runs()[0]
 set_host(rl["term"], state="working")
@@ -319,7 +389,7 @@ check(run_of(rl["id"])["summary"] == "Ran the whole test suite. … All 42 tests
 luke_prefs.set("provider", "claude_code")
 SRVS["may"] = False
 COMMITS["n"] = 0
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "run the tests"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "run the tests"])
 fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 110)
 rl = TR.active_runs()[0]
 set_host(rl["term"], state="working")
@@ -332,7 +402,7 @@ COMMITS["n"] = 3
 
 # ================================================================ 10. a timed tell to a free project is a run; to a busy one it is queued
 n_sent = len(SENT)
-okw, _l = TR.act("when", ["Kestrel Forge", "at 9 tonight", "tell", "Kestrel Forge", "pull the latest changes"])
+okw, _l = TR.act("when", ["Kestrel Forge", "tomorrow at 9", "tell", "Kestrel Forge", "pull the latest changes"])
 fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 120)
 rt = [x for x in TR.active_runs() if x["then"] == "tell"]
 check(len(SENT) == n_sent + 1 and rt and away(), f"a tell to a free project: sent, a run, away on ({rt})")
@@ -343,7 +413,7 @@ out = TR._runs_tick(now + 130)
 check(out and "Kestrel Forge's" in out[0] and "run finished" in out[0] and not away(), f"followed on the board: {out}")
 HOST["busy2"] = {"id": "busy2", "folder": str(TMP / "Kestrel Forge"), "alive": True, "state": "working", "conv": "b2", "started": now}
 n_runs = len(TR.runs())
-okw, _l = TR.act("when", ["Kestrel Forge", "at 9 tonight", "tell", "Kestrel Forge", "and then the docs"])
+okw, _l = TR.act("when", ["Kestrel Forge", "tomorrow at 9", "tell", "Kestrel Forge", "and then the docs"])
 fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 140)
 check(len(SENT) == n_sent + 2 and len(TR.runs()) == n_runs, "a tell to a busy project: queued as before, no run")
 HOST["busy2"]["alive"] = False
@@ -376,7 +446,7 @@ check(ph["runs"] and all(set(x) >= {"id", "name", "state", "line", "session_id"}
 
 # ================================================================ 13. the watcher looks after runs
 check(TR._busy() is True, "the watcher keeps running while something waits")
-okw, _l = TR.act("when", ["Heron Yard", "at 9 tonight", "session", "Heron Yard", "one more"])
+okw, _l = TR.act("when", ["Heron Yard", "tomorrow at 9", "session", "Heron Yard", "one more"])
 fire_now([x for x in TR.timed() if x["on"] == "at"][0]["id"], now + 150)
 ra = TR.active_runs()[0]
 set_host(ra["term"], state="working")

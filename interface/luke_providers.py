@@ -5,8 +5,9 @@ here answers through reply(), which yields exactly what luke_claude.reply() yiel
 then ('done', figures) or ('error', sentence) — so luke_server's relay hands the page the same /v1/chat/completions
 stream whoever answers. Luke's rules hold for all of them: no tools are offered (the request carries none), the action
 lines ([[do: …]]) are plain text the page parses as today, the reply-length setting is enforced here (about four
-characters per token, as for Claude), and the profile is withheld by the relay unless shared (a model on this PC, such
-as Ollama or LM Studio on 127.0.0.1, is not "leaving the PC" and gets the page's messages as they are).
+characters per token, as for Claude), and the profile is always withheld by the relay when the words leave this PC: "Share my profile with
+Claude" means Claude only (a model on this PC, such as Ollama or LM Studio on 127.0.0.1, is not "leaving the PC" and
+gets the page's messages as they are).
 
     openai_api         OpenAI's Chat Completions API, streaming; models from GET /v1/models.
     gemini_api         Google's Gemini API (generativelanguage.googleapis.com), streamGenerateContent with alt=sse.
@@ -17,7 +18,8 @@ as Ollama or LM Studio on 127.0.0.1, is not "leaving the PC" and gets the page's
                        model", says why). OFFERED says so and luke_setup refuses them.
 
 Keys come from luke_secrets and go only into the request headers of their own provider; error lines pass through
-luke_secrets.mask_in before anyone sees them. ENDPOINTS can be pointed at a stand-in by the tests.
+luke_secrets.mask_in before anyone sees them. A redirect away from the provider's own address is never followed (_open).
+ENDPOINTS can be pointed at a stand-in by the tests.
 """
 import json
 import re
@@ -129,6 +131,9 @@ def model_of(provider, p=None):
 def why_not(provider, p=None):
     """A sentence when `provider` cannot answer now, or ''."""
     p = p or _prefs()
+    if not provider:                                 # his settings could not be read (luke_prefs, 1.3.1)
+        import luke_prefs
+        return luke_prefs.unchosen() or "Nobody is chosen to answer yet. Choose in Settings, Model."
     if provider in OFFERED:
         return OFFERED[provider][1]
     if provider == "openai_api":
@@ -157,10 +162,29 @@ def _req(url, headers=None, body=None, timeout=20, method=None):
     return urllib.request.Request(url, data=data, headers=h, method=method or ("POST" if data else "GET"))
 
 
+def _origin(url):
+    u = urllib.parse.urlsplit(url)
+    return u.scheme, (u.hostname or "").lower(), u.port or {"https": 443, "http": 80}.get(u.scheme)
+
+
+class _StayHome(urllib.request.HTTPRedirectHandler):
+    """urllib repeats every header, the key among them, wherever a redirect points: another host, or plain http. Only a
+    GET that stays on the very same scheme, host and port is followed; anything else comes back as the 3xx it is."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.get_method() != "GET" or _origin(req.full_url) != _origin(newurl):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(req, timeout):
+    """The one way out for a request that may carry a key."""
+    return urllib.request.build_opener(_StayHome).open(req, timeout=timeout)
+
+
 def _get_json(url, headers=None, timeout=20):
     """-> (status, json or None). Network errors give status 0."""
     try:
-        with urllib.request.urlopen(_req(url, headers), timeout=timeout) as r:
+        with _open(_req(url, headers), timeout) as r:
             return r.status, json.loads(r.read(4_000_000) or b"null")
     except urllib.error.HTTPError as e:
         try:
@@ -184,6 +208,8 @@ def _headers(provider, key, base=""):
 def _status_error(code, what):
     if code == 0:
         return f"I couldn't reach {what}. Check the connection and try again."
+    if 300 <= code < 400:
+        return f"{what} sent me on to another address, so I stopped there. Check the server's address in Settings, Model."
     if code in (401, 403):
         return f"{what} refused that key."
     if code == 429:
@@ -346,7 +372,7 @@ def reply(provider, messages, max_out=4096, holder=None, model=None):
     t0 = time.time()
     first, chars, usage_in, usage_out, finished = None, 0, 0, 0, False
     try:
-        resp = urllib.request.urlopen(_req(url, {**headers, "Accept": "text/event-stream"}, body), timeout=120)
+        resp = _open(_req(url, {**headers, "Accept": "text/event-stream"}, body), 120)
     except urllib.error.HTTPError as e:
         detail = ""
         try:
@@ -453,7 +479,7 @@ def chat_once(provider, messages, tools, model=None, url=None, headers=None, tim
     body = {"messages": messages, "tools": tools, "tool_choice": "auto", "stream": False}
     if model:
         body["model"] = model
-    with urllib.request.urlopen(_req(url, headers or {}, body), timeout=timeout) as r:
+    with _open(_req(url, headers or {}, body), timeout) as r:
         j = json.loads(r.read(4_000_000) or b"{}")
     ch = (j.get("choices") or [{}])[0] if isinstance(j, dict) else {}
     return ch.get("message") or {}

@@ -423,6 +423,8 @@ def main(argv=None):
     except Exception:  # noqa: BLE001
         pass
     path = Path(a.settings_path) if a.settings_path else Path.home() / ".claude" / "settings.json"
+    if path.is_symlink():
+        path = path.resolve()                      # a link into a dotfiles folder stays a link: its file is the one changed
     hook = HERE / "luke_hook.py"
     try:
         if a.remove:

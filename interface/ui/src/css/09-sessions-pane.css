@@ -14,6 +14,7 @@
 .tsplit::after{content:""; position:absolute; left:3px; top:50%; width:2px; height:44px; border-radius:1px; transform:translateY(-50%); background:var(--label-3); opacity:0; transition:opacity var(--dur-fast) ease-out}
 .tsplit:hover::after,.tsplit.drag::after{opacity:1}
 .app.tfold .tsplit{display:none}
+.term{container:term / inline-size}
 
 /* tab strip: a segmented-looking row of tabs */
 .thead{display:flex; align-items:center; gap:var(--s2); padding:var(--s2) var(--s3); flex:none}

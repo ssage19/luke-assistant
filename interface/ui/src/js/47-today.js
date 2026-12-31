@@ -12,8 +12,11 @@ const TODAY={doc:null, seq:null, tseq:null, timer:0, tick:0, loading:false, agai
 function deskView(v, focus){ v=(v==='today'||v==='record')?v:'work'; TODAY.view=v;
   try{ localStorage.setItem('luke.deskView', v); }catch(e){}
   const seg=$('deskSeg'); if(!seg) return;
+  if(focus!==false) deskRoom();                      // asked for: it is brought into sight (not at the start, which only restores the choice)
   seg.querySelectorAll('[role=tab]').forEach(b=>{ const on=b.dataset.desk===v; b.setAttribute('aria-selected',String(on)); b.tabIndex=on?0:-1; if(on&&focus) b.focus(); });
   const tc=$('todayCard'), wc=$('workCard'), rc=$('recordCard'); if(tc) tc.hidden=v!=='today'; if(wc) wc.hidden=v!=='work'; if(rc) rc.hidden=v!=='record';
+  if(seg.scrollWidth>seg.clientWidth+1){ const r=seg.querySelector('[aria-selected=true]').getBoundingClientRect(), s=seg.getBoundingClientRect();      // zoomed in the three scroll: the chosen one whole
+    seg.scrollLeft+=((r.left+r.right)-(s.left+s.right))/2/(ZOOM.v||1); }
   app.classList.toggle('desktoday', v==='today'); app.classList.toggle('deskrecord', v==='record');
   todayShownChanged(); if(typeof recordShownChanged==='function') recordShownChanged(); }
 function todayShown(){ if(document.hidden || asleepPage) return false;
@@ -48,8 +51,14 @@ async function todayLoad(skel, fresh){
   const body=$('todayBody'); if(skel && body && !TODAY.doc){ body.setAttribute('aria-busy','true'); todaySkeleton(body); }
   try{ let d=null; try{ d=await termApi('/brain/today'+(fresh?'?fresh=1':'')); }catch(e){}
     if(d && d.v){ TODAY.doc=d; todayRender(d); }
-    else if(body && !TODAY.doc){ body.textContent=''; body.append(tdEmpty('Today could not be read just now.')); } }
+    else if(body && !TODAY.doc) tdFailed(body); }
   finally{ TODAY.loading=false; if(body) body.setAttribute('aria-busy','false'); if(TODAY.again){ TODAY.again=false; todayLoad(false); } } }
+// Not read: say so in his words, with Try Again (polish 1.3.1); the footer's sources belonged to an older read.
+function tdFailed(body){ body.textContent=''; const f=$('todayFoot'); if(f) f.textContent='';
+  const w=tdEl('div','tdfail'); w.setAttribute('role','status'); w.append(tdEl('span','','I couldn’t read today just now.'));
+  const b=tdEl('button','cbtn','Try Again'); b.type='button'; b.id='tdRetry';
+  b.onclick=()=>{ b.disabled=true; body.setAttribute('aria-busy','true'); todaySkeleton(body); todayLoad(false, true); };
+  w.append(b); body.append(w); }
 function todaySkeleton(body){ body.textContent='';
   for(let i=0;i<3;i++){ const s=document.createElement('div'); s.className='skel'; s.setAttribute('aria-label','Loading'); s.innerHTML='<i></i><i></i><i></i>'; body.append(s); } }
 
@@ -70,6 +79,16 @@ function todayRender(d){ const body=$('todayBody'), foot=$('todayFoot'); if(!bod
   $('todayDay').textContent=d.day_label||'';
   const keep=body.scrollTop, oldIn=$('tdAddIn'), typed=oldIn?oldIn.value:'', hadFocus=!!oldIn&&document.activeElement===oldIn;
   body.textContent='';
+  // Since you left (1.3.1): what happened between his last word before an overnight gap and his return (luke_since)
+  { const sb=d.since, si=(sb&&sb.items)||[];
+    if(si.length){ const [s,l]=tdSection('since', sb.label||'Since you left');
+      si.forEach(x=>{ const word=TD_SINCE_WORD[x.kind]||'';
+        const main=[tdEl('span','tdtitle',x.name||'Luke')]; if(word) main.push(tdEl('span','tdrunst '+(x.kind==='stalled'?'stopped':x.kind),word));
+        const r=tdRow(main, x.line||'', x.asked?`You’d asked: “${x.asked}”`:'', x.kind==='stalled'?'needs':'');
+        if(x.project_id){ r.classList.add('link'); r.tabIndex=0; r.setAttribute('role','button'); r.setAttribute('aria-label',`${x.name}: ${x.line}. Open it.`);
+          r.onclick=()=>todayOpenRow(x.project_id); r.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); todayOpenRow(x.project_id); } }; }
+        l.append(r); });
+      body.append(s); } }
   // Next
   if(d.next){ const n=d.next, [s,l]=tdSection('next','Next');
     const main=[tdEl('span','tdtitle',n.title||'An event'), tdEl('span','tdwhen',n.start_hm||'')];
@@ -123,6 +142,7 @@ function todayRender(d){ const body=$('todayBody'), foot=$('todayFoot'); if(!bod
     const src=(d.sources||[]).map(x=>x.name+(x.ok===false?' (not read)':'')); if(src.length) foot.append(tdEl('div','tdsrcs','From '+src.join(', ')));
     if(typeof recordOpen==='function'){ const a=tdEl('button','tdrec','Record: what Luke did and what left this PC'); a.type='button'; a.onclick=()=>recordOpen(); foot.append(a); } } }
 // A scheduled run (1.3 item 15): its state word, its line, and Open Session while its tab is still alive.
+const TD_SINCE_WORD={stalled:'Stopped', finished:'Finished', worked:'Worked', did:'Done for you'};
 function tdRunRow(x){ const st=x.state||'', word=x.state_word||st;
   const r=tdRow([tdEl('span','tdtitle',x.name||'A project'), tdEl('span','tdrunst '+st,word)], x.line||'', 'Scheduled', st==='needs_you'?'needs':'');
   if((x.actions||[]).includes('open') && x.term){ const acts=tdEl('div','tdacts'); const b=tdEl('button','cbtn','Open Session'); b.type='button';
@@ -151,7 +171,7 @@ function tdAdd(){ const f=tdEl('form','tdadd'); f.setAttribute('aria-label','Add
     i.value=''; if(x.change) addQuiet(x.text, Date.now(), 'task:'+x.change);
     try{ tasksLook(false); }catch(err){} todayLoad(false, true); };
   f.append(i, go); return f; }
-function todayOpenRow(id){ if(innerWidth<900) showView('projects'); else deskView('work');
+function todayOpenRow(id){ if(innerWidth<900) showView('projects'); else { if(DESK.fold) deskFold(false); deskView('work'); }
   setTimeout(()=>{ const el=document.querySelector(`#sessList .prow[data-id="${CSS.escape(id)}"]`); if(!el) return;
     if(!el.classList.contains('open')) toggleRow(id); try{ el.scrollIntoView({block:'nearest', behavior:quiet()?'auto':'smooth'}); el.focus({preventScroll:true}); }catch(e){} }, 60); }
 
@@ -161,6 +181,9 @@ function briefCard(d){ const card=tdEl('div','brief tdbrief'); const h=tdEl('div
   const row=(pill, cls, name, line)=>{ const r=tdEl('div','brow'); r.append(tdEl('span','bpill '+cls,pill), tdEl('span','bn',name), tdEl('span','bg',line||'')); card.append(r); return r; };
   const n=d.next; if(n) row(n.now?'Now':'Next','running',n.title,(n.now?'until '+n.end_hm:n.start_hm+' · '+tdNextText(n))+(n.where?' · '+n.where:''));
   const mi=(d.mail&&d.mail.items)||[]; if(mi.length) row('Mail','',`${mi.length} for you`, mi.slice(0,2).map(x=>x.from_name).join(', '));
+  if(d.since && !d.since.acked && (d.brief||{}).since_key) (d.since.items||[]).slice(0,4).forEach(x=>{     // 1.3.1: since you left
+    const r=row(TD_SINCE_WORD[x.kind]||'Since', x.kind==='stalled'?'stopped':x.kind==='did'?'':'finished', x.name||'Luke', x.line||'');
+    if(x.project_id){ r.onclick=()=>todayOpenRow(x.project_id); r.title='Open '+x.name; } });
   const tk=d.tasks||{}; (tk.overdue||[]).slice(0,3).forEach(t=>row('Overdue','stopped',t.text,t.due_label||''));
   (tk.today||[]).slice(0,3).forEach(t=>row('Today','',t.text,t.due_hm||''));
   ((d.projects&&d.projects.needs_you)||[]).forEach(p=>{ const r=row('Needs you','waiting',p.name,(p.questions||[])[0]||''); r.onclick=()=>todayOpenRow(p.id); r.title='Open '+p.name; });
@@ -187,7 +210,7 @@ async function briefToday(d, auto){ const b=d.brief||{};
     greeting=false; bodyEl.classList.remove('cursor'); bodyEl.textContent=text; msgEl.dataset.raw=text;
     history.push({role:'assistant',content:kept,t:Date.now()}); saveHistory();
     busy=false; app.classList.remove('thinking'); replied=true; if(S.voiceOn) speak(text); else ttsDone(); updateStop();
-    termApi('/brain/today/briefed',{}).catch(()=>{});
+    termApi('/brain/today/briefed',{id:b.id||''}).catch(()=>{});     // also acks its "since you left" block: said once
     if(d.v){ TODAY.doc=d; if(todayShown()) todayRender(d); }
     return true; }
   finally{ TODAY.briefing=false; } }

@@ -292,6 +292,7 @@ check(not CALLS["send"] and not CALLS["start"] and S._MODEL["mode"] == "claude",
 sysmsg = CALLS["claude_msgs"][0]["content"]; last = CALLS["claude_msgs"][-1]["content"]
 check(PROFILE not in json.dumps(CALLS["claude_msgs"]) and "Mr. Test" in sysmsg, "profile guard: only the address goes to Claude")
 check("PHONE" in last and "[The user says:]" in last and "Yarrow Panel" in last and F not in last, "phone note + board context, no paths")
+P.SRV.may_share_profile = lambda share, prov=None: bool(share)      # the server's rule with Claude answering (the real one: t_phone_profile)
 P._PAGE_PREFS["share"] = True
 s, r = call("POST", "chat", {"text": "hi"}, tok); wait_turn(tok, r["turn"])
 check(PROFILE in CALLS["claude_msgs"][0]["content"], "share on: profile goes (the user's own setting)")
@@ -381,6 +382,107 @@ time.sleep(0.3)
 check(seen.get("msg", {}).get("message", {}).get("data", {}).get("body") == "the question" and seen["auth"] == "Bearer ya29.TESTACCESS"
       and "projects/luke-test/messages:send" in seen["urls"][-1], "push sent through HTTP v1")
 check(not [d for d in P._DB["devices"] if d["device_id"] == did][0]["fcm"], "UNREGISTERED clears the token")
+
+# ------------------------------------------------------------------ 4b. a body nobody read never becomes the next request (2026-12-21, S1)
+# The proxy may put another phone's request on the same connection. An early answer that left its body unread had that
+# body read as the start of the next request: here "unpair", carried out with the next phone's own token.
+PRE = b"POST /phone/unpair HTTP/1.1\r\nX-Pad: "
+
+
+def rawreq(m, path, body=b"", token="", extra="", cl=True):
+    return (f"{m} {path} HTTP/1.1\r\nHost: x\r\n" + (f"Content-Length: {len(body)}\r\n" if cl and body else "")
+            + (f"Authorization: Bearer {token}\r\n" if token else "") + extra + "\r\n").encode() + body
+
+
+def rd(s):
+    b = b""
+    while b"\r\n\r\n" not in b:
+        d = s.recv(65536)
+        if not d:
+            return 0, b""
+        b += d
+    h, body = b.split(b"\r\n\r\n", 1)
+    n = int(h.lower().split(b"content-length:")[1].split(b"\r\n")[0])
+    while len(body) < n:
+        d = s.recv(65536)
+        if not d:
+            break
+        body += d
+    return int(h.split()[1]), body
+
+
+def twice(first):
+    """`first`, then another phone's hello on the same connection -> (first's status, its body, the hello's status or 0)."""
+    s = socket.create_connection(("127.0.0.1", 18755), 5)
+    s.settimeout(5)
+    try:
+        s.sendall(first)
+        st, body = rd(s)
+        try:
+            s.sendall(rawreq("GET", "/phone/hello", token=tok))
+            nxt = rd(s)[0]
+        except OSError:
+            nxt = 0
+        return st, body, nxt
+    finally:
+        s.close()
+
+
+removed, real_remove = [], P.remove_device
+P.remove_device = lambda did_, why="": removed.append(did_) or True
+allow, deny = P.rate_ok, set()
+P.rate_ok = lambda key, bucket, *a: bucket not in deny
+CK = "Transfer-Encoding: chunked\r\n"
+for name, first, no, want in (
+        ("no token", rawreq("POST", "/phone/chat", PRE), (), 401),
+        ("unknown /phone path", rawreq("POST", "/phone/nope", PRE), (), 404),
+        ("outside /phone", rawreq("POST", "/zzz", PRE), (), 404),
+        ("pair, limited", rawreq("POST", "/phone/pair", PRE), ("pair",), 429),
+        ("voice, limited", rawreq("POST", "/phone/voice", PRE, tok), ("voice",), 429),
+        ("upload, limited", rawreq("POST", "/phone/session/upload", PRE, tok), ("send",), 429),
+        ("hello with a body", rawreq("GET", "/phone/hello", PRE), (), 200),
+        ("web app with a body", rawreq("GET", "/phone/app/", PRE), (), 200),
+        ("web app limited, with a body", rawreq("GET", "/phone/app/", PRE), ("static",), 429),
+        ("board with a body, no token", rawreq("GET", "/phone/board", PRE), (), 401),
+        ("board with a body, paired", rawreq("GET", "/phone/board", PRE, tok), (), 200),
+        ("unknown GET with a body", rawreq("GET", "/phone/nope", PRE), (), 404),
+        ("another site", rawreq("POST", "/phone/chat", PRE, extra="Origin: https://evil.example\r\n"), (), 403),
+        ("too large", rawreq("POST", "/phone/chat", PRE + b"x" * 9000, tok), (), 413),
+        ("chunked", rawreq("POST", "/phone/chat", b"24\r\n" + PRE + b"\r\n0\r\n\r\n", tok, CK, False), (), 413),
+        ("chunked, no token", rawreq("POST", "/phone/chat", b"24\r\n" + PRE + b"\r\n0\r\n\r\n", "", CK, False), (), 401),
+        ("gzip, chunked", rawreq("POST", "/phone/chat", PRE, tok, "Transfer-Encoding: gzip, chunked\r\n", False), (), 413)):
+    deny.clear(); deny.update(no); removed.clear()
+    st, body, nxt = twice(first)
+    deny.clear()
+    check(st == want and nxt == 0 and not removed, f"unread body, {name}: answered {st}, then closed (next {nxt}, unpaired {removed})")
+st, body, nxt = twice(rawreq("POST", "/phone/chat", b"y" * 50000))
+check(st == 401 and b"not paired" in body, "a 401 to a 50 KB body can still be read")
+t0 = time.time()
+st, body, _n = twice(b"POST /phone/chat HTTP/1.1\r\nHost: x\r\nContent-Length: 4000\r\n\r\nabc")
+check(st == 401 and time.time() - t0 < 4, "a body that never comes does not hold the listener")
+P.rate_ok = allow
+for name, first, want in (("GET", rawreq("GET", "/phone/board", token=tok), 200), ("GET, no token", rawreq("GET", "/phone/board"), 401),
+                          ("POST whose body was read", rawreq("POST", "/phone/prefs", b"{}", tok), 200),
+                          ("a refused POST whose body was read", rawreq("POST", "/phone/reply", b"{}", tok), 404),
+                          ("POST with no body, no token", rawreq("POST", "/phone/chat", extra="Content-Length: 0\r\n"), 401)):
+    st, body, nxt = twice(first)
+    check(st == want and nxt == 200, f"the connection is kept: {name} ({st}, {nxt})")
+P.remove_device = real_remove
+P._RATE.clear()
+
+# ------------------------------------------------------------------ 4c. a reply from an app that sends no ask_id (2026-12-21, F1)
+CALLS["send"].clear()
+was = dict(ROWS[0])
+s, r = call("GET", "board", tok=tok)
+ROWS[0].update(ask_id="NEWQ", questions=["Shall I delete the archive?"])
+s, r = call("POST", "reply", {"project_id": ROWS[0]["id"], "text": "Yes"}, tok)
+check(s == 409 and r["error"] == "stale" and r["message"] == "That question has changed. Look at it again before you answer." and not CALLS["send"],
+      f"the question it last showed has changed: refused ({s} {r})")
+s, r = call("GET", "board", tok=tok)
+s, r = call("POST", "reply", {"project_id": ROWS[0]["id"], "text": "Yes"}, tok)
+check(s == 200 and CALLS["send"], f"shown the new one: taken ({s} {r})")
+ROWS[0].clear(); ROWS[0].update(was)
+CALLS["send"].clear()
 
 # ------------------------------------------------------------------ 5. pairing lockout, rate limits, revoke
 code = P.make_code()["code"]

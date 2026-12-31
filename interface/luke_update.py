@@ -287,9 +287,11 @@ def check(force=False, now=None, stage_too=None):
 
 def maybe_stage(st, now=None, force=False):
     """Download and verify a newer release in the background (automatic updates). A version rolled back from or that
-    failed to install is not fetched again by itself; a failed download is tried again after an hour."""
+    failed to install is not fetched again by itself; a failed download is tried again after an hour. One that failed
+    stays staged (Install Now can try it again) but does not keep a newer version from being fetched (1.3.1)."""
     now = now or time.time()
-    if not available(st) or st.get("staged"):
+    waiting = (st.get("staged") or {}).get("version")
+    if not available(st) or (waiting and waiting not in (st.get("skip"), st.get("failed"))):
         return st
     v = st["release"]["version"]
     if v in (st.get("skip"), st.get("failed")) or (not force and now - (st.get("stage_tried") or 0) < 3600):

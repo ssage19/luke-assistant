@@ -70,7 +70,7 @@ async function wbSheet(j, opener){ let d=null; try{ d=await termApi('/brain/work
   const foot=document.createElement('div'); foot.className='wbfoot';
   const cancel=document.createElement('button'); cancel.type='button'; cancel.className='cbtn wbcancel'; cancel.textContent='Cancel'; cancel.onclick=()=>wbSheetClose();
   const go=document.createElement('button'); go.type='button'; go.className='cbtn go wbgo'; go.id='wbGo';
-  go.textContent=n?`Copy ${n} file${n===1?'':'s'} back`:'Nothing to copy back'; go.disabled=!n;
+  go.textContent=n?`Copy ${n} File${n===1?'':'s'} Back`:'Nothing to Copy Back'; go.disabled=!n;
   go.onclick=async()=>{ if(go.disabled) return; go.disabled=true; cancel.disabled=true;
     let r=null; try{ r=await termApi('/brain/workbench/copyback',{id:j.id, hash:d.hash}); }catch(e){}
     wbSheetClose();

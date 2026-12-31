@@ -6,15 +6,25 @@ Sec-Fetch-Site gets 403. It is meant to be published on the tailnet only:
     tailscale serve --bg --https=443 http://127.0.0.1:8755
 It never binds anything but loopback.
 
-What the phone may do: pair, read the board (a filtered copy of luke_projects.board()) and the conversation feed,
-talk to Luke (a turn with every action switched off; a proposed tell comes back as an `offer`), hear his reply in
-the PC's voice, and send a message to a linked session in two steps (prepare -> confirm_id -> send with the identical
-text). Nothing else: no route allows a permission, opens or resumes a session, reads files, changes modes or access.
+What the phone may do (android/API.md is the contract): pair; read the board (a filtered copy of
+luke_projects.board()), the feed, sessions, Today, tasks, the record, workbench jobs and schedules; talk to Luke (a
+chat turn with the PC's provider: its actions go through luke_phone_chat._act, which carries out a message only when
+the phone user's own words named the project and most of the message is his, and otherwise asks "Tell X: …? Reply yes
+to do it."; an answer keeps the prompt or question it was about, and is not passed on once that has changed;
+luke_phone_chat.read_answer reads his yes or no to it; his profile goes along only to a model on this PC, or to Claude
+with sharing on; sleep, voice, clear, brief and set are refused); hear his reply in the PC's voice; send to a session
+(route(): the conversation that asked, else what is open in the folder, queued while busy, opened first when nothing
+is; hosted sessions only, never command-like text); answer a prompt on a session in Luke's window only when the screen
+is read `sure` and its `sig` still matches, never a yes to a command too long to show (phone_session_answer); quick actions in luke_remote (interrupt, end,
+allow a folder, new task from a preset, upload into .luke_phone, away mode). The two-step send (prepare -> confirm_id
+-> send with the identical text, 120 s) remains for the answer sheet. Never: whole paths, file contents, a
+`!`/`/slash` command, a session in a window of its own pressed from the phone.
 
 Devices live in interface/luke_phone.json (sha256 of the token only). Log: logs/phone.log (device id, route, status,
-sizes, never tokens, codes, text or recordings). Push: Firebase Cloud Messaging HTTP v1, only when
-interface/phone/firebase-service-account.json exists (or LUKE_FCM_KEY names one); settings.push_content "full" puts
-the line in the push, "ping" sends only {kind, seq, ping} and the app fetches the feed itself.
+sizes, never tokens, codes, text or recordings). Push: Web Push always (luke_webpush), and Firebase Cloud Messaging
+HTTP v1 only when interface/phone/firebase-service-account.json exists (or LUKE_FCM_KEY names one);
+settings.push_content "full" puts the line in the push, "ping" sends only {kind, seq, ping} and the app fetches the
+feed itself.
 
 The page side (Settings > Phones, the conversation lines) talks to /phonelink/... on 8750 (luke_term.check: Luke's own
 page with its per-launch key), handled by page_get / page_post in luke_phone_http.py.
@@ -76,6 +86,8 @@ _FEED = []                               # {seq, t, kind, ..., _src}
 _SEQ = {"n": 0, "phone": 0}              # phone: items the page should show (from the phone, or sent from it)
 _TURNS = {}
 _CONFIRMS = {}
+_SHOWN = {}                              # device -> {project_id: ask_id}: the questions it was last shown, "" for a run that finished (note_shown, note_told)
+_SHOWN_T = {}                            # device -> when /phone/board last showed it all of them
 _INTENTS = {}                            # device -> {project_id, text, fresh, t}: what its last chat turn offered
 _FOCUS = {}                              # device -> {project_id, t}: the project its conversation is about
 _OPENED = {}                             # folder key -> {hid, t, did}: the session the phone last opened there
@@ -98,7 +110,7 @@ import luke_phone_http   # noqa: E402  the phone's /phone/ routes and the page's
 import luke_webpush      # noqa: E402  Web Push (VAPID) for the web phone app (2026-12-18)
 luke_phone_chat.P = luke_phone_push.P = luke_phone_http.P = luke_webpush.P = sys.modules[__name__]
 from luke_phone_chat import (_about, _about_block, _act, _alias_hit, ALIAS_RE, _allow_prompt, _context, DO_RE, _find_rows,  # noqa: E402,F401
-                             GENERIC, GO_AHEAD_RE, _guess_words, _history, _learn_alias, LENGTH, _loose, luke_projects_ago,  # noqa: E402,F401
+                             GENERIC, _guess_words, _history, _learn_alias, LENGTH, _loose, luke_projects_ago,  # noqa: E402,F401
                              _model_ready, _NAME_SKIP, _named, NEW_SESSION_RE, OPEN_VERBS, _persona, PHONE_NOTE, _run_turn,  # noqa: E402,F401
                              split_actions, _squash, start_turn, _stream_local, turn_part)  # noqa: E402,F401
 from luke_phone_push import (_access_token, _announce_prompt, _b64, board_events, _FCM, _fcm_key, fcm_message, FCM_SCOPE,  # noqa: E402,F401
@@ -201,6 +213,8 @@ def remove_device(device_id, why="removed at the PC"):
         gone = len(_DB["devices"]) != before
         for k in [k for k, c in _CONFIRMS.items() if c["device"] == device_id]:
             del _CONFIRMS[k]
+        _SHOWN.pop(device_id, None)
+        _SHOWN_T.pop(device_id, None)
         if gone:
             _save()
             if not _DB["devices"]:
@@ -327,7 +341,7 @@ def pair(data):
             _PAIR["code"] = None
             return 410, {"error": "no_code", "message": "No pairing code is open. Press PAIR A PHONE in Luke's Settings on the PC."}
         code = str(data.get("code") or "").strip()
-        if not (len(code) == 6 and code.isdigit() and hmac.compare_digest(code, _PAIR["code"])):
+        if not (len(code) == 6 and code.isascii() and code.isdigit() and hmac.compare_digest(code, _PAIR["code"])):   # "٣" is a digit too: compare_digest would raise
             _PAIR["bad"] += 1
             log(f"pair: wrong code ({_PAIR['bad']})")
             if _PAIR["bad"] >= CODE_TRIES:
@@ -811,6 +825,37 @@ def _reach(p, live):
     return "", "Not open, and it can't be opened from the phone right now."
 
 
+STALE = {"error": "stale", "message": "That question has changed. Look at it again before you answer."}
+
+
+def stale_reply(did, p, ask_id=None):
+    """Is this reply for a question that is not the one the project asks now? ask_id: what the reply says it answers; "" says
+    it answers none (it is about a run that finished) and always goes. An older app says nothing (None): then it is refused
+    only while another question stands than the one that device was last shown."""
+    now = p.get("ask_id") or ""
+    if ask_id is not None:
+        return bool(ask_id) and ask_id != now
+    with _LOCK:
+        shown = _SHOWN.get(did, {}).get(p.get("id")) or ""
+    return bool(shown and now) and shown != now
+
+
+def note_shown(did, rows):
+    """The board as this device has just read it."""
+    with _LOCK:
+        _SHOWN[did], _SHOWN_T[did] = {r["id"]: r["ask_id"] for r in rows if r.get("ask_id")}, time.time()
+
+
+def note_told(did, items):
+    """What a notification, the feed or the inbox has told this device since: the question it names, or that a session
+    finished or answered (no question). A line older than its last look at the board says nothing new."""
+    with _LOCK:
+        for it in items or []:
+            if it.get("project_id") and (it.get("event") in ("needs_you", "finished", "reply") or it.get("kind") == "question") \
+                    and float(it.get("t") or time.time()) + 0.1 >= _SHOWN_T.get(did, 0):
+                _SHOWN.setdefault(did, {})[it["project_id"]] = str(it.get("ask_id") or "")
+
+
 def board_rows():
     live = _channels()
     out = []
@@ -861,7 +906,7 @@ def prepare(dev, d):
         return 404, {"error": "unknown_project", "message": "That project is not on the board."}
     ask = str(d.get("ask_id") or "")
     if ask and ask != (p.get("ask_id") or ""):
-        return 409, {"error": "stale", "message": "That question has changed."}
+        return 409, dict(STALE)
     fresh = want == "new" or (bool(text) and _intent_fresh(dev["device_id"], p["id"], text))
     dec = route(p, fresh)
     if dec["how"] == "refuse":
@@ -873,7 +918,7 @@ def prepare(dev, d):
         if (p["id"], text) in _GOING:
             return 409, {"error": "used", "message": f"That message is already waiting for {p.get('name')}."}
     entry = {"device": dev["device_id"], "project_id": p["id"], "chan": None, "text": text, "t": time.time(), "used": False,
-             "name": p.get("name") or "", "fresh": fresh}
+             "name": p.get("name") or "", "fresh": fresh, "ask_id": ask}
     target = {"project_id": p["id"], "name": p.get("name") or "", "folder": Path(p.get("folder") or "").name}
     if dec["how"] == "open":
         plan = dec["plan"]
@@ -911,6 +956,8 @@ def send(dev, d):
     p = _row(c["project_id"])
     if not p:
         return 409, {"error": "not_linked", "message": "That project is no longer on the board."}
+    if c.get("ask_id") and c["ask_id"] != (p.get("ask_id") or ""):       # it changed between the review and SEND
+        return 409, dict(STALE)
     did = dev["device_id"]
     if c.get("open"):
         return _send_opening(dev, c, p)
@@ -980,8 +1027,20 @@ def _carry(fn):
         return fn
 
 
+def _moved_on(p):
+    """p as it was when an answer to its question was queued. True when that question no longer stands: it asks another
+    one, or it was answered (the user has written there since)."""
+    if not answering(p) or not p.get("ask_id"):
+        return False
+    now = _row(p.get("id")) or _row_for_folder(p.get("folder"))
+    if not now or (now.get("ask_id") or "") == p["ask_id"]:
+        return False
+    return bool(now.get("ask_id")) or (now.get("turn") or "") != (p.get("turn") or "")
+
+
 def _deliver_loop(did, p, hid, text, done):
-    """Type `text` into the hosted session `hid` once it is at its input box (up to OPEN_WAIT_S)."""
+    """Type `text` into the hosted session `hid` once it is at its input box (up to OPEN_WAIT_S). An answer whose question
+    has changed by then is not typed: it would answer the new one."""
     import luke_term
     name, key = p.get("name") or "", (p["id"], text)
     end, told, result = time.time() + OPEN_WAIT_S, False, "timeout"
@@ -993,6 +1052,9 @@ def _deliver_loop(did, p, hid, text, done):
                 break
             st = r.get("state")
             if st == "input":
+                if _moved_on(p):
+                    result = "moved_on"
+                    break
                 ok, det = SRV.session_send("host:" + hid, text)
                 result = "sent" if ok else "failed: " + str(det)[:120]
                 break
@@ -1017,7 +1079,8 @@ def _deliver_loop(did, p, hid, text, done):
             except Exception as e:  # noqa: BLE001
                 log(f"after send: {type(e).__name__}")
         else:
-            why = {"closed": "it closed before it was ready", "timeout": "it was not ready within five minutes"}.get(result, "it did not take it")
+            why = {"closed": "it closed before it was ready", "timeout": "it was not ready within five minutes",
+                   "moved_on": "its question has changed since"}.get(result, "it did not take it")
             add_feed({"kind": "event", "event": "not_sent", "project_id": p["id"], "name": name,
                       "text": f"Not sent to {name}: {why}. The message was “{text}”"}, phone=True)
         done["result"] = result
@@ -1050,7 +1113,7 @@ def _deliver_sync(did, p, hid, text):
         return 502, {"error": "no_ack", "message": f"{name} isn't ready for it yet. Your message goes in as soon as it is, "
                                                    f"and the conversation will say so. Don't send it again."}
     return 409, {"error": "not_linked", "message": f"The message was not sent to {name}: "
-                 + {"closed": "it closed before it was ready."}.get(r, "it did not take it.")}
+                 + {"closed": "it closed before it was ready.", "moved_on": "its question has changed since."}.get(r, "it did not take it.")}
 
 
 def _send_opening(dev, c, p):
@@ -1302,7 +1365,8 @@ def _hosted_now(c):
 
 def _prompt_card(p):
     """What the phone shows of a prompt, the way the CLI shows it: the header, the question, every numbered option with
-    its description, which one is marked, which are "Type something" and "Chat about this"."""
+    its description, which one is marked, which are "Type something" and "Chat about this". The command is all that was
+    read (luke_screen keeps 2000 characters); cut: there was more, so no client offers to allow it from the card."""
     if not p:
         return None
     opts = [{"n": int(o.get("n") or 0), "label": _clean(o.get("label") or o.get("text"), 200), "desc": _clean(o.get("desc"), 400),
@@ -1310,7 +1374,7 @@ def _prompt_card(p):
             for o in (p.get("options") or [])][:12]
     q = "\n".join(_clean(x, 600) for x in str(p.get("question") or "").split("\n"))[:1200]
     return {"kind": p.get("kind") or "question", "title": _clean(p.get("title"), 200), "question": q,
-            "command": _clean(p.get("command"), 400), "detail": [_clean(d, 300) for d in (p.get("detail") or [])][:4],
+            "command": _clean(p.get("command"), 2000), "cut": bool(p.get("cut")), "detail": [_clean(d, 300) for d in (p.get("detail") or [])][:4],
             "options": opts, "sig": str(p.get("sig") or ""), "sure": bool(p.get("sure"))}
 
 
@@ -1456,6 +1520,9 @@ def phone_session_answer(dev, d, watch=True):
     opt = next((o for o in p.get("options") or [] if o.get("n") == n), None)
     if not opt:
         return 400, {"error": "no_option", "message": "That option is not on the question."}
+    if p.get("cut") and did != "pc" and not re.match(r"no\b", str(opt.get("label") or opt.get("text") or ""), re.I):
+        # an older app shows the start of it with Allow beside it, and so did Luke in the conversation (1.3.1)
+        return 409, {"error": "too_long", "message": "That command is too long to show whole on the phone: allow it at the PC."}
     import luke_screen
     text = " ".join(luke_screen.clean_typed(d.get("text")).split())[:TEXT_MAX]     # no ESC among the typed keys
     row = _row_for_folder(c.get("cwd")) or {"id": "f:" + _fkey(c.get("cwd")), "name": c.get("name") or "", "folder": c.get("cwd")}

@@ -11,7 +11,7 @@ function capFeed(b){ capRing.push(b); if(capRing.length>24) capRing.shift();   /
   if((micActive&&micEngine==='local') || talkUntil) vadFeed(b); }
 function holdFail(e){ if(e&&e.name==='AbortError') return;
   if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')) notify('Microphone blocked. Allow it via the address-bar icon, then try again.','warn','mic');
-  else notify('The microphone could not be opened'+(e&&e.message?': '+e.message:'.'),'warn','stt'); }
+  else micSay(e); }                                              // the words hands-free uses, and the same one alert (20-microphone.js)
 // Closes a microphone that was opened only for a hold or the talk key, a little later, so the next press is instant.
 function holdClose(){ clearTimeout(holdCloseTimer); if(micActive&&micEngine==='local') return;
   holdCloseTimer=setTimeout(()=>{ if(!(micActive&&micEngine==='local') && !hold.on && !hold.opening && !talkUntil) localStop(); },HOLD.keepOpen); }
@@ -34,7 +34,7 @@ async function holdStart(src){
   app.classList.add('holding','listening'); $('micBtn').classList.add('hold');
   plate('HOLD · LISTENING','on'); $('heard').textContent='● Listening — let go when you’re done';
   hold.maxTimer=setTimeout(()=>holdEnd('max'),HOLD.maxMs); }
-function holdEnd(why){                                           // why: 'up' | 'max' | 'cancel'
+function holdEnd(why){                                           // why: 'up' | 'max' | 'cancel' | 'gone' (the microphone was unplugged)
   if(hold.opening){ hold.cancelled=true; return; }
   if(!hold.on||hold.ending) return;
   clearTimeout(hold.maxTimer); hold.ending=true;
@@ -45,7 +45,8 @@ function holdEnd(why){                                           // why: 'up' | 
     const floor=vad&&vad.floor; vadReset(); if(floor) vad.floor=floor;
     app.classList.remove('holding'); $('micBtn').classList.remove('hold'); plate(st[0],st[1]); updateMic(); holdClose();
     if(micEngine==='browser'&&canListen()){ try{recog.start()}catch(_){} }
-    if(why==='cancel'||tooShort||blocks.length<4){ ttsRelease(); /* nothing was said: he carries on where he paused */ if(why==='cancel'){ const note='Nothing sent'; $('heard').textContent=note; setTimeout(()=>{ if($('heard').textContent===note) updateMic(); },2500); } return; }
+    if(why!=='gone'&&S.micOn&&!micActive&&micWait) micRetry();     // it opened for the hold, so hands-free can have it back too
+    if(why==='cancel'||why==='gone'||tooShort||blocks.length<4){ ttsRelease(); /* nothing was said: he carries on where he paused */ if(why==='cancel'){ const note='Nothing sent'; $('heard').textContent=note; setTimeout(()=>{ if($('heard').textContent===note) updateMic(); },2500); } return; }
     $('heard').textContent='● Heard — working out what you said'; pulse($('micBtn'));      // the recording is taken: the talk button confirms it at once
     sttQueue=sttQueue.then(()=>holdTranscribe(blocks)).catch(()=>{}); };
   if(why==='up'&&!tooShort) setTimeout(finish,HOLD.tail); else finish(); }   // a moment more after letting go, so the last consonant is not cut
@@ -113,9 +114,11 @@ async function talkNow(){
   clearTimeout(talkTimer); talkTimer=setTimeout(talkTick,400); }
 function talkTick(){ if(!talkUntil) return;
   if((vad&&vad.utt) || Date.now()<talkUntil){ talkTimer=setTimeout(talkTick,400); return; }   // still inside the window, or you are in mid-sentence
-  talkUntil=0; if(followUntil && followUntil<=Date.now()) followUntil=0;
+  if(followUntil && followUntil<=Date.now()) followUntil=0;
+  talkEnd(); holdClose(); }
+function talkEnd(){ if(!talkUntil) return; talkUntil=0; clearTimeout(talkTimer);
   if(talkPrev && stateRaw()==='LISTENING') setState(talkPrev[0],talkPrev[1]);
-  talkPrev=null; updateMic(); holdClose(); }
+  talkPrev=null; updateMic(); }
 
 // CORRECTING WHAT HE MISHEARD. A line that came from your voice can be corrected: the text becomes a field, Enter
 // sends the corrected words as the prompt (taking back the misheard turn if it was the latest), Esc leaves it alone.

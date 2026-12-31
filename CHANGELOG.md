@@ -3,6 +3,166 @@
 Versions follow [semantic versioning](https://semver.org): the number is in `VERSION`, and the phone app takes its
 version from it.
 
+## 1.3.1 — 2026-12-31
+
+### Today
+
+- **He remembers yesterday.** The day's first brief opens with what happened since you left: which projects finished
+  or stopped partway (and when), the last thing you had asked each of them, and what a chained instruction did for you
+  while you were away. Today shows it as its own section. It is said once; everything in it is worked out on this PC,
+  and a model's wording is checked against it like the rest of the brief.
+- **Wrap up the day.** "Luke, wrap up" (or "I'm done for today"): commits you haven't pushed, sessions still working,
+  anything waiting on you, unsaved work and what's left on your list, then "What are your top three for tomorrow?". Your
+  answer becomes three tasks for tomorrow morning, each with Undo; the morning brief opens with them, and if you never
+  hear the brief they are said once, together. If you say something else instead (a message for a session, "no
+  thanks", "hold on", a question), nothing is kept and Luke does what you said. "…and go to sleep" puts Luke to sleep
+  afterwards; he never offers it.
+- **Guard your unsaved work.** Once a day at most, a quiet card: a project with commits unpushed for two days or more,
+  changes left uncommitted since yesterday or earlier, or a disk over 90% full. The same lines are in Today ("Look
+  after") and in the phone's Today. Everything is read on this PC, read-only.
+- **Getting set up.** Today shows a card until you're done: Phone · Calendar · Email · Phone notifications, each with one
+  button that takes you to it (Connect Your Phone opens the Connect My Phone steps). Hide puts it away; Settings ›
+  General has a switch to bring it back, and another for the once-a-day Look after card.
+- **"Waiting on you" only when it is.** Today, the brief and the wrap-up say a session is waiting for you to allow
+  something only once Claude Code has confirmed the prompt is on screen, so a prompt you have just answered is not
+  read out.
+- **Tidier Today and its neighbours.** On a narrow window Today's footer no longer sits on top of the list. Getting set
+  up shows each line in full with its button underneath, and only the first thing still to do has the filled button.
+  Task rows are one line high with the check beside the words; "Work in progress" fits on one line; project and job names
+  read as names. When Today can't be read he says so and offers Try Again. The changes view's header has its own look
+  back (Today had restyled it). Smaller touches: "Your words:" in the Record, "Copy 2 Files Back", a result card's dot
+  matching its word.
+
+### Setup
+
+- **"Add my calendar", "connect my email".** Said to Luke, they open Settings › Connections at that form, ready to fill
+  in, and he says the next step in one short line as each happens: your mail server found from the address, the pasted
+  calendar link read (or which link to copy instead), the connection saved. Nothing is saved until you press Save &
+  Test. "Set up Luke on my phone" opens the phone steps the same way.
+- **The doctor fixes what it safely can, after a yes.** Settings › Advanced › Check This PC (and `doctor.py --fix`): a
+  stuck or leftover model server, missing session hooks, the model on this PC not running, and, from the command line, an
+  old copy of Luke holding his port. Each fix waits for your press or your y; an expired GitHub sign-in says what to type.
+- **Settings search, tidier.** Searching for a section's name ("phones") shows that section alone, and Check This PC
+  can be found by what it does ("fix", "doctor"). Every row in Connections and Advanced has its one-line note.
+
+### Connections
+
+- **Email from just the address.** In Settings › Connections, type your email address and the mail server, port and
+  security fill themselves (from a list of the big providers, Thunderbird's database of mail providers, your domain's own
+  settings file or its DNS). Only the part after the @ is looked up. For Gmail, iCloud, Yahoo and the like a button opens
+  the page where you make an app password, with two lines on what to do; Outlook.com says plainly that a password won't
+  work there.
+- **A calendar from one pasted link.** Buttons show where Google, Outlook and iCloud keep the private calendar link; a
+  pasted link is named by its provider and read at once, with a plain word when it is the wrong link (Outlook's web-view
+  link, Google's page link) or shows only when you're busy. The link is kept like a password: it goes into your
+  system's credential store instead of Luke's settings file, and the page never shows it again (when you edit that
+  calendar, leave the field empty to keep it). Links saved before are moved there the next time Luke starts, and keep
+  working.
+- **Sign in with Microsoft or Google.** Once a sign-in app is set up (Settings › Connections › Add a Connection ›
+  Sign-In Apps…, steps in `docs/oauth-setup.md`), Email and Calendar get Sign In With Microsoft and Sign In With Google
+  buttons: your browser opens the provider's own page, you allow it, and the connection appears already tested. No
+  app password, and Outlook.com works too. Luke reads only who sent what and when (never a message itself) and your
+  main calendar's event titles, times and places; it asks only for what you add. The row says which account it is,
+  Sign In Again when the provider stops accepting it, and Disconnect, which revokes the sign-in at Google and tells you
+  where to remove it at Microsoft. Without a sign-in app nothing changes.
+- **Connect a service.** Settings › Connections lists hosted services Luke can read from with one Connect button each
+  (Notion, Linear, Sentry, Atlassian, Vercel, PostHog, Stripe, Supabase), plus Other for any hosted MCP server's https
+  address. Connect opens the service's own sign-in page in your browser; nothing is typed into Luke. Luke keeps the
+  sign-in in this PC's credential store, renews it by himself, and offers his model only the tools the service marks as
+  read-only (or that you tick). Disconnect signs Luke out and asks the service to forget the sign-in where it can;
+  a service that turns Luke away shows Sign In Again. Linear is reached through its read-only address. Luke talks only
+  to services on the internet, and connects to the very address he checked.
+
+### Voice and requests
+
+- **More settings by asking, several at once.** Quiet hours (on, from, to), saying reminders aloud, the morning and
+  evening brief times, waking the PC for scheduled work, the workbench folder, how models use your connections, each
+  connection's "on", "shown in Today" and "in the spoken brief", the Look after card, Getting set up, updating
+  automatically and what phone notifications show can now be changed by asking Luke. "Make your replies shorter, use
+  the light theme and keep quiet from 10 pm" is one request (up to six settings): done at once with one line and one
+  Undo, or, if any part of it makes Luke less careful (or you said it over him), read back as one list with that part
+  marked, and one yes does them all. Read back first: turning quiet hours off or making them shorter, waking the PC, a
+  new workbench folder (checked first, like Settings), letting a model on this PC call tools, switching a connection
+  back on, stopping automatic updates, and no longer being told when a project needs you. Anything he has no setting
+  for is said as not done.
+- **Several things in one request.** "Remind me at 5 to call the garage and tomorrow at 9 to ring the dentist", "tell
+  Heron Yard and Kestrel Forge to run the tests", "add milk, eggs and bread to my list": Luke now does up to six things
+  from one request (it was two), on the PC and from the phone. Each part is still checked on its own against your own
+  words, exactly as before. Where more than one part needs your yes, they are asked together as one short list that one
+  yes carries out (and one no leaves). Afterwards he says, part by part, what was done, what was left and why, in a
+  short list on screen and a sentence or two aloud.
+- **Lists look like lists.** When the answer is a set of things (your list, what's coming up, what's waiting on you),
+  Luke says one sentence and shows the items as a tidy list on the PC and in the web phone app; the list is shown, not
+  read out. Numbered lists are drawn as such too.
+- **Quicker answers in a few common moments.** When you talk over Luke or press Stop, your next words no longer wait for
+  Claude to start from cold (about a second sooner with Sonnet). After you add or forget a note, or change a setting
+  Claude sees, Luke gets Claude ready for the new instructions straight away instead of on the next turn. When you name
+  a project, what it last said and the rest of what Luke shows Claude are now fetched side by side, not one after the
+  other.
+
+### Phone
+
+- **"Luke, connect my phone": Tailscale set up for you.** One guided flow in the setup wizard's Phone step and in
+  Settings › Phones (Connect My Phone) instead of eight steps: Luke installs Tailscale after your press (winget on
+  Windows, Homebrew on a Mac; on Linux he shows the two commands to type), opens its sign-in in your browser, opens the
+  one Tailscale page where secure addresses are switched on and notices when they are, then shares himself with your
+  phones on your own Tailscale network after your press (never the internet, and never over something else already
+  shared there). Each step ticks itself off; it ends in the pairing code, with the App Store and Google Play links for
+  Tailscale on the phone. Say "Luke, connect my phone" and he opens it and tells you the next step as each one is done.
+  The phone's pairing page now says what to do the first time.
+- **The phone says where a permission can be given.** For a session in Luke's window the line now says you can allow
+  it in Sessions on the phone; "Allow it at the PC" is kept for sessions in a window of their own.
+
+### Fixes and safety
+
+- **Your answer reaches the question you saw.** An answer from a card, Alerts, the phone or your voice goes only to the
+  question or permission prompt that was in front of you. If the project asks something else by then, nothing is sent or
+  pressed, Luke says so once, and what you typed is kept. A reply that couldn't be delivered says so instead of "Answered".
+- **A no is a no.** "Cancel", "never mind", "ok wait", "ok skip it" and "not now" are taken at once, on the PC and on the
+  phone; "yes, but make it six" is not a plain yes; "no, tell Kestrel Forge to run the tests" drops the question and does
+  the rest. "Don't allow that" never presses Yes.
+- **Fewer questions.** A question you didn't answer ends after two minutes, or once you have moved on, with one quiet
+  line; Luke no longer brings it up again. He asks before switching away mode off or dropping what he is waiting to do only
+  if you didn't ask for it yourself. Permission cards show the whole command.
+- **Your profile goes only to Claude**, and only with "Share my profile with Claude" on. If you had sharing on with
+  OpenAI, Gemini or another service on the internet, they no longer get it, from the PC or from the phone.
+- **Nothing goes elsewhere without your say.** Luke never switches to the browser's speech service by himself; when the
+  microphone is missing or in use he says so and tries again when it is back. If his settings file is damaged he keeps a
+  copy and nobody answers until you choose a model again (before, he went back to Claude). Checking a key for another
+  service no longer changes who answers. The "if" of a chained instruction is checked only while Claude answers for Luke.
+- **Away mode tells the truth.** It catches risky commands however they are written, stops fewer harmless ones, and says
+  plainly when its check isn't installed in Claude Code, with an Install button only while it is missing.
+- **"When X finishes, tell Y…" waits for the finish.** It no longer goes off while X is only waiting for your permission,
+  it acts on the very project you meant, and work whose window closed is reported as stopped, not finished.
+- **Zoom.** From 67 to 200 percent the message box, Settings' Done and the setup buttons stay on screen, and with a
+  session open the side panel makes way for it until you ask for it.
+- **Setup and updates.** When Continue can't go on, the reason is beside the button. Reset to Defaults also resets the zoom
+  and puts the safer switches back. A failed update no longer holds back the next one. Starting Luke twice no longer
+  leaves two of him running.
+- **Safer project folders and reports.** A project folder's own git settings can't start a program when Luke looks at the
+  project, passwords typed in front of a command stay out of the record, and Copy Diagnostics keeps only Luke's own
+  wording, versions and counts.
+- **The doctor runs on Linux again.** Without `notify-send` installed it stopped with an error instead of its report.
+- **If you go back to 1.3.0** (Roll Back), calendars added with a link stay empty there until you update again or paste
+  the link again, because 1.3.1 keeps the link in the credential store.
+- **Luke picks himself up.** If part of him stops on its own (listening for "Luke, wake up", the reminders and timed
+  instructions, his link to the sessions in his window, the phone connection, the model on this PC, or a Kokoro voice),
+  he starts it again by himself, waiting longer between tries if it keeps stopping. Your sessions are never restarted
+  to do it. While a Kokoro voice is being reloaded, the standard voice speaks at once.
+- **Luke's window runs only his own scripts.** His pages now tell the browser to run nothing but Luke's own files and
+  the exact scripts built into each page: if anything he shows ever carried a script into the page, the browser would
+  refuse to run it. The pop-out session window and the old looks work as before.
+- **What he read can ask for one thing only.** A reply built on your email, calendar, notes or a connected service
+  still asks about one thing, and that now holds for settings too: it can ask to change one setting, never a list, and
+  the question says it came from what he read.
+- **A full day in the Record is readable.** Once the list was longer than the side panel, its rows were squeezed to one
+  height and longer lines ran over the ones below, in Actions and in Sent out. Each row now keeps its own height.
+- **Several Luke windows can load at once.** When many requests came in the same moment, Windows could turn some away and
+  a page was slow to load or missed something. They now wait their turn.
+- **Remove buttons keep their names.** A screen reader hears "Remove D:\Projects" on the ✕ beside a place in Settings ›
+  Phones › Where new projects go, as it was meant to, instead of the button's tooltip, which a moment after the list
+  appeared had replaced it.
+
 ## 1.3.0 — 2026-12-21
 
 **Today**

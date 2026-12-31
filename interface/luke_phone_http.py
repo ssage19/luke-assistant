@@ -39,22 +39,47 @@ class Handler(BaseHTTPRequestHandler):
             for k, v in extra.items():
                 self.send_header(k, v)
             self.send_header("Content-Length", str(len(body)))
-            if code in (403, 413):
+            unread = self._unread()
+            if code in (403, 413) or unread:
                 self.send_header("Connection", "close")
                 self.close_connection = True
             self.end_headers()
             self.wfile.write(body)
+            if unread:
+                self._discard()
         except OSError:
             pass
         dev = getattr(self, "_dev", None)
         P.log(f"{dev['device_id'] if dev else '-'} {self.command} {urlparse(self.path).path[:60]} {code} in={getattr(self, '_n', 0)} "
             f"out={len(body)} {round((time.time() - self._t0) * 1000)}ms")
 
+    def _unread(self):
+        """Was this request answered with its body still on the connection? Kept open, those bytes would be read as the
+        start of the next request, which behind the proxy may be another phone's (2026-12-21): such an answer closes it."""
+        sizes = {v.strip() for v in self.headers.get_all("Content-Length") or []}
+        return bool(self.headers.get("Transfer-Encoding")) or len(sizes) > 1 or (not self._took and bool(sizes - {"0"}))
+
+    def _discard(self):
+        """Read and drop what is left of that body, at most 64 KB in at most a second: closing over unread bytes can reset
+        the connection before the other side has read the answer. Never a whole body: it may come from anyone."""
+        left, end = 65536, time.time() + 1.0
+        if not self.headers.get("Transfer-Encoding"):
+            try:
+                left = min(left, max(0, int(self.headers.get("Content-Length") or 0)))
+            except ValueError:
+                pass
+        while left > 0 and time.time() < end:
+            self.connection.settimeout(0.3)
+            got = self.rfile.read1(min(left, 8192))
+            if not got:
+                break
+            left -= len(got)
+
     def _nobody(self, code):
         return self._out(code, raw=b"", ctype="text/plain")
 
     def _gate(self):
-        self._t0, self._dev, self._n = time.time(), None, 0
+        self._t0, self._dev, self._n, self._took = time.time(), None, 0, False
         if self.client_address[0] not in ("127.0.0.1", "::1"):
             self._nobody(403)
             return False
@@ -74,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _body(self, limit):
-        if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
+        if self.headers.get("Transfer-Encoding"):          # chunked, or anything else that hides where the body ends
             return None
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -83,7 +108,9 @@ class Handler(BaseHTTPRequestHandler):
         self._n = n
         if n < 0 or n > limit:
             return None
-        return self.rfile.read(n) if n else b""
+        b = self.rfile.read(n) if n else b""
+        self._took = True
+        return b
 
     def _json_body(self):
         b = self._body(P.JSON_MAX)
@@ -152,7 +179,9 @@ class Handler(BaseHTTPRequestHandler):
         if not P.rate_ok(did, "read", P.LIMITS["read"]):
             return self._slow(5)
         if path == "/phone/board":
-            return self._out(200, {"updated": round(time.time(), 1), "projects": P.board_rows()})
+            rows = P.board_rows()
+            P.note_shown(did, rows)                                  # an older app's reply names no question: this is the one it saw
+            return self._out(200, {"updated": round(time.time(), 1), "projects": rows})
         if path == "/phone/sessions":
             return self._out(200, {"sessions": P.phone_sessions()})
         if path == "/phone/session":
@@ -165,7 +194,9 @@ class Handler(BaseHTTPRequestHandler):
         import luke_remote
         one = lambda k: (q.get(k) or [""])[0]
         if path == "/phone/inbox":
-            return self._out(200, {"items": luke_remote.inbox()})
+            items = luke_remote.inbox()
+            P.note_told(did, items)
+            return self._out(200, {"items": items, "away": luke_remote.away_state()})
         if path == "/phone/changes":
             code, body = luke_remote.changes(one("project_id")[:40])
             return self._out(code, body)
@@ -211,7 +242,9 @@ class Handler(BaseHTTPRequestHandler):
                 wait = min(25, max(0, int((q.get("wait") or ["0"])[0] or 0)))
             except ValueError:
                 return self._out(400, {"error": "bad_request", "message": "since and wait are numbers."})
-            return self._out(200, P.feed_since(since, wait))
+            f = P.feed_since(since, wait)
+            P.note_told(did, f["items"])
+            return self._out(200, f)
         try:
             after = max(0, int((q.get("after") or ["0"])[0] or 0))
         except ValueError:

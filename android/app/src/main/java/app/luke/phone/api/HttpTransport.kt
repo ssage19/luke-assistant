@@ -4,6 +4,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** The PC was never reached: nothing of the request went out (1.3.1). Any other failure may have come after it arrived. */
+class NotReached(cause: IOException) : IOException(cause.message, cause)
+
 /** The real network: HttpURLConnection, no redirects followed (a redirect could leave the tailnet). */
 class HttpTransport(private val readTimeoutMs: Int = 35_000) : Transport {
     override fun exchange(method: String, url: String, headers: Map<String, String>, body: ByteArray?, contentType: String?): HttpResponse {
@@ -34,6 +37,8 @@ class HttpTransport(private val readTimeoutMs: Int = 35_000) : Transport {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", contentType ?: "application/octet-stream")
                 c.setFixedLengthStreamingMode(body.size)
+                // its own step, so that "never reached" and "no answer" can be told apart (both can be a timeout)
+                if (method != "GET") try { c.connect() } catch (e: IOException) { throw NotReached(e) }
                 c.outputStream.use { it.write(body) }
             }
             val code = c.responseCode
